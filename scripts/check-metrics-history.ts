@@ -28,6 +28,8 @@
 import { neon } from "@neondatabase/serverless";
 import {
   type Coverage,
+  CHECKED_PARTS,
+  type CheckedPart,
   type CoverageFloors,
   type DateCount,
   type FlatCount,
@@ -40,7 +42,8 @@ import {
 } from "../lib/metrics-history/check-report";
 import { fetchProbe, summarizeMissing, type MissingTool, type RegistryProbe } from "../lib/metrics-history/missing-tools";
 import { GITHUB_URL_PATHS } from "../lib/metrics-collectors/github";
-import { COLLECTOR_PARTS, type CollectorPart } from "../lib/metrics-collectors/registry";
+import { HF_METRICS_KEY } from "../lib/metrics-collectors/huggingface";
+import { COLLECTOR_PARTS } from "../lib/metrics-collectors/registry";
 import { assertSelectOnly, redact } from "../lib/ranking-snapshot-diff";
 
 const CONNECTION_VAR = "DATABASE_URL";
@@ -72,6 +75,8 @@ export const FLAT_QUERY =
 // part's key on the checked date. $3 is GITHUB_URL_PATHS, the collector's own URL fields.
 // #95: the previous collection is per part: the latest earlier date holding that part. An
 // off-day row (open-weight run, shard re-run) must not zero eligibility for the other parts.
+// #184: $2 is CHECKED_PARTS. $4 is the open-weight key; a `kind='model'` tool with an
+// `hf_repo` (the run's listModels filter) is eligible for it, so a missed month fails.
 export const PART_COVERAGE_QUERY =
   "SELECT p.part AS part, count(*)::int AS eligible, " +
   "(count(*) FILTER (WHERE jsonb_typeof(cur.metrics -> p.part) = 'object'))::int AS recorded " +
@@ -84,6 +89,7 @@ export const PART_COVERAGE_QUERY =
   "OR (p.part = 'github' AND EXISTS (SELECT 1 FROM unnest($3::text[]) AS g(path) " +
   "WHERE jsonb_typeof(t.data #> string_to_array(g.path, '.')) = 'string' " +
   "AND (t.data #>> string_to_array(g.path, '.')) LIKE '%github.com%')) " +
+  "OR (p.part = $4 AND t.kind = 'model' AND coalesce(t.hf_repo, '') <> '') " +
   "GROUP BY p.part";
 
 // #95: the eligible tools PART_COVERAGE_QUERY counts that have no row for the part on the checked
@@ -100,7 +106,8 @@ export const MISSING_QUERY =
   "WHERE (jsonb_typeof(prev.metrics -> p.part) = 'object' " +
   "OR (p.part = 'github' AND EXISTS (SELECT 1 FROM unnest($3::text[]) AS g(path) " +
   "WHERE jsonb_typeof(t.data #> string_to_array(g.path, '.')) = 'string' " +
-  "AND (t.data #>> string_to_array(g.path, '.')) LIKE '%github.com%'))) " +
+  "AND (t.data #>> string_to_array(g.path, '.')) LIKE '%github.com%')) " +
+  "OR (p.part = $4 AND t.kind = 'model' AND coalesce(t.hf_repo, '') <> '')) " +
   "AND jsonb_typeof(cur.metrics -> p.part) IS DISTINCT FROM 'object' " +
   "ORDER BY p.part, t.slug";
 
@@ -170,8 +177,9 @@ export async function executeCheck(deps: {
       { text: LEDGER_QUERY, params: [date] },
       { text: COVERAGE_QUERY, params: [date] },
       { text: FLAT_QUERY, params: [date, [...COLLECTOR_PARTS]] },
-      { text: PART_COVERAGE_QUERY, params: [date, [...COLLECTOR_PARTS], [...GITHUB_URL_PATHS]] },
-      { text: MISSING_QUERY, params: [date, [...COLLECTOR_PARTS], [...GITHUB_URL_PATHS]] },
+      // #184: coverage and the missing-tool list cover the open-weight key too.
+      { text: PART_COVERAGE_QUERY, params: [date, [...CHECKED_PARTS], [...GITHUB_URL_PATHS], HF_METRICS_KEY] },
+      { text: MISSING_QUERY, params: [date, [...CHECKED_PARTS], [...GITHUB_URL_PATHS], HF_METRICS_KEY] },
     ]);
     if (!Array.isArray(results) || results.length !== QUERIES.length) {
       throw new CheckError("the transaction returned the wrong number of results");
@@ -196,7 +204,7 @@ export async function executeCheck(deps: {
     }));
     // #95: diagnose the missing tools of the parts under their floor; a probe problem never changes the exit code.
     const underFloor = new Set(
-      partCoverage.filter((c) => isUnderFloor(coverageFloor[c.part as CollectorPart] ?? null, c.eligible, c.recorded)).map((c) => c.part)
+      partCoverage.filter((c) => isUnderFloor(coverageFloor[c.part as CheckedPart] ?? null, c.eligible, c.recorded)).map((c) => c.part)
     );
     const missingRows = rowsOf<MissingTool>(results[5])
       .filter((r) => underFloor.has(String(r.part)))
