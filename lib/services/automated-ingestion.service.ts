@@ -23,6 +23,7 @@ import {
 } from "@/lib/db/schema";
 import { ArticleIngestionService } from "./article-ingestion.service";
 import { BraveSearchService, type BraveSearchResult } from "./brave-search.service";
+import { NEWS_INCLUDE_DOMAINS } from "./discovery-domains"; // #476
 import {
   TavilySearchService,
   type DiscoveredVia,
@@ -2022,6 +2023,8 @@ export class AutomatedIngestionService {
             // same-day content reachable; sortByFreshness (this file) then
             // makes sure it isn't crowded out by the caps below.
             includeRecentPass: true,
+            // #476: restrict discovery to tech news and tool vendor domains.
+            includeDomains: [...NEWS_INCLUDE_DOMAINS],
           }),
       });
     }
