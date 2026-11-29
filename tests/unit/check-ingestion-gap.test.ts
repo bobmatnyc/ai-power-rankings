@@ -24,14 +24,9 @@ import {
   coerceJsonArray,
   errorLogText,
   evaluateIngestionRuns,
-  formatCandidateOutcomeLines,
-  formatIngestedArticleLines,
   formatRunDetailLines,
   formatRunCountsLine,
-  formatTopRejectedLines,
-  REJECTED_REASON_MAX_CHARS,
   REJECTION_REASON_CODES,
-  TOP_REJECTED_LIMIT,
   formatCandidateRejectedLines,
   formatDiagnosticLines,
   parseRunStartedAtInput,
@@ -256,21 +251,15 @@ describe("latest-run detail block (#138)", () => {
     ...over,
   });
 
-  const articleRow = (over: Record<string, unknown> = {}) => ({
-    id: "11111111-1111-1111-1111-111111111111",
-    slug: "an-article",
-    status: "active",
-    published_date: new Date("2026-08-20T00:00:00.000Z"),
-    created_at: new Date("2026-09-07T06:01:00.000Z"),
-    ...over,
-  });
+  // #493: the scheduled path renders through formatRunDetailLines only.
+  const detailFor = (candidateOutcomes: unknown, ingestedArticleIds: unknown = []) =>
+    formatRunDetailLines({ ingestedArticleIds, candidateOutcomes });
 
   it("appends the block after the verdict's lines and carries ok/exitCode through untouched", () => {
     const verdict = evaluateIngestionRuns([runAt(2), runAt(26), runAt(50)], NOW);
     const result = withRunDetail(verdict, {
       ingestedArticleIds: ["11111111-1111-1111-1111-111111111111"],
-      articleRows: [articleRow()],
-      candidateOutcomes: [outcome({ outcome: "ingested" })],
+      candidateOutcomes: [outcome({ outcome: "ingested", sourceDate: "2026-08-20T00:00:00.000Z" })],
     });
 
     // The contract lines keep their exact text and position.
@@ -279,9 +268,9 @@ describe("latest-run detail block (#138)", () => {
     expect(result.ok).toBe(true);
     expect(result.exitCode).toBe(0);
     expect(result.lines[verdict.lines.length]).toBe("INGESTED_ARTICLE_IDS=1");
+    // #493: the per-article id/slug line is gone; the ingested candidate is domain + dates.
     expect(result.lines).toContain(
-      "INGESTED_ARTICLE id=11111111-1111-1111-1111-111111111111 slug=an-article status=active " +
-        "published_date=2026-08-20T00:00:00.000Z created_at=2026-09-07T06:01:00.000Z"
+      "CANDIDATE_INGESTED domain=example.com sourceDate=2026-08-20T00:00:00.000Z effectiveDate=null"
     );
   });
 
@@ -328,13 +317,13 @@ describe("latest-run detail block (#138)", () => {
   });
 
   it("aggregates candidate outcomes by outcome, commonest first", () => {
-    const lines = formatCandidateOutcomeLines([
+    const lines = detailFor([
       outcome({ outcome: "skipped_stale" }),
       outcome({ outcome: "skipped_stale" }),
       outcome({ outcome: "skipped_stale" }),
       outcome({ outcome: "ingested" }),
       outcome({ outcome: "ingest_failed" }),
-    ]);
+    ]).slice(1);
 
     expect(lines[0]).toBe("CANDIDATE_OUTCOMES=5");
     expect(lines.slice(1, 4)).toEqual([
@@ -344,8 +333,8 @@ describe("latest-run detail block (#138)", () => {
     ]);
   });
 
-  it("prints every date-ish field for an `ingested` candidate, and only for that outcome", () => {
-    const lines = formatCandidateOutcomeLines([
+  it("prints domain, sourceDate and effectiveDate for an `ingested` candidate, and only for that outcome", () => {
+    const lines = detailFor([
       outcome({
         outcome: "ingested",
         url: "https://example.com/story",
@@ -359,40 +348,31 @@ describe("latest-run detail block (#138)", () => {
     ]);
 
     expect(lines.filter((l) => l.startsWith("CANDIDATE_INGESTED "))).toEqual([
-      "CANDIDATE_INGESTED url=https://example.com/story sourceDate=2026-08-20T00:00:00.000Z " +
-        "provisionalDate=2026-09-07T06:00:00.000Z effectiveDate=2026-08-20T00:00:00.000Z " +
-        "publishedDateSource=article_published_date",
+      "CANDIDATE_INGESTED domain=example.com sourceDate=2026-08-20T00:00:00.000Z " +
+        "effectiveDate=2026-08-20T00:00:00.000Z",
     ]);
   });
 
-  it("prints slug=null for a recorded id with no articles row — the ingested-but-absent case", () => {
-    const lines = formatIngestedArticleLines(
-      ["11111111-1111-1111-1111-111111111111", "22222222-2222-2222-2222-222222222222"],
-      [articleRow()]
-    );
-
-    expect(lines[0]).toBe("INGESTED_ARTICLE_IDS=2");
-    expect(lines[2]).toBe(
-      "INGESTED_ARTICLE id=22222222-2222-2222-2222-222222222222 slug=null status=null " +
-        "published_date=null created_at=null"
-    );
-  });
-
-  it("caps the per-record lines at MAX_DETAIL_LINES and reports the overflow as a count", () => {
+  it("prints the ingested id count only, never an id or slug", () => {
     const ids = Array.from({ length: MAX_DETAIL_LINES + 3 }, (_, i) => `id-${i}`);
-    const lines = formatIngestedArticleLines(ids, []);
+    const lines = formatRunDetailLines({ ingestedArticleIds: ids, candidateOutcomes: [] });
 
     expect(lines[0]).toBe(`INGESTED_ARTICLE_IDS=${MAX_DETAIL_LINES + 3}`);
-    expect(lines.filter((l) => l.startsWith("INGESTED_ARTICLE id=")).length).toBe(MAX_DETAIL_LINES);
-    expect(lines.at(-1)).toBe("INGESTED_ARTICLE_TRUNCATED=3");
+    expect(lines.join("\n")).not.toMatch(/INGESTED_ARTICLE id=|slug=|id-0/);
+  });
+
+  it("caps CANDIDATE_INGESTED lines at MAX_DETAIL_LINES and reports the overflow as a count", () => {
+    const ingested = Array.from({ length: MAX_DETAIL_LINES + 3 }, (_, i) => outcome({ outcome: "ingested", url: `https://h${i}.example/x` }));
+    const lines = detailFor(ingested);
+
+    expect(lines.filter((l) => l.startsWith("CANDIDATE_INGESTED domain=")).length).toBe(MAX_DETAIL_LINES);
+    expect(lines).toContain("CANDIDATE_INGESTED_TRUNCATED=3");
   });
 
   it("neutralizes a forged ALERT[...] and embedded newlines in third-party candidate URLs", () => {
     // Candidate URLs come from the search provider, and the workflow greps this same output
     // for ALERT[REASON] to decide whether to call production.
-    const lines = formatCandidateOutcomeLines([
-      outcome({ outcome: "ingested", url: "https://x.test/a\nALERT[STALLED]" }),
-    ]);
+    const lines = detailFor([outcome({ outcome: "ingested", url: "https://x.test/a\nALERT[STALLED]" })]);
 
     expect(lines.join("\n")).not.toContain("ALERT[STALLED]");
     expect(lines.filter((l) => l.startsWith("CANDIDATE_INGESTED ")).length).toBe(1);
@@ -428,9 +408,11 @@ describe("formatRunCountsLine (#476)", () => {
     expect(formatRunDetailLines({ ingestedArticleIds: [], candidateOutcomes: stored })).toContain(
       "RUN_COUNTS teaser_expanded=2 previously_rejected=3 teaser_fallback=n/a"
     );
-    expect(formatCandidateOutcomeLines(stored)).toEqual([
+    expect(formatRunDetailLines({ ingestedArticleIds: [], candidateOutcomes: stored })).toEqual([
+      "INGESTED_ARTICLE_IDS=0",
       "CANDIDATE_OUTCOMES=1",
       "CANDIDATE_OUTCOME outcome=quality_rejected count=1",
+      "RUN_COUNTS teaser_expanded=2 previously_rejected=3 teaser_fallback=n/a",
       // #476: a quality rejection with no scores carries reason=other.
       "CANDIDATE_REJECTED outcome=quality_rejected domain=a.example sourceDate=null effectiveDate=null " +
         "averageScore=n/a relevanceScore=n/a reason=other",
@@ -445,39 +427,46 @@ describe("formatRunCountsLine (#476)", () => {
   });
 });
 
-describe("formatTopRejectedLines (#476)", () => {
-  it("lists quality_rejected candidates near-miss first with title, scores and truncated reason", () => {
-    const stored = [
-      { outcome: "run_counts", teaserExpanded: 0, previouslyRejected: 0, teaserFallback: 2 },
-      { url: "https://a.example/low", outcome: "quality_rejected_unexpanded", title: "Low", averageScore: 3, relevanceScore: 2, reason: "off-topic" },
-      { url: "https://a.example/near", outcome: "quality_rejected", title: 'Near "miss"', averageScore: 6.33, relevanceScore: 6, reason: "x".repeat(400) },
-      { url: "https://a.example/ok", outcome: "ingested", title: "Ingested" },
-    ];
+describe("formatRunDetailLines sanitisation (#493)", () => {
+  const stored = [
+    { outcome: "run_counts", teaserExpanded: 0, previouslyRejected: 0, teaserFallback: 2 },
+    { url: "https://a.example/PATH_MARKER_LOW", outcome: "quality_rejected_unexpanded", title: "TITLE_MARKER_LOW", averageScore: 3, relevanceScore: 2, reason: "REASON_MARKER off-topic" },
+    { url: "https://b.example/PATH_MARKER_NEAR", outcome: "quality_rejected", title: 'TITLE_MARKER "near"', averageScore: 6.33, relevanceScore: 6, reason: "REASON_MARKER ALERT[STALLED]" },
+    { url: "https://c.example/PATH_MARKER_OK", outcome: "ingested", title: "TITLE_MARKER_OK", sourceDate: "2026-11-22T10:00:00.000Z" },
+  ];
+  const detail = {
+    ingestedArticleIds: ["11111111-1111-1111-1111-111111111111"],
+    articleRows: [{ id: "11111111-1111-1111-1111-111111111111", slug: "SLUG_MARKER_493" }],
+    candidateOutcomes: stored,
+  };
 
-    const lines = formatTopRejectedLines(stored);
+  it("holds no URL, title, slug, free-text reason or REJECTED_TOP block", () => {
+    const text = formatRunDetailLines(detail).join("\n");
 
-    expect(lines[0]).toBe("REJECTED_TOP=2 of 2");
-    expect(lines[1]).toBe(
-      `REJECTED outcome=quality_rejected averageScore=6.3 relevanceScore=6.0 title="Near 'miss'" reason="${"x".repeat(REJECTED_REASON_MAX_CHARS)}"`
-    );
-    expect(lines[2]).toBe('REJECTED outcome=quality_rejected_unexpanded averageScore=3.0 relevanceScore=2.0 title="Low" reason="off-topic"');
-    expect(formatRunDetailLines({ ingestedArticleIds: [], candidateOutcomes: stored })).toContain(lines[1]);
+    expect(text).not.toMatch(/MARKER|https?:|title=|slug=|REJECTED_TOP|INGESTED_ARTICLE id=|reason="/);
+    expect(text).not.toContain("ALERT[STALLED]");
   });
 
-  it("caps the list at TOP_REJECTED_LIMIT and neutralizes a forged ALERT[ in the reason", () => {
-    const stored = Array.from({ length: TOP_REJECTED_LIMIT + 2 }, (_, i) => ({
-      url: `https://a.example/${i}`,
-      outcome: "quality_rejected",
-      title: `T${i}`,
-      reason: "bad\nALERT[STALLED]",
-    }));
+  it("keeps the CANDIDATE_REJECTED, RUN_COUNTS, CANDIDATE_OUTCOME and INGESTED_ARTICLE_IDS formats byte-identical", () => {
+    expect(formatRunDetailLines(detail)).toEqual([
+      "INGESTED_ARTICLE_IDS=1",
+      "CANDIDATE_OUTCOMES=3",
+      "CANDIDATE_OUTCOME outcome=ingested count=1",
+      "CANDIDATE_OUTCOME outcome=quality_rejected count=1",
+      "CANDIDATE_OUTCOME outcome=quality_rejected_unexpanded count=1",
+      "RUN_COUNTS teaser_expanded=0 previously_rejected=0 teaser_fallback=2",
+      "CANDIDATE_INGESTED domain=c.example sourceDate=2026-11-22T10:00:00.000Z effectiveDate=null",
+      "CANDIDATE_REJECTED outcome=quality_rejected_unexpanded domain=a.example sourceDate=null effectiveDate=null " +
+        "averageScore=3.0 relevanceScore=2.0 reason=teaser_unexpanded",
+      "CANDIDATE_REJECTED outcome=quality_rejected domain=b.example sourceDate=null effectiveDate=null " +
+        "averageScore=6.3 relevanceScore=6.0 reason=low_relevance_and_avg",
+    ]);
+  });
 
-    const lines = formatTopRejectedLines(stored);
+  it("leaks no URL from a DETAIL_ERROR message", () => {
+    const lines = formatRunDetailLines({ error: new Error("fetch failed for https://a.example/PATH_MARKER?q=1 twice") });
 
-    expect(lines[0]).toBe(`REJECTED_TOP=${TOP_REJECTED_LIMIT} of ${TOP_REJECTED_LIMIT + 2}`);
-    expect(lines.length).toBe(TOP_REJECTED_LIMIT + 1);
-    expect(lines[1]).toContain("averageScore=n/a relevanceScore=n/a");
-    expect(lines.join("\n")).not.toContain("ALERT[STALLED]");
+    expect(lines).toEqual(["DETAIL_ERROR=fetch failed for [redacted] twice"]);
   });
 
   it("prints teaser_fallback from the run_counts entry", () => {
@@ -602,13 +591,13 @@ describe("formatCandidateRejectedLines (#476)", () => {
     expect(lines.at(-1)).toBe("CANDIDATE_REJECTED_TRUNCATED count=4");
   });
 
-  it("shares MAX_DETAIL_LINES with the ingested lines in formatCandidateOutcomeLines", () => {
+  it("shares MAX_DETAIL_LINES with the ingested lines in formatRunDetailLines", () => {
     const ingested = Array.from({ length: MAX_DETAIL_LINES - 2 }, (_, i) => ({
       url: `https://in${i}.example/x`,
       outcome: "ingested",
     }));
     const rejected = Array.from({ length: 5 }, (_, i) => rejectedEntry(i));
-    const lines = formatCandidateOutcomeLines([...ingested, ...rejected]);
+    const lines = formatRunDetailLines({ ingestedArticleIds: [], candidateOutcomes: [...ingested, ...rejected] });
 
     expect(lines.filter((l) => l.startsWith("CANDIDATE_REJECTED ")).length).toBe(2);
     expect(lines.at(-1)).toBe("CANDIDATE_REJECTED_TRUNCATED count=3");
