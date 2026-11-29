@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AutomatedIngestionService } from "../../lib/services/automated-ingestion.service";
+import { BLOCKED_DOMAINS } from "../../lib/services/blocked-domains.config";
 import { NEWS_INCLUDE_DOMAINS } from "../../lib/services/discovery-domains";
 import { TavilySearchService } from "../../lib/services/tavily-search.service";
 
@@ -20,6 +21,13 @@ describe("NEWS_INCLUDE_DOMAINS (#476)", () => {
     for (const vendor of ["github.blog", "anthropic.com", "openai.com", "cursor.com"]) {
       expect(NEWS_INCLUDE_DOMAINS).toContain(vendor);
     }
+  });
+});
+
+describe("NEWS_INCLUDE_DOMAINS vs BLOCKED_DOMAINS (#476)", () => {
+  it("contains no domain the extractor blocks, since those hits are dropped", () => {
+    const overlap = NEWS_INCLUDE_DOMAINS.filter((d) => BLOCKED_DOMAINS.has(d));
+    expect(overlap).toEqual([]);
   });
 });
 

@@ -26,8 +26,6 @@ const NEWS_PUBLISHER_DOMAINS = [
   "businessinsider.com",
   "theinformation.com",
   "axios.com",
-  "reuters.com",
-  "bloomberg.com",
   "cnbc.com",
   "geekwire.com",
   "siliconangle.com",
