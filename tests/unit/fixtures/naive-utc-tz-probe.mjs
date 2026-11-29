@@ -22,7 +22,11 @@ const STARTED_WIRE = "2026-10-23 06:00:03.123";
 const NOW_MS = Date.parse("2026-10-23T17:00:03.123Z");
 
 const run = (startedAt) => ({ started_at: startedAt, status: "completed", articles_ingested: 2, error_log: [] });
-const article = (value) => ({ id: "a1", slug: "s", status: "active", published_date: value, created_at: value });
+// #493: the scheduled detail block prints dates per ingested candidate, not per article row.
+const detail = (value) => ({
+  ingestedArticleIds: ["a1"],
+  candidateOutcomes: [{ url: "https://a.example/x", outcome: "ingested", sourceDate: value, effectiveDate: value }],
+});
 
 const viaDriver = gap.evaluateIngestionRuns([run(parseWire(STARTED_WIRE))], NOW_MS);
 const viaText = gap.evaluateIngestionRuns([run(STARTED_WIRE)], NOW_MS);
@@ -32,8 +36,8 @@ process.stdout.write(
     tz: Intl.DateTimeFormat().resolvedOptions().timeZone,
     driverLines: viaDriver.lines,
     textLines: viaText.lines,
-    driverDetail: gap.formatIngestedArticleLines(["a1"], [article(parseWire(STARTED_WIRE))]),
-    textDetail: gap.formatIngestedArticleLines(["a1"], [article(STARTED_WIRE)]),
+    driverDetail: gap.formatRunDetailLines(detail(parseWire(STARTED_WIRE))),
+    textDetail: gap.formatRunDetailLines(detail(STARTED_WIRE)),
     // #103: the published_date literal migrate-v76-to-articles-simple.ts writes.
     migrateLiteral: toUtcTimestampSql(naiveUtcTypes.getTypeParser(PG_TIMESTAMP_OID, "text")("2025-11-03 00:00:00")),
   })

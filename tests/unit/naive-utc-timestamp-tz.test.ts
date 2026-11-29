@@ -7,7 +7,7 @@
  *   in the process TZ. A process's zone is fixed at start, so each zone gets its own child.
  * What: Runs tests/unit/fixtures/naive-utc-tz-probe.mjs once per zone. The probe parses
  *   the wire text with the type parsers check-ingestion-gap.mjs hands neon() and feeds
- *   the result to evaluateIngestionRuns() and formatIngestedArticleLines(). The test
+ *   the result to evaluateIngestionRuns() and formatRunDetailLines(). The test
  *   asserts both zones print the same UTC instant and age.
  * Test: `npx vitest run tests/unit/naive-utc-timestamp-tz.test.ts`.
  */
@@ -47,7 +47,10 @@ const EXPECTED_VERDICT = [
 ];
 const EXPECTED_DETAIL = [
   "INGESTED_ARTICLE_IDS=1",
-  "INGESTED_ARTICLE id=a1 slug=s status=active published_date=2026-10-23T06:00:03.123Z created_at=2026-10-23T06:00:03.123Z",
+  "CANDIDATE_OUTCOMES=1",
+  "CANDIDATE_OUTCOME outcome=ingested count=1",
+  "RUN_COUNTS teaser_expanded=n/a previously_rejected=n/a teaser_fallback=n/a",
+  "CANDIDATE_INGESTED domain=a.example sourceDate=2026-10-23T06:00:03.123Z effectiveDate=2026-10-23T06:00:03.123Z",
 ];
 
 describe("check-ingestion-gap under two process time zones", () => {

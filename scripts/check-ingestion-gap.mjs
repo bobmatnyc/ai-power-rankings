@@ -26,9 +26,9 @@
  *   re-triggering the production cron is safe.
  *   #138: those four verdicts still say nothing about an article that WAS ingested and
  *   then failed to surface in the feed — the 2026-09-07 06:00 UTC case. So every run now
- *   also prints a detail block for the latest run: one INGESTED_ARTICLE line per id in
- *   ingested_article_ids joined to the articles row it names, and the candidate_outcomes
- *   list aggregated by outcome with the dates recorded on each `ingested` candidate. The
+ *   also prints a detail block for the latest run: the INGESTED_ARTICLE_IDS count and
+ *   the candidate_outcomes list aggregated by outcome with the dates recorded on each
+ *   `ingested` candidate (#493: domain and dates only, no URL or slug). The
  *   block is APPENDED — the OK/ALERT/LAST_STATUS/LAST_RUN_STARTED lines keep their exact
  *   text and position, because cron-gap-detector.yml greps them — and it cannot change
  *   the exit code: withRunDetail() only extends `lines`, and a failed detail query prints
@@ -105,15 +105,6 @@ export const NEON_OPTIONS = { types: naiveUtcTypes };
 // could produce. Overflow is reported as a count, never silently dropped.
 export const MAX_DETAIL_LINES = 50;
 
-// #138: candidate URLs are printed at most this wide. Long tracking-parameter tails add
-// no diagnostic value and the outcome record already caps the stored URL at 300.
-export const DETAIL_URL_MAX_CHARS = 120;
-
-// #138: which CandidateOutcome fields are printed on a CANDIDATE_INGESTED line. Matches
-// sourceDate / provisionalDate / effectiveDate and also publishedDateSource — the source
-// names which of those dates won, so it is useless separated from them.
-const DATEISH_FIELD_PATTERN = /date/i;
-
 // #138: `ingested` but not `ingest_failed` — the failed case is already visible in the
 // CANDIDATE_OUTCOME aggregate and carries no resolved date to print.
 const INGESTED_OUTCOME_PATTERN = /(^|_)ingested$/i;
@@ -121,6 +112,9 @@ const INGESTED_OUTCOME_PATTERN = /(^|_)ingested$/i;
 // A libpq-style URL, which every driver error in this file could otherwise echo. This
 // script's output is teed into a public repository's Actions log and issue bodies.
 const CONNECTION_STRING_PATTERN = /postgres(?:ql)?:\/\/\S+/gi;
+
+// #493: any scheme://… token, so an error message cannot carry a candidate URL.
+const ANY_URL_PATTERN = /[a-z][a-z0-9+.-]*:\/\/\S+/gi;
 
 /**
  * Strip anything shaped like a connection string out of text bound for the log.
@@ -189,85 +183,6 @@ export function coerceJsonArray(value) {
     }
   }
   return null;
-}
-
-/**
- * Why: #138 — "the run says it ingested this article" and "the feed can see it" are
- *   different claims, and only the second one matters to a reader. Printing the id
- *   alongside the articles row it names lets the log answer which of status,
- *   published_date, or the row's very existence is why it never surfaced.
- * What: One INGESTED_ARTICLE line per recorded id, in recorded order. `slug=null` means
- *   no articles row matched the id at all (articles.slug is NOT NULL, so a real row can
- *   never print it) — that is itself the answer for a deleted or never-committed insert.
- * Test: `formatIngestedArticleLines` cases in tests/unit/check-ingestion-gap.test.ts.
- *
- * @param {unknown} ingestedArticleIds - the run row's ingested_article_ids jsonb value.
- * @param {Array<{id: unknown, slug?: unknown, status?: unknown, published_date?: unknown,
- *   created_at?: unknown}>} [articleRows] - the joined articles rows, any order.
- * @returns {string[]}
- */
-export function formatIngestedArticleLines(ingestedArticleIds, articleRows) {
-  const ids = coerceJsonArray(ingestedArticleIds);
-  if (ids === null) return ["INGESTED_ARTICLE_IDS=unavailable"];
-
-  const byId = new Map();
-  for (const row of articleRows ?? []) {
-    if (row && row.id !== null && row.id !== undefined) byId.set(String(row.id), row);
-  }
-
-  const lines = [`INGESTED_ARTICLE_IDS=${ids.length}`];
-  for (const rawId of ids.slice(0, MAX_DETAIL_LINES)) {
-    const id = String(rawId);
-    const row = byId.get(id);
-    lines.push(
-      `INGESTED_ARTICLE id=${detailToken(id)} slug=${detailToken(row?.slug)} ` +
-        `status=${detailToken(row?.status)} published_date=${toIsoOrNull(row?.published_date)} ` +
-        `created_at=${toIsoOrNull(row?.created_at)}`
-    );
-  }
-  if (ids.length > MAX_DETAIL_LINES) {
-    lines.push(`INGESTED_ARTICLE_TRUNCATED=${ids.length - MAX_DETAIL_LINES}`);
-  }
-  return lines;
-}
-
-/**
- * Why: #138 — the aggregate says how the run disposed of everything it discovered, and
- *   the per-`ingested` lines say which date signal won for each article that made it
- *   through. Together they separate "nothing fresh existed" from "something was ingested
- *   with a date that hides it from the feed".
- * What: A CANDIDATE_OUTCOMES total, one CANDIDATE_OUTCOME line per distinct outcome
- *   (commonest first, ties alphabetical, so the ordering is deterministic for tests and
- *   the dominant disposition reads first), then one CANDIDATE_INGESTED line per `ingested`
- *   candidate carrying its URL and every date-ish field the outcome recorded.
- * Test: `formatCandidateOutcomeLines` cases in tests/unit/check-ingestion-gap.test.ts.
- *
- * @param {unknown} candidateOutcomes - the run row's candidate_outcomes jsonb value; see
- *   CandidateOutcome in lib/services/automated-ingestion.service.ts.
- * @returns {string[]}
- */
-export function formatCandidateOutcomeLines(candidateOutcomes) {
-  const stored = coerceJsonArray(candidateOutcomes);
-  if (stored === null) return ["CANDIDATE_OUTCOMES=unavailable"];
-  // #476: the run_counts entry describes the run, not a candidate.
-  const outcomes = stored.filter((entry) => !isRunCountsEntry(entry));
-
-  const lines = candidateOutcomeCountLines(outcomes);
-  const ingested = ingestedEntries(outcomes);
-  for (const entry of ingested.slice(0, MAX_DETAIL_LINES)) {
-    const dateFields = Object.entries(entry)
-      .filter(([key]) => DATEISH_FIELD_PATTERN.test(key))
-      .map(([key, value]) => `${key}=${detailToken(value)}`);
-    const url = detailToken(String(entry.url ?? "").substring(0, DETAIL_URL_MAX_CHARS));
-    lines.push([`CANDIDATE_INGESTED url=${url}`, ...dateFields].join(" "));
-  }
-  if (ingested.length > MAX_DETAIL_LINES) {
-    lines.push(`CANDIDATE_INGESTED_TRUNCATED=${ingested.length - MAX_DETAIL_LINES}`);
-  }
-  // #476: rejected lines share MAX_DETAIL_LINES with the ingested lines above.
-  const rejectedBudget = MAX_DETAIL_LINES - Math.min(ingested.length, MAX_DETAIL_LINES);
-  lines.push(...formatCandidateRejectedLines(outcomes, rejectedBudget));
-  return lines;
 }
 
 /** The CANDIDATE_OUTCOMES total and per-outcome count lines, commonest first. */
@@ -481,67 +396,33 @@ export function formatRunCountsLine(candidateOutcomes) {
   );
 }
 
-// #476: how many rejected candidates the alert lists, and how much of each reason.
-export const TOP_REJECTED_LIMIT = 5;
-export const REJECTED_REASON_MAX_CHARS = 160;
-const REJECTED_OUTCOMES = new Set(["quality_rejected", "quality_rejected_unexpanded"]);
-
 function scoreOrNa(value) {
   return typeof value === "number" && Number.isFinite(value) ? value.toFixed(1) : "n/a";
-}
-
-function quoted(value, maxChars) {
-  return `"${detailText(String(value ?? "")).substring(0, maxChars).replace(/"/g, "'")}"`;
-}
-
-/**
- * Why: #476 — the 2026-11-23 zero-yield alert showed counts only; nobody could
- *   see that 19 of 20 candidates were quality_rejected on thin teasers.
- * What: A REJECTED_TOP header and up to TOP_REJECTED_LIMIT REJECTED lines for
- *   `quality_rejected` candidates, highest averageScore first (the near-misses),
- *   each with title, averageScore, relevanceScore and the reason cut to
- *   REJECTED_REASON_MAX_CHARS.
- * Test: `formatTopRejectedLines` cases in tests/unit/check-ingestion-gap.test.ts.
- */
-export function formatTopRejectedLines(candidateOutcomes) {
-  const stored = coerceJsonArray(candidateOutcomes);
-  // CANDIDATE_OUTCOMES=unavailable already reports an unreadable column.
-  if (stored === null) return [];
-  const rejected = stored.filter(
-    // #476: quality_rejected_unexpanded = rejected on the snippet after a failed fetch.
-    (entry) => entry && typeof entry === "object" && REJECTED_OUTCOMES.has(entry.outcome)
-  );
-  const score = (entry) => (typeof entry.averageScore === "number" ? entry.averageScore : -1);
-  const ranked = [...rejected].sort((a, b) => score(b) - score(a));
-  const lines = [`REJECTED_TOP=${Math.min(rejected.length, TOP_REJECTED_LIMIT)} of ${rejected.length}`];
-  for (const entry of ranked.slice(0, TOP_REJECTED_LIMIT)) {
-    lines.push(
-      `REJECTED outcome=${detailToken(entry.outcome)} averageScore=${scoreOrNa(entry.averageScore)} relevanceScore=${scoreOrNa(entry.relevanceScore)} ` +
-        `title=${quoted(entry.title, DETAIL_URL_MAX_CHARS)} reason=${quoted(entry.reason, REJECTED_REASON_MAX_CHARS)}`
-    );
-  }
-  return lines;
 }
 
 /**
  * Render the whole latest-run detail block, including the failure case.
  *
- * @param {{error?: unknown, ingestedArticleIds?: unknown, articleRows?: unknown[],
- *   candidateOutcomes?: unknown}} [detail]
+ * Why: #493 — this block is teed into a public Actions log and pasted into the alert issue
+ *   body, so it must carry no article title, free-text reason, URL path or slug.
+ * What: The error case prints one DETAIL_ERROR line with connection strings and any other
+ *   URL redacted; every other case delegates to formatDiagnosticDetailLines(), the
+ *   bounded domain/date/score/reason-code form.
+ * Test: `latest-run detail block (#138)` and `#493` cases in tests/unit/check-ingestion-gap.test.ts.
+ *
+ * @param {{error?: unknown, ingestedArticleIds?: unknown, candidateOutcomes?: unknown}} [detail]
  * @returns {string[]}
  */
 export function formatRunDetailLines(detail) {
   if (!detail) return [];
   if (detail.error !== undefined && detail.error !== null) {
     const message = detail.error instanceof Error ? detail.error.message : detail.error;
-    return [`DETAIL_ERROR=${detailText(redactConnectionString(message))}`];
+    // #493: a driver error must not echo a URL either.
+    const redacted = redactConnectionString(message).replace(ANY_URL_PATTERN, "[redacted]");
+    return [`DETAIL_ERROR=${detailText(redacted)}`];
   }
-  return [
-    ...formatIngestedArticleLines(detail.ingestedArticleIds, detail.articleRows),
-    ...formatCandidateOutcomeLines(detail.candidateOutcomes),
-    formatRunCountsLine(detail.candidateOutcomes), // #476
-    ...formatTopRejectedLines(detail.candidateOutcomes), // #476
-  ];
+  // #493: sanitized lines only; the leaking per-article formatters are gone.
+  return formatDiagnosticDetailLines(detail);
 }
 
 /**
@@ -673,15 +554,12 @@ export function evaluateIngestionRuns(rows, nowMs = Date.now()) {
  *   result the caller prints as one DETAIL_ERROR line.
  * What: Reads the latest run's two jsonb columns through `to_jsonb(r) -> 'col'`, which
  *   yields SQL NULL for a column that does not exist rather than raising undefined_column
- *   — so this runs unchanged against a database that predates migration 0013 — then joins
- *   the recorded ids to articles. The id list is passed as one jsonb parameter rather than
- *   an array binding, and matched on `articles.id::text`, so a malformed id cannot raise a
- *   uuid cast error; it simply matches nothing and prints as a missing row.
+ *   — so this runs unchanged against a database that predates migration 0013.
+ *   #493: the articles join is gone; slugs are never printed.
  * Test: Not unit-tested (it is the only DB-touching part). Its output shapes are, via
  *   formatRunDetailLines() — see tests/unit/check-ingestion-gap.test.ts.
  *
- * @returns {Promise<{error?: unknown, ingestedArticleIds?: unknown, articleRows?: unknown[],
- *   candidateOutcomes?: unknown}>}
+ * @returns {Promise<{error?: unknown, ingestedArticleIds?: unknown, candidateOutcomes?: unknown}>}
  */
 async function fetchRunDetail(sql, runId) {
   if (!runId) return { error: "latest run row carries no id" };
@@ -696,20 +574,8 @@ async function fetchRunDetail(sql, runId) {
     const runRow = runRows[0];
     if (!runRow) return { error: "latest run row not found on re-read" };
 
-    const ids = coerceJsonArray(runRow.ingested_article_ids) ?? [];
-    let articleRows = [];
-    if (ids.length > 0) {
-      const idsJson = JSON.stringify(ids.map((id) => String(id)));
-      articleRows = await sql`
-        SELECT a.id::text AS id, a.slug, a.status, a.published_date, a.created_at
-        FROM articles a
-        WHERE a.id::text IN (SELECT jsonb_array_elements_text(${idsJson}::jsonb))
-      `;
-    }
-
     return {
       ingestedArticleIds: runRow.ingested_article_ids,
-      articleRows,
       candidateOutcomes: runRow.candidate_outcomes,
     };
   } catch (error) {
