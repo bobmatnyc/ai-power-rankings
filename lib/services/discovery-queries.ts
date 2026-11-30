@@ -80,6 +80,22 @@ export const MAX_QUERY_WORDS = 50;
 export const QUERY_SUFFIX = "AI coding news";
 
 /**
+ * Broad release query for the vendor-only supplementary Tavily pass.
+ *
+ * Why: #476 — after #482 every pass sent a rotated 4-tool OR chain. On days
+ * those tools had no news, Tavily's semantic search filled the slots with
+ * generic AI/business stories (2026-11-30: 20 of 23 scored rejections had
+ * relevance <= 4). Before #482 the ingested articles came from vendor and
+ * developer first-party sites.
+ * What: a tool-agnostic announcement/release query. It is sent only with
+ * `include_domains` = TOOL_VENDOR_DOMAINS, so the domain list, not the tool
+ * rotation, keeps results on-topic.
+ * Test: `tests/unit/vendor-pass-476.test.ts`.
+ */
+export const VENDOR_RELEASE_QUERY =
+  "AI coding assistant or coding agent announces, launches new release, changelog or new feature for developers";
+
+/**
  * #476: tracked tools whose name is a common word, a person's or place's name,
  * or a sport. Bare in an OR chain, `"Cursor"`, `"Devin"` or `"Windsurf"` matched
  * sports, robotics, markets and gadget stories on 2026-11-25 (relevance 0-6).

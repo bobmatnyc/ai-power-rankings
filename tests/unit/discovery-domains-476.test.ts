@@ -36,7 +36,8 @@ describe("daily ingestion Tavily request (#476)", () => {
     vi.restoreAllMocks();
   });
 
-  it("carries include_domains equal to NEWS_INCLUDE_DOMAINS on every search", async () => {
+  // #476: the supplementary pass is vendor-only (tests/unit/vendor-pass-476.test.ts).
+  it("carries include_domains equal to NEWS_INCLUDE_DOMAINS on the recency and primary searches", async () => {
     const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue({
       ok: true,
       json: async () => ({ query: "q", results: [], response_time: 0.1 }),
@@ -56,8 +57,8 @@ describe("daily ingestion Tavily request (#476)", () => {
     const bodies = fetchSpy.mock.calls
       .filter((call) => String(call[0]).includes("tavily.com/search"))
       .map((call) => JSON.parse(call[1]?.body as string) as Record<string, unknown>);
-    expect(bodies.length).toBeGreaterThan(0);
-    for (const body of bodies) {
+    expect(bodies.length).toBe(3);
+    for (const body of bodies.slice(0, 2)) {
       expect(body.include_domains).toEqual([...NEWS_INCLUDE_DOMAINS]);
     }
   });

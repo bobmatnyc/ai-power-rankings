@@ -40,8 +40,10 @@ const NEWS_PUBLISHER_DOMAINS = [
  * #476: first-party blog/news domains of tracked tools. Derived from
  * data/json/tools, data/seed/tools.json, scripts and lib website URLs; vendors
  * marked "unconfirmed" are not in the repo's tool data.
+ * Exported for the vendor-only supplementary pass (see VENDOR_RELEASE_QUERY).
  */
-const TOOL_VENDOR_DOMAINS = [
+// #476: exported so the supplementary Tavily pass can search vendor sites only.
+export const TOOL_VENDOR_DOMAINS: readonly string[] = [
   "github.blog",
   "cursor.com",
   "anthropic.com",
@@ -77,7 +79,7 @@ const TOOL_VENDOR_DOMAINS = [
   "graphite.dev",
   "mistral.ai",
   "perplexity.ai",
-] as const;
+];
 
 /**
  * #476: sent as Tavily `include_domains` by the daily ingestion. Tavily's

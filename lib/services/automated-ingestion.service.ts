@@ -2025,6 +2025,9 @@ export class AutomatedIngestionService {
             includeRecentPass: true,
             // #476: restrict discovery to tech news and tool vendor domains.
             includeDomains: [...NEWS_INCLUDE_DOMAINS],
+            // #476: supplementary pass searches vendor first-party sites with a
+            // broad release query instead of a second rotated tool chain.
+            vendorSupplementaryPass: true,
           }),
       });
     }
