@@ -9,7 +9,8 @@
  */
 
 import { loggers } from '@/lib/logger';
-import { buildToolAnchoredQueries, loadTrackedToolNames } from './discovery-queries';
+import { TOOL_VENDOR_DOMAINS } from './discovery-domains'; // #476
+import { buildToolAnchoredQueries, loadTrackedToolNames, VENDOR_RELEASE_QUERY } from './discovery-queries';
 import { ProviderApiError } from './provider-api-error'; // #367
 import { recordCrawlUsage, tavilyCredits } from './provider-usage'; // #392
 import { UNRESOLVABLE_EXCLUDE_DOMAINS } from './teaser-detection'; // #476
@@ -152,6 +153,14 @@ export class TavilySearchService {
      * is the only caller that turns it on.
      */
     includeRecentPass?: boolean;
+    /**
+     * #476: when true, the supplementary pass sends VENDOR_RELEASE_QUERY with
+     * `include_domains` = TOOL_VENDOR_DOMAINS instead of the second rotated
+     * tool query with the caller's `includeDomains`. The recency and primary
+     * passes are unchanged. Opt-in for the same reason as includeRecentPass:
+     * only the automated-ingestion pipeline turns it on.
+     */
+    vendorSupplementaryPass?: boolean;
   } = {}): Promise<TavilySearchResult[]> {
     if (!this.apiKey) {
       loggers.api.warn('[TavilySearch] API key not configured, returning empty results');
@@ -169,6 +178,7 @@ export class TavilySearchService {
       topic = 'news',
       days,
       includeRecentPass = false,
+      vendorSupplementaryPass = false,
     } = options;
 
     const results: TavilySearchResult[] = [];
@@ -233,12 +243,19 @@ export class TavilySearchService {
       });
       results.push(...primaryResults);
 
+      // #476: the vendor pass replaces the second rotated tool query (count
+      // stays 2 above so the primary query's rotation is unchanged) with a
+      // broad release query restricted to vendor first-party domains.
+      const supplementary = vendorSupplementaryPass
+        ? [{ query: VENDOR_RELEASE_QUERY, domains: [...TOOL_VENDOR_DOMAINS] }]
+        : supplementaryQueries.map((query) => ({ query, domains: includeDomains }));
+
       // Execute supplementary queries for better coverage
-      for (const query of supplementaryQueries) {
+      for (const { query, domains } of supplementary) {
         const supplementaryResults = await this.executeSearch(query, {
           maxResults: 10,
           searchDepth: 'basic',
-          includeDomains,
+          includeDomains: domains,
           topic,
           days,
         });
