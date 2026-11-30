@@ -215,7 +215,7 @@ function ingestedEntries(outcomes) {
  * Why: #476 — a diagnostic dispatch can print any past run into a public log, so it must
  *   not carry the scheduled block's full URLs, slugs, titles or LLM reasons.
  * What: Only bounded lines: INGESTED_ARTICLE_IDS (a count), the CANDIDATE_OUTCOMES
- *   counts, RUN_COUNTS, one CANDIDATE_INGESTED line per ingested candidate with domain,
+ *   counts, RUN_COUNTS, DISCOVERY_PASSES when stored (#476), one CANDIDATE_INGESTED line per ingested candidate with domain,
  *   sourceDate and effectiveDate, then CANDIDATE_REJECTED lines. The ingested and
  *   rejected lines share MAX_DETAIL_LINES.
  * Test: `formatDiagnosticLines` cases in tests/unit/check-ingestion-gap.test.ts.
@@ -227,6 +227,9 @@ export function formatDiagnosticDetailLines(detail) {
   const outcomes = stored === null ? null : stored.filter((entry) => !isRunCountsEntry(entry));
   lines.push(...(outcomes === null ? ["CANDIDATE_OUTCOMES=unavailable"] : candidateOutcomeCountLines(outcomes)));
   lines.push(formatRunCountsLine(detail?.candidateOutcomes));
+  // #476: per-pass discovery counts, only for a run that persisted them.
+  const passesLine = formatDiscoveryPassesLine(detail?.candidateOutcomes);
+  if (passesLine !== null) lines.push(passesLine);
   if (outcomes === null) return lines;
 
   const ingested = ingestedEntries(outcomes);
@@ -393,6 +396,24 @@ export function formatRunCountsLine(candidateOutcomes) {
     `RUN_COUNTS teaser_expanded=${countOrNa(entry?.teaserExpanded)} ` +
     `previously_rejected=${countOrNa(entry?.previouslyRejected)} ` +
     `teaser_fallback=${countOrNa(entry?.teaserFallback)}` // #476
+  );
+}
+
+/**
+ * Why: #476 — Vercel keeps runtime logs about an hour on this project, so the
+ *   `DISCOVERY_PASS` log lines of the 06:00Z run are gone when this script reads it.
+ * What: One DISCOVERY_PASSES line with the recency, primary, vendor and Brave counts
+ *   from the run_counts entry's `discoveryPasses`; `n/a` for a pass that did not run
+ *   or failed. Returns null for a run that stored no pass counts. Counts only (#493).
+ * Test: `formatDiscoveryPassesLine` cases in tests/unit/discovery-pass-counts-476.test.ts.
+ */
+export function formatDiscoveryPassesLine(candidateOutcomes) {
+  const entry = (coerceJsonArray(candidateOutcomes) ?? []).find(isRunCountsEntry);
+  const passes = entry?.discoveryPasses;
+  if (!passes || typeof passes !== "object") return null;
+  return (
+    `DISCOVERY_PASSES recency=${countOrNa(passes.recency)} primary=${countOrNa(passes.primary)} ` +
+    `vendor=${countOrNa(passes.vendor)} brave=${countOrNa(passes.brave)}`
   );
 }
 

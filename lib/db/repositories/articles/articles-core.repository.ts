@@ -11,6 +11,8 @@ import {
   articles,
 } from "@/lib/db/article-schema";
 import { getDb } from "@/lib/db/connection";
+// #476: shared with the pipeline's pre-score dedupe; the error is typed so callers need not parse text.
+import { canonicalizeUrl, DuplicateSourceUrlError } from "./source-url";
 
 type DbInstance = ReturnType<typeof getDb>;
 
@@ -66,33 +68,6 @@ function ensureJsonObject(value: unknown, fieldName: string): object | null {
   return null;
 }
 
-/**
- * Canonicalizes URL to handle slight variations that should be treated as duplicates
- */
-function canonicalizeUrl(url: string): string {
-  try {
-    const urlObj = new URL(url);
-
-    // Remove trailing slash
-    if (urlObj.pathname.endsWith('/')) {
-      urlObj.pathname = urlObj.pathname.slice(0, -1);
-    }
-
-    // Sort query parameters for consistency
-    urlObj.searchParams.sort();
-
-    // Remove common tracking parameters
-    const trackingParams = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content', 'fbclid', 'gclid'];
-    trackingParams.forEach(param => urlObj.searchParams.delete(param));
-
-    // Convert to lowercase for consistency
-    return urlObj.toString().toLowerCase();
-  } catch {
-    // If URL parsing fails, return lowercase original
-    return url.toLowerCase();
-  }
-}
-
 export class ArticlesCoreRepository {
   private db: DbInstance;
 
@@ -133,10 +108,8 @@ export class ArticlesCoreRepository {
         console.log(`[ArticlesRepo] Duplicate source URL detected: ${article.sourceUrl}`);
         console.log(`[ArticlesRepo] Canonical URL: ${canonicalUrl}`);
         console.log(`[ArticlesRepo] Existing article: ID=${existing.id}, Title=${existing.title?.slice(0, 50)}...`);
-        throw new Error(
-          `Article with source URL "${article.sourceUrl}" already exists (ID: ${existing.id}). ` +
-          "Duplicate prevention enforced."
-        );
+        // #476: typed, same message, so the daily pipeline can skip it without text matching.
+        throw new DuplicateSourceUrlError(article.sourceUrl, existing.id);
       }
 
       // Store the canonical URL to ensure consistency
