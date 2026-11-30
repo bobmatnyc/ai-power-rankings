@@ -11,7 +11,7 @@
  * 7. Updates run record with metrics
  */
 
-import { and, desc, eq, gte, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, or, sql } from "drizzle-orm";
 import { getDb } from "@/lib/db/connection";
 import { SummaryRejectedError } from "@/lib/article-summary"; // #180
 import { ArticleBodyRejectedError, assertArticleBody } from "./article-body-guard"; // #477, #476
@@ -24,6 +24,17 @@ import {
 import { ArticleIngestionService } from "./article-ingestion.service";
 import { BraveSearchService, type BraveSearchResult } from "./brave-search.service";
 import { NEWS_INCLUDE_DOMAINS } from "./discovery-domains"; // #476
+import {
+  countedPass,
+  formatDiscoveryPassLine,
+  type DiscoveryPassCounts,
+  type DiscoveryPassListener,
+} from "./discovery-pass-counts"; // #476: per-pass counts, logged and persisted
+// #476: the insert path's own URL identity and typed duplicate error.
+import {
+  canonicalizeUrl,
+  DuplicateSourceUrlError,
+} from "@/lib/db/repositories/articles/source-url";
 import {
   TavilySearchService,
   type DiscoveredVia,
@@ -428,6 +439,8 @@ export interface PersistedRunCounts {
   teaserFallback: number;
   /** Candidates recorded as `skipped_previously_rejected`. */
   previouslyRejected: number;
+  /** #476: result count per discovery pass that completed; absent before #476 or with no pass. */
+  discoveryPasses?: DiscoveryPassCounts;
 }
 
 export interface RunCountsRecord extends PersistedRunCounts {
@@ -1072,6 +1085,12 @@ export class AutomatedIngestionService {
     // #476: kept for the run row; extractionStats is scoped to one branch.
     let teaserExpandedCount = 0;
     let teaserFallbackCount = 0; // #476
+    // #476: one count per discovery pass; logged now, persisted in `finally`.
+    const discoveryPassCounts: DiscoveryPassCounts = {};
+    const noteDiscoveryPass: DiscoveryPassListener = (pass, count) => {
+      loggers.api.info(formatDiscoveryPassLine(pass, count));
+      if (count !== null) discoveryPassCounts[pass] = count;
+    };
     // #132: per-candidate dispositions, so a zero-yield run can be read back
     // as "no fresh candidate existed" vs "one existed and failed to insert".
     const candidateOutcomes: CandidateOutcome[] = [];
@@ -1136,7 +1155,7 @@ export class AutomatedIngestionService {
       // `usedProvider` reflects the provider that actually returned results, so
       // downstream discoverySource metadata stays accurate.
       const { results: searchResults, provider: usedProvider } =
-        await this.discoverArticles(options, billingFailures);
+        await this.discoverArticles(options, billingFailures, noteDiscoveryPass); // #476
 
       // #476: unwrap google.com/url?... redirects to the publisher URL before fetch and dedup.
       for (const result of searchResults) result.url = resolvePublisherUrl(result.url);
@@ -1752,6 +1771,17 @@ export class AutomatedIngestionService {
             recordOutcome(article, "summary_rejected", error.reason);
             continue;
           }
+          // #476: the insert path found a row with this source URL (raw or canonical).
+          // Matched by class only: every other insert error falls through unchanged.
+          if (error instanceof DuplicateSourceUrlError) {
+            loggers.api.warn("[AutomatedIngestion] Duplicate source URL at insert, skipped", {
+              existingArticleId: error.existingArticleId,
+            });
+            articlesSkipped++;
+            runCounts.urlDuplicates++;
+            recordOutcome(article, "skipped_duplicate", "source URL already ingested (insert check)");
+            continue;
+          }
           // #477: the re-extracted body is empty or boilerplate. A candidate-level
           // extraction failure, not a run error; nothing was inserted.
           if (error instanceof ArticleBodyRejectedError) {
@@ -1937,6 +1967,10 @@ export class AutomatedIngestionService {
           teaserExpanded: teaserExpandedCount,
           teaserFallback: teaserFallbackCount, // #476
           previouslyRejected: runCounts.previouslyRejected,
+          // #476: only when a pass reported, so a run with none keeps the pre-#476 shape.
+          ...(Object.keys(discoveryPassCounts).length > 0
+            ? { discoveryPasses: { ...discoveryPassCounts } }
+            : {}),
         };
       }
       if (!isDryRun && runId && !runId.startsWith("dry-run") && pipelineResult) {
@@ -1981,7 +2015,8 @@ export class AutomatedIngestionService {
    */
   private async discoverArticles(
     options: DailyDiscoveryOptions | undefined,
-    billingFailures?: ProviderBillingFailures
+    billingFailures?: ProviderBillingFailures,
+    onPass?: DiscoveryPassListener // #476
   ): Promise<{ results: SearchResult[]; provider: SearchProvider }> {
     // Ordered list of configured providers. Tavily is primary when healthy;
     // Brave is the fallback. Order is preserved; only configured providers run.
@@ -2028,6 +2063,7 @@ export class AutomatedIngestionService {
             // #476: supplementary pass searches vendor first-party sites with a
             // broad release query instead of a second rotated tool chain.
             vendorSupplementaryPass: true,
+            onPass, // #476: one count line per pass
           }),
       });
     }
@@ -2035,7 +2071,8 @@ export class AutomatedIngestionService {
     if (this.braveSearchService.isAvailable()) {
       providers.push({
         name: "brave",
-        run: () => this.braveSearchService.searchAINews("pd"),
+        // #476: the Brave fallback reports its own count line when it runs.
+        run: () => countedPass("brave", onPass, () => this.braveSearchService.searchAINews("pd")),
       });
     }
 
@@ -2353,6 +2390,17 @@ export class AutomatedIngestionService {
     }
   }
 
+  /**
+   * Why: #476 — the insert path stores `canonicalizeUrl(url)` and refuses a URL whose
+   * raw OR canonical form has a row. This check compared the raw URL only, so a
+   * trailing-slash URL of an ingested article (every techcrunch.com article) passed,
+   * was scored by the LLM, and then failed the run at insert.
+   * What: Queries with the insert path's own condition (`source_url` equals the raw URL,
+   * or `lower(source_url)` equals its canonical form) and returns the INPUT URLs that
+   * match, so callers keep testing `has(candidate.url)`. Fails open to an empty set,
+   * as before; the insert check still refuses a duplicate.
+   * Test: `checkDuplicates` cases in tests/unit/ingestion-dup-insert-476.test.ts.
+   */
   async checkDuplicates(urls: string[]): Promise<Set<string>> {
     const db = getDb();
     if (!db) {
@@ -2363,16 +2411,27 @@ export class AutomatedIngestionService {
     try {
       console.log(`[AutomatedIngestion] Checking ${urls.length} URLs for duplicates`);
 
-      // Query articles table for matching source URLs
+      // #476: same match as ArticlesCoreRepository.createArticle's duplicate check.
+      const canonicalOf = new Map(urls.map((url) => [url, canonicalizeUrl(url)]));
       const existingArticles = await db
         .select({ sourceUrl: articles.sourceUrl })
         .from(articles)
-        .where(inArray(articles.sourceUrl, urls));
+        .where(
+          or(
+            inArray(articles.sourceUrl, urls),
+            inArray(sql`lower(${articles.sourceUrl})`, [...new Set(canonicalOf.values())])
+          )
+        );
 
+      const storedExact = new Set<string>();
+      const storedLower = new Set<string>();
+      for (const { sourceUrl } of existingArticles) {
+        if (sourceUrl === null) continue;
+        storedExact.add(sourceUrl);
+        storedLower.add(sourceUrl.toLowerCase());
+      }
       const existingUrls = new Set(
-        existingArticles
-          .map((a) => a.sourceUrl)
-          .filter((url): url is string => url !== null)
+        urls.filter((url) => storedExact.has(url) || storedLower.has(canonicalOf.get(url) ?? ""))
       );
 
       console.log(`[AutomatedIngestion] Found ${existingUrls.size} existing URLs`);

@@ -14,6 +14,7 @@ import { buildToolAnchoredQueries, loadTrackedToolNames, VENDOR_RELEASE_QUERY } 
 import { ProviderApiError } from './provider-api-error'; // #367
 import { recordCrawlUsage, tavilyCredits } from './provider-usage'; // #392
 import { UNRESOLVABLE_EXCLUDE_DOMAINS } from './teaser-detection'; // #476
+import { countedPass, type DiscoveryPassListener } from './discovery-pass-counts'; // #476
 
 /**
  * Which discovery pass produced a result.
@@ -161,6 +162,8 @@ export class TavilySearchService {
      * only the automated-ingestion pipeline turns it on.
      */
     vendorSupplementaryPass?: boolean;
+    /** #476: told each pass's result count once, or null when the pass threw. */
+    onPass?: DiscoveryPassListener;
   } = {}): Promise<TavilySearchResult[]> {
     if (!this.apiKey) {
       loggers.api.warn('[TavilySearch] API key not configured, returning empty results');
@@ -179,6 +182,7 @@ export class TavilySearchService {
       days,
       includeRecentPass = false,
       vendorSupplementaryPass = false,
+      onPass,
     } = options;
 
     const results: TavilySearchResult[] = [];
@@ -214,16 +218,19 @@ export class TavilySearchService {
       if (includeRecentPass && topic === 'news') {
         try {
           const recentQuery = primaryQuery;
-          const recentResults = await this.executeSearch(recentQuery, {
-            maxResults: 10,
-            searchDepth,
-            includeDomains,
-            topic,
-            timeRange: 'day',
-            // #132: tag every result this pass returns, so the freshness gate
-            // and sort downstream can trust the pass instead of the date.
-            discoveredVia: 'recency',
-          });
+          // #476: countedPass reports this pass's count (or failure) once.
+          const recentResults = await countedPass('recency', onPass, () =>
+            this.executeSearch(recentQuery, {
+              maxResults: 10,
+              searchDepth,
+              includeDomains,
+              topic,
+              timeRange: 'day',
+              // #132: tag every result this pass returns, so the freshness gate
+              // and sort downstream can trust the pass instead of the date.
+              discoveredVia: 'recency',
+            })
+          );
           results.push(...recentResults);
         } catch (error) {
           loggers.api.warn('[TavilySearch] Recency pass failed, continuing with broader pass only', {
@@ -234,13 +241,16 @@ export class TavilySearchService {
       }
 
       // Execute primary query
-      const primaryResults = await this.executeSearch(primaryQuery, {
-        maxResults,
-        searchDepth,
-        includeDomains,
-        topic,
-        days,
-      });
+      // #476: countedPass reports this pass's count (or failure) once.
+      const primaryResults = await countedPass('primary', onPass, () =>
+        this.executeSearch(primaryQuery, {
+          maxResults,
+          searchDepth,
+          includeDomains,
+          topic,
+          days,
+        })
+      );
       results.push(...primaryResults);
 
       // #476: the vendor pass replaces the second rotated tool query (count
@@ -251,14 +261,18 @@ export class TavilySearchService {
         : supplementaryQueries.map((query) => ({ query, domains: includeDomains }));
 
       // Execute supplementary queries for better coverage
+      // #476: the vendor pass is named `vendor` in its count line.
+      const supplementaryPassName = vendorSupplementaryPass ? 'vendor' : 'supplementary';
       for (const { query, domains } of supplementary) {
-        const supplementaryResults = await this.executeSearch(query, {
-          maxResults: 10,
-          searchDepth: 'basic',
-          includeDomains: domains,
-          topic,
-          days,
-        });
+        const supplementaryResults = await countedPass(supplementaryPassName, onPass, () =>
+          this.executeSearch(query, {
+            maxResults: 10,
+            searchDepth: 'basic',
+            includeDomains: domains,
+            topic,
+            days,
+          })
+        );
         results.push(...supplementaryResults);
       }
 
