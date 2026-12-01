@@ -99,10 +99,21 @@
     "changeType": "fix"
   },
   {
+    "id": "unreleased-eeca73dc2e20",
+    "version": "Unreleased",
+    "date": "2026-12-01T17:37:08.273Z",
+    "dateSource": "build",
+    "section": "Fixed",
+    "scope": "og",
+    "title": "/api/og no longer reads the logo query param",
+    "description": "`/api/og` no longer reads the `logo` query param. Satori fetched any URL given to `<img src>`, so any caller could make the server request a URL of its choosing, and a relative, unreachable or malformed value threw while the image streamed, so the route answered 500. Stored `logo_url` values are a mix of relative paths (`/tool-icons/…`, and `/tools/…`, which does not exist under `public/`) and vendor CDN URLs (SVG and WEBP), so an allowlist would still have let a dead or unsupported logo break a tool's `og:image`. Tool page metadata (`lib/seo/utils.ts`) and `generateGeneralOGImageUrl` no longer send `logo`. Output without `logo` is unchanged. Test: `tests/unit/og-general-logo-513.test.ts` (#513)",
+    "changeType": "fix"
+  },
+  {
     "id": "unreleased-39c73a4b7d7c",
     "version": "Unreleased",
-    "date": "2026-12-01T17:24:03.365Z",
-    "dateSource": "build",
+    "date": "2026-12-01T17:34:30.000Z",
+    "dateSource": "commit",
     "section": "Fixed",
     "scope": "og",
     "title": "/api/og/tool and /api/og/ranking return a PNG when called with query params instead of 500",

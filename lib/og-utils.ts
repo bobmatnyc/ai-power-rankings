@@ -27,7 +27,7 @@ export interface GeneralOGParams {
   description?: string;
   type?: string;
   rank?: number;
-  logo?: string;
+  // #513: no `logo`; /api/og ignores it rather than fetch a caller-supplied URL.
 }
 
 /**
@@ -95,9 +95,6 @@ export function generateGeneralOGImageUrl(params: GeneralOGParams, baseUrl?: str
   }
   if (params.rank) {
     searchParams.set("rank", params.rank.toString());
-  }
-  if (params.logo) {
-    searchParams.set("logo", params.logo);
   }
 
   return `${base}/api/og?${searchParams.toString()}`;

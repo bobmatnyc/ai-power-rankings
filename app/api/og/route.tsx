@@ -8,7 +8,8 @@ export async function GET(request: NextRequest) {
     const title = searchParams.get("title") || "AI Power Rankings";
     const subtitle = searchParams.get("subtitle") || "Developer Tool Intelligence";
     const rank = searchParams.get("rank");
-    const logo = searchParams.get("logo");
+    // #513: `logo` is not read. Satori fetched any caller-supplied URL server-side, and a
+    // relative, dead or malformed value threw mid-stream (500). Tool pages no longer send it.
     const description = searchParams.get("description");
 
     return new ImageResponse(
@@ -26,22 +27,8 @@ export async function GET(request: NextRequest) {
           fontFamily: "Inter, system-ui, -apple-system, sans-serif",
         }}
       >
-        {/* Top section with logo/rank */}
+        {/* Top section with rank */}
         <div style={{ display: "flex", alignItems: "center", marginBottom: "40px", gap: "24px" }}>
-          {logo && (
-            // biome-ignore lint/performance/noImgElement: OG images require <img> for server-side rendering
-            <img
-              src={logo}
-              alt="Tool logo"
-              style={{
-                width: "80px",
-                height: "80px",
-                borderRadius: "12px",
-                objectFit: "cover",
-                backgroundColor: "white",
-              }}
-            />
-          )}
           {rank && (
             <div
               style={{
