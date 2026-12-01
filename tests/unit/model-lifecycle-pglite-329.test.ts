@@ -14,7 +14,8 @@
  */
 
 import { readFileSync } from "node:fs";
-import { PGlite } from "@electric-sql/pglite";
+import type { PGlite } from "@electric-sql/pglite";
+import { freshPGlite } from "./fixtures/pglite-template";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MODEL_STATUS_UPDATE_SQL } from "../../lib/db/repositories/model-lifecycle";
 import { MODEL_REDIRECT_REPOINT_SQL, MODEL_REDIRECT_REPOINTS } from "../../lib/db/repositories/model-redirect-repoint";
@@ -40,7 +41,7 @@ const PENDING_ACTIVE = LIFECYCLE.rows
 let pg: PGlite | null = null;
 
 async function freshDb(): Promise<PGlite> {
-  const db = new PGlite();
+  const db = await freshPGlite();
   await db.exec(TOOLS_AT_0015);
   for (const statement of splitStatements(MIGRATION_0016_SQL)) await db.exec(statement);
   const insert = (slug: string, kind: string, status: string, openWeight: boolean | null, data: unknown) =>

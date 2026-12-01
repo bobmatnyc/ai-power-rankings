@@ -14,7 +14,8 @@
  * Test: `npx vitest run tests/unit/timestamptz-237-preflight.test.ts`. PGlite, no network.
  */
 
-import { PGlite } from "@electric-sql/pglite";
+import type { PGlite } from "@electric-sql/pglite";
+import { freshPGlite } from "./fixtures/pglite-template";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { type CliOptions, runMigrations } from "../../scripts/apply-migrations";
 import {
@@ -176,7 +177,7 @@ describe("#237 criterion 8: the apply of 0015 refuses on PGlite before any ALTER
   const APPLY: CliOptions = { dryRun: false, only: FILE, showColumns: null, force: false };
 
   beforeAll(async () => {
-    db = new PGlite();
+    db = await freshPGlite();
     await insertFixtureRows(db, await createNaiveFixture(db));
   });
   afterAll(async () => {
@@ -309,7 +310,7 @@ describe("#237 the post-apply read-back holds the apply to the acknowledged repo
   });
 
   it("fails and does not record when a table the report saw is gone at apply time", async () => {
-    const db = new PGlite();
+    const db = await freshPGlite();
     await insertFixtureRows(db, await createNaiveFixture(db, { omitTable: "ranking_versions" }));
     const result = await applyOn(db, []);
     await db.close();
@@ -319,7 +320,7 @@ describe("#237 the post-apply read-back holds the apply to the acknowledged repo
   });
 
   it("records when every skip was measured as missing in the report", async () => {
-    const db = new PGlite();
+    const db = await freshPGlite();
     await insertFixtureRows(db, await createNaiveFixture(db, { omitTable: "ranking_versions" }));
     const result = await applyOn(db, ["ranking_versions"]);
     await db.close();
@@ -328,7 +329,7 @@ describe("#237 the post-apply read-back holds the apply to the acknowledged repo
   });
 
   it("fails and does not record when no column was converted", async () => {
-    const db = new PGlite();
+    const db = await freshPGlite();
     const result = await applyOn(db, Object.keys(TIMESTAMPTZ_COLUMNS));
     await db.close();
     expect(result.exitCode).toBe(1);
@@ -343,7 +344,7 @@ describe("#237 an in-scope column present with another type", () => {
   let db: PGlite;
 
   beforeAll(async () => {
-    db = new PGlite();
+    db = await freshPGlite();
     await insertFixtureRows(db, await createNaiveFixture(db));
     await db.exec(`ALTER TABLE news ALTER COLUMN date TYPE text`);
   });
@@ -385,7 +386,7 @@ describe("#237 the preflight report carries no database or role name", () => {
   let db: PGlite;
 
   beforeAll(async () => {
-    db = new PGlite();
+    db = await freshPGlite();
     await insertFixtureRows(db, await createNaiveFixture(db));
     await db.exec(`CREATE ROLE ${ROLE}`);
     await db.exec(`GRANT SELECT ON ALL TABLES IN SCHEMA public TO ${ROLE}`);

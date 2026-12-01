@@ -16,7 +16,8 @@
 
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { PGlite } from "@electric-sql/pglite";
+import type { PGlite } from "@electric-sql/pglite";
+import { freshPGlite } from "./fixtures/pglite-template";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MODEL_STATUS_UPDATE_SQL, planModelStatus } from "../../lib/db/repositories/model-lifecycle";
 import { planModelSeedRows } from "../../lib/db/repositories/model-seed-writer";
@@ -34,7 +35,7 @@ const MARK = "migration 0022_fix_grok_stray_kind (D7b)";
 let pg: PGlite | null = null;
 
 async function freshDb(): Promise<PGlite> {
-  const db = new PGlite();
+  const db = await freshPGlite();
   await db.exec(TOOLS_AT_0015);
   for (const statement of splitStatements(MIGRATION_0016_SQL)) await db.exec(statement);
   const insert = (slug: string, kind: string, status: string, subcategory: string | null, data: unknown = {}) =>

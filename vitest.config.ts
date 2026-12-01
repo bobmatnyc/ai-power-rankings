@@ -31,6 +31,9 @@ export default defineConfig({
     env: {
       LOG_LEVEL: "silent",
     },
+    // #502: run PGlite's initdb once per run; tests restore the dumped cluster via
+    // tests/unit/fixtures/pglite-template.ts instead of paying initdb per database.
+    globalSetup: ["tests/unit/setup/pglite-template.global.ts"],
     // Vitest unit tests live under lib/**, i18n/**, and tests/** (the latter
     // holds hand-written unit specs such as ranking-changes-counter and
     // semantic-duplicate-detection). The Playwright suite stays separate via

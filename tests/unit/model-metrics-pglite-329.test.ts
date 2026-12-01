@@ -12,7 +12,8 @@
  * Test: `npx vitest run tests/unit/model-metrics-pglite-329.test.ts`. No server, no network.
  */
 
-import { PGlite } from "@electric-sql/pglite";
+import type { PGlite } from "@electric-sql/pglite";
+import { freshPGlite } from "./fixtures/pglite-template";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { metricDataAfterWrite, parseModelMetricsSeed } from "../../lib/db/repositories/model-metrics-seed.repository";
 import {
@@ -42,7 +43,7 @@ const PRIOR_DATA = {
 const KNOWN = new Set(["glm", "kimi", "qwen", "deepseek", "claude-opus", "claude-sonnet", "grok"]);
 
 async function freshDb(): Promise<PGlite> {
-  const pg = new PGlite();
+  const pg = await freshPGlite();
   await pg.exec(TOOLS_AT_0015);
   for (const statement of splitStatements(MIGRATION_0016_SQL)) await pg.exec(statement);
   const insert = (slug: string, kind: string, status: string, data: unknown) =>

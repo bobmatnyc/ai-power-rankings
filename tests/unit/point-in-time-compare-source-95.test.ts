@@ -13,7 +13,8 @@
  * Test: `npx vitest run tests/unit/point-in-time-compare-source-95.test.ts`. No server, no network.
  */
 
-import { PGlite } from "@electric-sql/pglite";
+import type { PGlite } from "@electric-sql/pglite";
+import { freshPGlite } from "./fixtures/pglite-template";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const transaction = vi.fn();
@@ -139,7 +140,7 @@ function pgliteDriver(db: PGlite, dropReadOnly = false): ReadOnlyTransactionDriv
 describe("on real Postgres (PGlite) (#95)", () => {
   let db: PGlite;
   beforeEach(async () => {
-    db = new PGlite();
+    db = await freshPGlite();
     await db.exec(SCHEMA);
   });
   afterEach(async () => {

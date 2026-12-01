@@ -11,7 +11,8 @@
  */
 
 import { readFileSync } from "node:fs";
-import { PGlite } from "@electric-sql/pglite";
+import type { PGlite } from "@electric-sql/pglite";
+import { freshPGlite } from "./fixtures/pglite-template";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   MODEL_SEED_UPSERT_SQL,
@@ -39,7 +40,7 @@ const COLUMNS = ["hf_repo", "licence", "parameters_b", "active_parameters_b", "r
 type Curated = Record<(typeof COLUMNS)[number], string | null>;
 
 async function freshDb(stored: Curated): Promise<PGlite> {
-  const db = new PGlite();
+  const db = await freshPGlite();
   await db.exec(TOOLS_AT_0015);
   for (const statement of splitStatements(MIGRATION_0016_SQL)) await db.exec(statement);
   await db.query(
