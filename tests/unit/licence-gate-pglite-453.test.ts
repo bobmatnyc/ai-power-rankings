@@ -11,7 +11,8 @@
  */
 
 import { readFileSync } from "node:fs";
-import { PGlite } from "@electric-sql/pglite";
+import type { PGlite } from "@electric-sql/pglite";
+import { freshPGlite } from "./fixtures/pglite-template";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MODEL_STATUS_UPDATE_SQL, type ModelLifecycle } from "../../lib/db/repositories/model-lifecycle";
 import { applyModelMetricPlans, MODEL_ACTIVATE_SQL, planModelMetrics } from "../../lib/db/repositories/model-metrics-writer";
@@ -42,7 +43,7 @@ afterEach(async () => {
 });
 
 async function freshDb(rows: [slug: string, status: string, data: unknown][]): Promise<PGlite> {
-  const db = new PGlite();
+  const db = await freshPGlite();
   await db.exec(TOOLS_AT_0015);
   for (const statement of splitStatements(MIGRATION_0016_SQL)) await db.exec(statement);
   for (const [slug, status, data] of rows) {

@@ -15,7 +15,8 @@
 
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { PGlite } from "@electric-sql/pglite";
+import type { PGlite } from "@electric-sql/pglite";
+import { freshPGlite } from "./fixtures/pglite-template";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 // These tests run migrations and queries on PGlite, which can pass 5000 ms on a loaded machine.
@@ -46,7 +47,7 @@ CREATE TABLE "tools" (
 `;
 
 async function fresh(): Promise<PGlite> {
-  const db = new PGlite();
+  const db = await freshPGlite();
   await db.exec(BASE);
   return db;
 }

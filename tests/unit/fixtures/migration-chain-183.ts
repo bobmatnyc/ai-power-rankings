@@ -17,7 +17,8 @@
 
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { PGlite } from "@electric-sql/pglite";
+import type { PGlite } from "@electric-sql/pglite";
+import { freshPGlite } from "./pglite-template";
 import { parseCsv } from "../../../lib/db/tool-kind-sheet";
 import { MIGRATION_FILE_PATTERN, MIGRATIONS_DIR, splitStatements } from "../../../scripts/apply-migrations";
 
@@ -74,7 +75,7 @@ export function auditSeedTools(): SeedTool[] {
 
 /** A PGlite database with every migration file before `upTo` applied and the seed inserted. */
 export async function chainDb(upTo: string, omit: readonly string[] = []): Promise<PGlite> {
-  const db = new PGlite();
+  const db = await freshPGlite();
   for (const file of MIGRATION_FILES.filter((f) => f < upTo)) {
     if (file.startsWith("0012")) await db.exec(`${BRIDGE_BEFORE_0012}; ${BRIDGE_SCORING_0003}`);
     for (const statement of splitStatements(readMigration(file))) await db.exec(statement);

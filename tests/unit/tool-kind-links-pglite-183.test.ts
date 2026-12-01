@@ -14,7 +14,8 @@
 
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { PGlite } from "@electric-sql/pglite";
+import type { PGlite } from "@electric-sql/pglite";
+import { freshPGlite } from "./fixtures/pglite-template";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { buildKindBackfillSql, KIND_COUNT_SQL, parseKindSheet } from "../../lib/db/tool-kind-sheet";
 import { TOOL_LINK_KIND_VIOLATIONS_SQL } from "../../lib/db/tool-links";
@@ -68,7 +69,7 @@ describe("#183 migration 0016 on PGlite", () => {
   let firstRun: Awaited<ReturnType<typeof apply>>;
 
   beforeAll(async () => {
-    db = new PGlite();
+    db = await freshPGlite();
     await db.exec(TOOLS_AT_0015);
     for (const slug of SLUGS) {
       await db.query(`INSERT INTO public."tools" (slug, name, category, updated_at) VALUES ($1, $1, 'other', '2026-01-01T00:00:00Z')`, [slug]);
@@ -185,7 +186,7 @@ describe("#183 the 0017 backfill on PGlite", () => {
   ];
 
   async function seeded(): Promise<PGlite> {
-    const db = new PGlite();
+    const db = await freshPGlite();
     await db.exec(TOOLS_AT_0015);
     for (const slug of [...SLUGS, "aider"]) {
       await db.query(`INSERT INTO public."tools" (slug, name, category, updated_at) VALUES ($1, $1, 'other', '2026-01-01T00:00:00Z')`, [slug]);

@@ -12,7 +12,8 @@
 
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { PGlite } from "@electric-sql/pglite";
+// #502: restore a pre-initialised cluster instead of running initdb per database.
+import { freshPGlite } from "./pglite-template";
 import { drizzle } from "drizzle-orm/pglite";
 import { splitStatements } from "../../../scripts/apply-migrations";
 
@@ -46,7 +47,7 @@ export interface FixtureTool {
 
 /** A PGlite database at 0016 holding `rows`, plus its Drizzle wrapper. */
 export async function linkedDb(rows: FixtureTool[]) {
-  const pg = new PGlite();
+  const pg = await freshPGlite();
   await pg.exec(TOOLS_AT_0015);
   for (const statement of splitStatements(MIGRATION_0016_SQL)) await pg.exec(statement);
   for (const t of rows) {

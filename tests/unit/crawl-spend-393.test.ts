@@ -11,7 +11,8 @@
  */
 
 import { readFileSync } from "node:fs";
-import { PGlite } from "@electric-sql/pglite";
+import type { PGlite } from "@electric-sql/pglite";
+import { freshPGlite } from "./fixtures/pglite-template";
 import { drizzle } from "drizzle-orm/pglite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -60,7 +61,7 @@ const MIGRATION_0029 = readFileSync("lib/db/migrations/0029_create_provider_usag
 
 /** A PGlite database with the 0029 ledger table (and the run table its FK names). */
 async function ledgerDb(): Promise<PGlite> {
-  const pg = new PGlite();
+  const pg = await freshPGlite();
   await pg.exec(`CREATE TABLE "automated_ingestion_runs" ("id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL);`);
   for (const statement of MIGRATION_0029.split("--> statement-breakpoint")) {
     if (statement.replace(/--.*$/gm, "").trim()) await pg.exec(statement);

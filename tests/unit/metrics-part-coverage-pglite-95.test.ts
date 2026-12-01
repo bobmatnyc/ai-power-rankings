@@ -13,7 +13,8 @@
  * Test: `npx vitest run tests/unit/metrics-part-coverage-pglite-95.test.ts`. No server, no network.
  */
 
-import { PGlite } from "@electric-sql/pglite";
+import type { PGlite } from "@electric-sql/pglite";
+import { freshPGlite } from "./fixtures/pglite-template";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GITHUB_URL_PATHS } from "../../lib/metrics-collectors/github";
 import { COLLECTOR_PARTS } from "../../lib/metrics-collectors/registry";
@@ -32,7 +33,7 @@ describe("PART_COVERAGE_QUERY and FLAT_QUERY previous collection (#95)", () => {
   let pg: PGlite;
 
   beforeEach(async () => {
-    pg = new PGlite();
+    pg = await freshPGlite();
     await pg.exec(`
       CREATE TABLE tools (id uuid PRIMARY KEY, data jsonb NOT NULL DEFAULT '{}'::jsonb);
       CREATE TABLE tool_metrics_history (

@@ -13,7 +13,8 @@
  * back from the database.
  * Test: `npx vitest run tests/unit/admin-news-edit-434.test.ts`. No server, no network.
  */
-import { PGlite } from "@electric-sql/pglite";
+import type { PGlite } from "@electric-sql/pglite";
+import { freshPGlite } from "./fixtures/pglite-template";
 import { drizzle } from "drizzle-orm/pglite";
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -74,7 +75,7 @@ const OBJECT_MENTIONS = [
 
 let pg: PGlite;
 beforeEach(async () => {
-  pg = new PGlite();
+  pg = await freshPGlite();
   await pg.exec(ARTICLES_DDL);
   for (const [id, slug, mentions] of [
     [STRING_ID, "string-row", STRING_MENTIONS],

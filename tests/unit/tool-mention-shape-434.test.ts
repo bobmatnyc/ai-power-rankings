@@ -13,7 +13,7 @@
  * Test: `npx vitest run tests/unit/tool-mention-shape-434.test.ts`. No network;
  * PGlite in memory, no real database.
  */
-import { PGlite } from "@electric-sql/pglite";
+import { freshPGlite } from "./fixtures/pglite-template";
 import { sql } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
 import { NextRequest } from "next/server";
@@ -126,7 +126,7 @@ describe("news detail view resolves both shapes to tools (#434)", () => {
 
 describe("toolMentionMatches matches every stored shape on Postgres (#434)", () => {
   it("string, {tool} and {name} rows match; other rows do not", async () => {
-    const db = new PGlite();
+    const db = await freshPGlite();
     await db.exec(`CREATE TABLE articles (id text PRIMARY KEY, tool_mentions jsonb)`);
     const rows: Array<[string, unknown]> = [
       ["string-row", ["Cursor", "Other"]],

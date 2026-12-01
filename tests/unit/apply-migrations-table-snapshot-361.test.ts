@@ -7,7 +7,8 @@
  *   an apply); and the two catalog queries against PGlite inside a READ ONLY transaction.
  */
 
-import { PGlite } from "@electric-sql/pglite";
+import type { PGlite } from "@electric-sql/pglite";
+import { freshPGlite } from "./fixtures/pglite-template";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { type MigrationDb, runMigrations } from "../../scripts/apply-migrations";
 import {
@@ -145,7 +146,7 @@ describe("catalog queries against PGlite (#361)", () => {
   let pg: PGlite;
 
   beforeAll(async () => {
-    pg = new PGlite();
+    pg = await freshPGlite();
     await pg.exec(`
       CREATE TABLE tools (
         id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
