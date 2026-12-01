@@ -99,10 +99,21 @@
     "changeType": "fix"
   },
   {
+    "id": "unreleased-39c73a4b7d7c",
+    "version": "Unreleased",
+    "date": "2026-12-01T17:24:03.365Z",
+    "dateSource": "build",
+    "section": "Fixed",
+    "scope": "og",
+    "title": "/api/og/tool and /api/og/ranking return a PNG when called with query params instead of 500",
+    "description": "`/api/og/tool` and `/api/og/ranking` return a PNG when called with query params instead of 500. Satori rejects a `<div>` with more than one child node unless it has `display: flex`, and `{score}/100`, `by {company}` and `{totalTools} Tools Ranked` each rendered two text nodes; they now render one template string. The error was thrown while the image streamed, so the routes' `try/catch` never saw it. Params are trimmed and clipped (`lib/og-params.ts`), `rank`, `score` and `totalTools` outside their ranges or not numeric are dropped, and empty `topTools` entries are skipped. `/api/og/tool` ignores `logo`: Satori fetched any URL given to `<img src>`, and a relative or unreachable value also crashed the render; `generateToolOGImageUrl` no longer sends it. The invalid 9-digit hex `#059669010` in the ranking background is now `#05966910`. Test: `tests/unit/og-routes-params-510.test.ts` (#510)",
+    "changeType": "fix"
+  },
+  {
     "id": "unreleased-eeb1e30e1976",
     "version": "Unreleased",
-    "date": "2026-11-30T11:48:17.751Z",
-    "dateSource": "build",
+    "date": "2026-11-30T12:04:44.000Z",
+    "dateSource": "commit",
     "section": "Fixed",
     "scope": "ingestion",
     "title": "a candidate whose source URL already has an article no longer fails the daily-news run",

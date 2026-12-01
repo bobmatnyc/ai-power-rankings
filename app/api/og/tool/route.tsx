@@ -1,14 +1,14 @@
 import { ImageResponse } from "next/og";
 import type { NextRequest } from "next/server";
+import { clipText, parseBoundedInt } from "@/lib/og-params";
 
 // Edge runtime is automatically used by ImageResponse - no need to declare explicitly
 
 interface ToolOGParams {
   name: string;
   category: string;
-  rank?: string;
-  score?: string;
-  logo?: string;
+  rank?: number;
+  score?: number;
   company?: string;
 }
 
@@ -16,13 +16,14 @@ export async function GET(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url);
 
+    // #510: params are clipped and range-checked so a bad value drops the element instead of
+    // breaking the render. `logo` is ignored: Satori fetched any URL given to <img src>.
     const toolData: ToolOGParams = {
-      name: searchParams.get("name") || "AI Tool",
-      category: searchParams.get("category") || "AI Assistant",
-      rank: searchParams.get("rank") || undefined,
-      score: searchParams.get("score") || undefined,
-      logo: searchParams.get("logo") || undefined,
-      company: searchParams.get("company") || undefined,
+      name: clipText(searchParams.get("name"), 60) ?? "AI Tool",
+      category: clipText(searchParams.get("category"), 40) ?? "AI Assistant",
+      rank: parseBoundedInt(searchParams.get("rank"), 1, 9999),
+      score: parseBoundedInt(searchParams.get("score"), 0, 100),
+      company: clipText(searchParams.get("company"), 60),
     };
 
     // Category color mapping
@@ -83,7 +84,7 @@ export async function GET(request: NextRequest) {
           </div>
 
           {/* Rank badge */}
-          {toolData.rank && (
+          {toolData.rank !== undefined && (
             <div
               style={{
                 backgroundColor: "#1e293b", // slate-800
@@ -98,7 +99,7 @@ export async function GET(request: NextRequest) {
                 justifyContent: "center",
               }}
             >
-              Rank #{toolData.rank}
+              {`Rank #${toolData.rank}`}
             </div>
           )}
         </div>
@@ -113,35 +114,6 @@ export async function GET(request: NextRequest) {
             gap: "48px",
           }}
         >
-          {/* Tool logo */}
-          {toolData.logo && (
-            <div
-              style={{
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                width: "160px",
-                height: "160px",
-                borderRadius: "24px",
-                backgroundColor: "white",
-                border: `4px solid ${categoryColor}`,
-                boxShadow: `0 25px 50px -12px ${categoryColor}40`,
-              }}
-            >
-              {/* biome-ignore lint/performance/noImgElement: OG images require <img> for server-side rendering */}
-              <img
-                src={toolData.logo}
-                alt={`${toolData.name} logo`}
-                style={{
-                  width: "120px",
-                  height: "120px",
-                  borderRadius: "16px",
-                  objectFit: "cover",
-                }}
-              />
-            </div>
-          )}
-
           {/* Tool info */}
           <div style={{ display: "flex", flexDirection: "column", flex: 1 }}>
             {/* Tool name */}
@@ -168,12 +140,13 @@ export async function GET(request: NextRequest) {
                   fontWeight: "500",
                 }}
               >
-                by {toolData.company}
+                {/* #510: one text node; "by {x}" is two, which Satori rejects without display:flex. */}
+                {`by ${toolData.company}`}
               </div>
             )}
 
             {/* Score display */}
-            {toolData.score && (
+            {toolData.score !== undefined && (
               <div style={{ display: "flex", alignItems: "center", gap: "16px" }}>
                 <div
                   style={{
@@ -194,7 +167,8 @@ export async function GET(request: NextRequest) {
                     fontWeight: "bold",
                   }}
                 >
-                  {toolData.score}/100
+                  {/* #510: one text node, as above. */}
+                  {`${toolData.score}/100`}
                 </div>
               </div>
             )}

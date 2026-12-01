@@ -1,5 +1,6 @@
 import { ImageResponse } from "next/og";
 import type { NextRequest } from "next/server";
+import { clipText, parseBoundedInt } from "@/lib/og-params";
 
 // Edge runtime is automatically used by ImageResponse - no need to declare explicitly
 
@@ -7,18 +8,24 @@ interface RankingOGParams {
   title: string;
   period?: string;
   topTools?: string[];
-  totalTools?: string;
+  totalTools?: number;
 }
 
 export async function GET(request: NextRequest) {
   try {
     const { searchParams } = new URL(request.url);
 
+    // #510: params are clipped and range-checked; empty topTools entries are dropped.
+    const topTools = (searchParams.get("topTools") ?? "")
+      .split(",")
+      .map((tool) => clipText(tool, 40))
+      .filter((tool): tool is string => tool !== undefined)
+      .slice(0, 3);
     const rankingData: RankingOGParams = {
-      title: searchParams.get("title") || "AI Tool Rankings",
-      period: searchParams.get("period") || undefined,
-      topTools: searchParams.get("topTools")?.split(",") || undefined,
-      totalTools: searchParams.get("totalTools") || undefined,
+      title: clipText(searchParams.get("title"), 80) ?? "AI Tool Rankings",
+      period: clipText(searchParams.get("period"), 40),
+      topTools: topTools.length > 0 ? topTools : undefined,
+      totalTools: parseBoundedInt(searchParams.get("totalTools"), 1, 100000),
     };
 
     return new ImageResponse(
@@ -32,7 +39,7 @@ export async function GET(request: NextRequest) {
           backgroundImage: `
               radial-gradient(800px circle at 20% 20%, #1e40af20, transparent),
               radial-gradient(600px circle at 80% 80%, #7c3aed15, transparent),
-              radial-gradient(400px circle at 40% 90%, #059669010, transparent)
+              radial-gradient(400px circle at 40% 90%, #05966910, transparent)
             `,
           fontFamily: "Inter, system-ui, -apple-system, sans-serif",
           padding: "60px",
@@ -64,7 +71,7 @@ export async function GET(request: NextRequest) {
           )}
 
           {/* Total tools count */}
-          {rankingData.totalTools && (
+          {rankingData.totalTools !== undefined && (
             <div
               style={{
                 color: "#94a3b8", // slate-400
@@ -72,7 +79,8 @@ export async function GET(request: NextRequest) {
                 fontWeight: "600",
               }}
             >
-              {rankingData.totalTools} Tools Ranked
+              {/* #510: one text node; "{n} Tools Ranked" is two, which Satori rejects without display:flex. */}
+              {`${rankingData.totalTools} Tools Ranked`}
             </div>
           )}
         </div>
@@ -113,7 +121,7 @@ export async function GET(request: NextRequest) {
             </div>
 
             <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
-              {rankingData.topTools.slice(0, 3).map((tool, index) => (
+              {rankingData.topTools.map((tool, index) => (
                 <div
                   key={`${tool}-rank-${index + 1}`}
                   style={{

@@ -10,7 +10,7 @@ export interface ToolOGParams {
   category: string;
   rank?: number;
   score?: number;
-  logo?: string;
+  // #510: no `logo`; /api/og/tool ignores it rather than fetch a caller-supplied URL.
   company?: string;
 }
 
@@ -45,9 +45,6 @@ export function generateToolOGImageUrl(params: ToolOGParams, baseUrl?: string): 
   }
   if (params.score) {
     searchParams.set("score", Math.round(params.score).toString());
-  }
-  if (params.logo) {
-    searchParams.set("logo", params.logo);
   }
   if (params.company) {
     searchParams.set("company", params.company);
