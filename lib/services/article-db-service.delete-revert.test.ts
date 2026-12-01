@@ -48,7 +48,11 @@ const fakeDb = {
 
 vi.mock("../db/connection", () => ({ getDb: () => fakeDb }));
 vi.mock("../db/repositories/articles.repository", () => ({
-  ArticlesRepository: vi.fn(() => h.repo),
+  // #502: vitest 4+ calls a vi.fn implementation with `new` as-is, and an arrow
+  // function is not a constructor, so the implementation must be a `function`.
+  ArticlesRepository: vi.fn(function () {
+    return h.repo;
+  }),
 }));
 vi.mock("./article-ingestion.service", () => ({
   AIAnalyzer: vi.fn(),
