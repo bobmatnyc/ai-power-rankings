@@ -8,8 +8,10 @@
  *   records as not_found. The cron adapter in registry.ts reads the token env var.
  * What: see scripts/collect-github-metrics.ts for the CLI that drives it.
  *   #95: URL discovery also reads the fields the app stores a repo in (`GITHUB_URL_PATHS`).
+ *   #95: a failed token check records its HTTP status and rate-limit headers (`verifyFailure`).
  * Test: `tests/unit/metrics-collectors-95.test.ts`, `tests/unit/metrics-github-tokenless-95.test.ts`,
- *   `tests/unit/metrics-collection-health-95.test.ts`, `tests/unit/metrics-github-token-shards-95.test.ts`
+ *   `tests/unit/metrics-collection-health-95.test.ts`, `tests/unit/metrics-github-token-shards-95.test.ts`,
+ *   `tests/unit/metrics-transient-retry-95.test.ts`
  */
 
 import { type CollectorOptions, fetchSignal } from "./fetch-signal";
@@ -71,6 +73,15 @@ export interface GitHubRateLimit {
 export const REQUESTS_PER_TOOL_UNAUTH = 1;
 export const REQUESTS_PER_TOOL_AUTH = 3;
 
+/** #95: response headers a failed token check logs; the request id only when GitHub sent one. */
+const VERIFY_FAILURE_HEADERS = [
+  "x-ratelimit-limit",
+  "x-ratelimit-remaining",
+  "x-ratelimit-reset",
+  "x-ratelimit-resource",
+  "x-github-request-id",
+] as const;
+
 function headerInt(response: Response, name: string): number | null {
   const raw = response.headers.get(name);
   if (raw === null || raw.trim() === "") return null;
@@ -86,6 +97,12 @@ export class GitHubMetricsCollector {
 
   // #95: the caller's signal (the cron run deadline) joins every fetch's timeout.
   private signal: AbortSignal | undefined;
+
+  /**
+   * #95: why the last `verifyToken()` failed: the HTTP status and rate-limit headers, or the
+   * thrown error's class and message. Null after a pass. Never holds the token.
+   */
+  verifyFailure: string | null = null;
 
   constructor(token: string | undefined, options: CollectorOptions = {}) {
     // #95: an absent or blank token means unauthenticated mode (owner ruling A9e; D99 allows a token).
@@ -166,10 +183,18 @@ export class GitHubMetricsCollector {
     if (limit !== null) this.rateLimit.limit = limit;
   }
 
+  /** #95: removes the token from text bound for a log or the ledger, should a message echo it. */
+  private redact(text: string): string {
+    return this.token === "" ? text : text.split(this.token).join("[redacted]");
+  }
+
   /**
    * Verify GitHub token and check rate limits (authenticated mode only)
+   * #95: a failure logs its status and rate-limit headers (or error class) and keeps them in
+   * `verifyFailure`; the outcome is unchanged: any non-2xx or throw returns false.
    */
   async verifyToken(): Promise<boolean> {
+    this.verifyFailure = null;
     try {
       const response = await fetch(`${this.baseUrl}/rate_limit`, {
         signal: fetchSignal(this.signal),
@@ -177,7 +202,15 @@ export class GitHubMetricsCollector {
       });
 
       if (!response.ok) {
-        console.error(`GitHub API error: ${response.status} ${response.statusText}`);
+        // #95: the 2026-12-02 shards failed here with no status recorded. Response headers only:
+        // the request's Authorization header is never read.
+        const headers = VERIFY_FAILURE_HEADERS.flatMap((name) => {
+          const value = response.headers.get(name);
+          if (value === null && name === "x-github-request-id") return [];
+          return [`${name}=${value ?? "absent"}`];
+        });
+        this.verifyFailure = this.redact(`HTTP ${response.status} ${response.statusText}; ${headers.join(" ")}`);
+        console.error(`GitHub token check failed: ${this.verifyFailure}`);
         return false;
       }
 
@@ -196,7 +229,10 @@ export class GitHubMetricsCollector {
 
       return true;
     } catch (error) {
-      console.error("Failed to verify GitHub token:", error);
+      // #95: name the error class (TimeoutError, TypeError for a network failure) in the log.
+      const detail = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
+      this.verifyFailure = this.redact(`fetch threw ${detail}`);
+      console.error(`GitHub token check failed: ${this.verifyFailure}`);
       return false;
     }
   }

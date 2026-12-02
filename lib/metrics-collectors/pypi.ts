@@ -10,10 +10,14 @@
  *   fetched only for the package that is returned, and a failed request
  *   (non-404 status, network error, timeout) throws instead of reading as "no
  *   package" or as 0 downloads. See scripts/collect-pypi-metrics.ts for the CLI.
- * Test: `tests/unit/metrics-collectors-95.test.ts`, `tests/unit/metrics-collection-health-95.test.ts`
+ *   #95: each PyPI and pypistats request retries a timeout, network error, 429 or 5xx
+ *   (see fetch-retry.ts); a 404 and other 4xx are not retried.
+ * Test: `tests/unit/metrics-collectors-95.test.ts`, `tests/unit/metrics-collection-health-95.test.ts`,
+ *   `tests/unit/metrics-transient-retry-95.test.ts`
  */
 
-import { abortableSleep, type CollectorOptions, fetchSignal } from "./fetch-signal";
+import { abortableSleep, type CollectorOptions } from "./fetch-signal";
+import { fetchWithRetry } from "./fetch-retry";
 
 /** #95: pause between two PyPI lookups for one tool (the CLI's original 300 ms). */
 export const LOOKUP_PAUSE_MS = 300;
@@ -85,7 +89,8 @@ export class PyPIMetricsCollector {
    * timeout throws, so a registry failure is never read as "no package".
    */
   async fetchPackageInfo(packageName: string): Promise<PyPIPackageInfo | null> {
-    const response = await fetch(`${this.pypiUrl}/${packageName}/json`, { signal: fetchSignal(this.signal) });
+    // #95: a timeout, network error, 429 or 5xx is retried before it throws.
+    const response = await fetchWithRetry(`${this.pypiUrl}/${packageName}/json`, this.signal);
     if (response.status === 404) return null;
     if (!response.ok) throw new Error(`PyPI error: ${response.status} ${response.statusText}`);
     return (await response.json()) as PyPIPackageInfo;
@@ -107,9 +112,8 @@ export class PyPIMetricsCollector {
    * rather than storing a stand-in 0.
    */
   async fetchDownloadStats(packageName: string): Promise<number> {
-    const response = await fetch(`https://pypistats.org/api/packages/${packageName}/recent`, {
-      signal: fetchSignal(this.signal),
-    });
+    // #95: a timeout, network error, 429 or 5xx is retried before it throws.
+    const response = await fetchWithRetry(`https://pypistats.org/api/packages/${packageName}/recent`, this.signal);
     if (response.status === 404) return 0;
     if (!response.ok) throw new Error(`pypistats error: ${response.status} ${response.statusText}`);
     const data = await response.json();
