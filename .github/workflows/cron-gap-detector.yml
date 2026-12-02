@@ -23,11 +23,16 @@ name: Ingestion gap detector
 #
 # #395: a third job, check-crawl-spend, opens one `spend-alert` issue per UTC month when
 # month-to-date provider spend reaches vars.CRAWL_SPEND_ALERT_USD_MONTH. Notify only.
+#
+# #516: a backup schedule and the schedule-guard job cover a dropped scheduled run. See
+# scripts/check-schedule-guard.mjs.
 on:
   schedule:
     # 09:00 UTC — 3h after the 06:00 UTC daily-news cron, so a missed daily run is caught
     # the same morning.
     - cron: '0 9 * * *'
+    # #516: backup, before 14:00 UTC and off the top of the hour. Must equal BACKUP_CRON.
+    - cron: '23 12 * * *'
   workflow_dispatch:
     inputs:
       force_trigger:
@@ -43,6 +48,13 @@ on:
         type: string
         default: ''
         required: false
+      # #516: the drill for the backup schedule. The guard treats this dispatch as the
+      # backup run: it skips only when a scheduled run earlier today succeeded.
+      simulate_backup:
+        description: 'Act as the backup schedule run (drill): skip the checks only if a scheduled run earlier this UTC day succeeded.'
+        type: boolean
+        default: false
+        required: false
 
 # Single source for the production origin the fallback trigger calls, so the host is not
 # repeated per step. Set the PRODUCTION_BASE_URL repository variable to point this at a
@@ -53,10 +65,73 @@ env:
   # so the client timeout must exceed that — otherwise a healthy-but-slow ingestion run is
   # misreported as a network failure. 360 = 300 + 60s of margin.
   FALLBACK_TIMEOUT_SECONDS: '360'
+  # #516: the backup cron string; the guard compares github.event.schedule against it.
+  # A mismatch makes the backup act as a primary run (checks always), never a skip.
+  BACKUP_CRON: '23 12 * * *'
 
 jobs:
+  # #516: Actions dropped this workflow's scheduled run on 2026-12-02. The guard runs
+  # first on every event. On the backup schedule it skips the jobs below only when a
+  # scheduled run earlier the same UTC day concluded success; on any error it lets them
+  # run (scripts/check-schedule-guard.mjs). It also reports UTC days that had no
+  # scheduled run. The guard step is continue-on-error, so a crash leaves run_check
+  # empty, which the jobs below read as "run". It never fails this job, because a red
+  # ancestor job would make failure() true in the alert steps below.
+  schedule-guard:
+    name: Schedule guard
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      run_check: ${{ steps.guard.outputs.run_check }}
+      primary_missing: ${{ steps.guard.outputs.primary_missing }}
+      missed_days: ${{ steps.guard.outputs.missed_days }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Decide whether this run checks
+        id: guard
+        continue-on-error: true
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          WORKFLOW_FILE: cron-gap-detector.yml
+          EVENT_NAME: ${{ github.event_name }}
+          EVENT_SCHEDULE: ${{ github.event.schedule }}
+          SIMULATE_BACKUP: ${{ inputs.simulate_backup }}
+        run: node scripts/check-schedule-guard.mjs
+
+  # #516: a UTC day with no scheduled run fails this job red, which sends GitHub's
+  # failed-workflow email. Only the first scheduled run of a day reports a gap.
+  schedule-missed:
+    name: Report missed schedule days
+    needs: schedule-guard
+    if: ${{ needs.schedule-guard.outputs.missed_days != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Fail on a UTC day with no scheduled run
+        env:
+          MISSED_DAYS: ${{ needs.schedule-guard.outputs.missed_days }}
+        run: |
+          msg="ALERT[SCHEDULE_MISSED] Failed layer: Actions schedule (no scheduled run on ${MISSED_DAYS}). The check, alert and fallback did not run on those UTC days."
+          echo "::error::${msg}"
+          echo "${msg}" >> "$GITHUB_STEP_SUMMARY"
+          exit 1
+
   check-ingestion-gap:
     name: Check last ingestion run
+    needs: schedule-guard
+    # #516: fail open — only an explicit run_check=false skips; a failed guard still checks.
+    if: ${{ !cancelled() && needs.schedule-guard.outputs.run_check != 'false' }}
     runs-on: ubuntu-latest
     # issues:write lets the post-failure step open/comment on an ingestion-alert issue, and
     # the post-success step close it, using the built-in GITHUB_TOKEN — no extra
@@ -350,6 +425,8 @@ jobs:
       - name: Open or update ingestion-alert issue
         if: ${{ failure() && !inputs.run_started_at }} # #476: a diagnostic dispatch never files an alert
         uses: actions/github-script@v7
+        env:
+          PRIMARY_MISSING: ${{ needs.schedule-guard.outputs.primary_missing }}
         with:
           script: |
             const LABEL = 'ingestion-alert';
@@ -380,6 +457,22 @@ jobs:
               fallbackOutcome = require('fs').readFileSync('fallback-outcome.txt', 'utf8').trim() || fallbackOutcome;
             } catch (readErr) {
               core.warning(`Could not read fallback-outcome.txt: ${readErr.message}`);
+            }
+
+            // #516: name the failed layer — Vercel cron, Actions schedule, or a 0-article
+            // ingest — from the check output and the schedule guard.
+            let failedLayer = 'unknown (see check output)';
+            try {
+              const { failedLayers } = await import(
+                `${process.env.GITHUB_WORKSPACE}/scripts/check-schedule-guard.mjs`
+              );
+              const layers = failedLayers({
+                checkOutput,
+                primaryMissing: process.env.PRIMARY_MISSING === 'true',
+              });
+              if (layers.length > 0) failedLayer = layers.join('; ');
+            } catch (layerErr) {
+              core.warning(`Could not name the failed layer: ${layerErr.message}`);
             }
 
             try {
@@ -443,6 +536,8 @@ jobs:
                   body: [
                     `Alert still present as of ${ts} — ${runUrl}`,
                     '',
+                    `**Failed layer:** ${failedLayer}`,
+                    '',
                     '```',
                     checkOutput,
                     '```',
@@ -460,6 +555,8 @@ jobs:
 
               const body = [
                 '🚨 **The automated ingestion gap-detector failed.**',
+                '',
+                `**Failed layer:** ${failedLayer}`,
                 '',
                 'A failed cron still returns 2xx, and a run that fires on schedule but fails or',
                 'yields 0 articles still writes a row — so this check queries the production DB',
@@ -625,7 +722,9 @@ jobs:
   check-weekly-digest-gap:
     name: Check last weekly digest
     # #476: a run_started_at dispatch diagnoses one ingestion run only.
-    if: ${{ !inputs.run_started_at }}
+    # #516: fail open on the schedule guard, as check-ingestion-gap does.
+    if: ${{ !cancelled() && !inputs.run_started_at && needs.schedule-guard.outputs.run_check != 'false' }}
+    needs: schedule-guard
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -658,7 +757,9 @@ jobs:
   check-crawl-spend:
     name: Check month-to-date crawl spend
     # #476: a run_started_at dispatch must not open a spend-alert issue.
-    if: ${{ !inputs.run_started_at }}
+    # #516: fail open on the schedule guard, as check-ingestion-gap does.
+    if: ${{ !cancelled() && !inputs.run_started_at && needs.schedule-guard.outputs.run_check != 'false' }}
+    needs: schedule-guard
     runs-on: ubuntu-latest
     permissions:
       contents: read

@@ -101,8 +101,8 @@
   {
     "id": "unreleased-b2503237e9ec",
     "version": "Unreleased",
-    "date": "2026-12-02T11:45:27.443Z",
-    "dateSource": "build",
+    "date": "2026-12-02T11:45:36.000Z",
+    "dateSource": "commit",
     "section": "Fixed",
     "scope": "ingestion",
     "title": "the vendor discovery pass searches vendor blogs with Tavily topic: \"general\" instead of \"news\"",

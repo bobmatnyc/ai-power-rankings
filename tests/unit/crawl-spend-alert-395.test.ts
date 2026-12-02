@@ -134,7 +134,9 @@ describe("cron-gap-detector.yml crawl-spend job (#395)", () => {
     expect(job).toContain("DATABASE_URL: ${{ secrets.DATABASE_URL }}");
     expect(job).toContain("CRAWL_SPEND_ALERT_USD_MONTH: ${{ vars.CRAWL_SPEND_ALERT_USD_MONTH }}");
     expect(job).toContain("spend-alert");
-    expect(job).not.toMatch(/ingestion-alert|needs:|state: 'closed'|issues\.update/);
+    // #516: the one allowed dependency is the schedule guard, never the ingestion job.
+    expect(job).not.toMatch(/ingestion-alert|needs:(?! schedule-guard$)|state: 'closed'|issues\.update/m);
+    expect(job).toMatch(/^    needs: schedule-guard$/m);
   });
 
   it("keeps the ingestion job free of the spend check", () => {

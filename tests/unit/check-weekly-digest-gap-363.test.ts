@@ -104,7 +104,9 @@ describe("cron-gap-detector.yml weekly-digest job (#363)", () => {
   it("lets the digest check fail the job and stays out of the ingestion job", () => {
     const job = jobBlock("check-weekly-digest-gap");
     expect(job).not.toBe("");
-    expect(job).not.toMatch(/continue-on-error|\|\|\s*true|needs:/);
+    // #516: the one allowed dependency is the schedule guard, never the ingestion job.
+    expect(job).not.toMatch(/continue-on-error|\|\|\s*true|needs:(?! schedule-guard$)/m);
+    expect(job).toMatch(/^    needs: schedule-guard$/m);
     expect(jobBlock("check-ingestion-gap")).not.toContain("node scripts/check-weekly-digest-gap.mjs");
   });
 });
