@@ -99,10 +99,21 @@
     "changeType": "fix"
   },
   {
+    "id": "unreleased-414272d41aff",
+    "version": "Unreleased",
+    "date": "2026-12-02T08:24:18.761Z",
+    "dateSource": "build",
+    "section": "Fixed",
+    "scope": "metrics",
+    "title": "PyPI and pypistats requests retry a transient failure, and a failed GitHub token check records why",
+    "description": "PyPI and pypistats requests retry a transient failure, and a failed GitHub token check records why. The 2026-12-02 `check-metrics-history` run failed: pypi recorded 17 of 24 eligible tools (floor 90%) because 9 tools failed on a single non-404 error, and every github shard died at `adapter.init()` with \"GitHub token verification failed\" and no status. Each PyPI and pypistats request now makes up to 3 attempts on a timeout, network error, HTTP 429 or 5xx, waiting 500 ms then 1000 ms, or `Retry-After` when given, capped at 5 s (`lib/metrics-collectors/fetch-retry.ts`). A 404 is still `not_found` after one call, and other 4xx are not retried. The shard deadline ends a retry wait and stops further attempts, so a tool cut short lands as `skipped_timeout` with no row, as before. A failed token check logs the HTTP status and the `x-ratelimit-limit`, `-remaining`, `-reset`, `-resource` and `x-github-request-id` response headers, or the thrown error's class and message, and the shard ledger `error` carries the same text; the token is never logged. The check still fails closed. Floors, eligibility and check logic are unchanged. Test: `tests/unit/metrics-transient-retry-95.test.ts` (#95)",
+    "changeType": "fix"
+  },
+  {
     "id": "unreleased-eeca73dc2e20",
     "version": "Unreleased",
-    "date": "2026-12-01T17:37:08.273Z",
-    "dateSource": "build",
+    "date": "2026-12-01T17:47:06.000Z",
+    "dateSource": "commit",
     "section": "Fixed",
     "scope": "og",
     "title": "/api/og no longer reads the logo query param",

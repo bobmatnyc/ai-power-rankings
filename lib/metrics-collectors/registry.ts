@@ -133,7 +133,9 @@ export function createCollectorAdapter(part: CollectorPart, options: AdapterOpti
         init: async () => {
           // #95: only a present token is verified; a bad token still fails the shard.
           if (collector.authenticated && !(await collector.verifyToken())) {
-            throw new Error("GitHub token verification failed");
+            // #95: carry the status and rate-limit headers into the shard ledger `error` column.
+            const detail = collector.verifyFailure;
+            throw new Error(detail ? `GitHub token verification failed: ${detail}` : "GitHub token verification failed");
           }
         },
         collect: async (tool) => {
