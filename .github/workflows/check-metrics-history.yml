@@ -16,13 +16,14 @@ name: Check metrics history (read-only)
 #   - Script errors are redacted (connection strings and the secret value).
 #   - No artifact is uploaded.
 #   - #95: the repository is public and the history is private, so the log and the
-#     summary carry counts, dates and part names: rows per collected_date,
+#     summary carry counts, dates and part names only: rows per collected_date,
 #     coverage against the tool count, per-part coverage of eligible tools, the
 #     ledger status and counts per shard, and
-#     unchanged-value counts per part. For a part under its floor they also name each
-#     missing tool by slug and package name with a failure class (404, HTTP status,
-#     network/timeout, no mapping), found by one GET per tool on the public pypi.org or
-#     registry.npmjs.org. No tool id, metric value or error message.
+#     unchanged-value counts per part. For a part under its floor they also count the
+#     missing tools by failure class (404, HTTP non-404, network/timeout, no package
+#     mapping, registry 200 now), found by one GET per tool (at most 50 per part, no retry)
+#     on the public pypi.org or registry.npmjs.org. No tool name, slug, id, package name,
+#     metric value or error message.
 # Exit 0: pass (WARN lines allowed). Exit 3: a shard is missing or not ok, or a part
 # attempted tools and recorded none, or a part recorded fewer of its eligible tools
 # than its coverage floor (#95: defaults in COVERAGE_FLOOR, lib/metrics-history/

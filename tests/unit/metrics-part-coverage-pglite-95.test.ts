@@ -86,21 +86,21 @@ describe("PART_COVERAGE_QUERY and FLAT_QUERY previous collection (#95)", () => {
     });
   });
 
-  it("MISSING_QUERY names the eligible unrecorded tools with last month's identifier (#95)", async () => {
+  it("MISSING_QUERY returns the eligible unrecorded tools' last month's identifier (#95)", async () => {
     // B's October pypi row carried a package name; A has no pypi row on any date.
     await pg.query("UPDATE tool_metrics_history SET metrics = $1::jsonb WHERE tool_id = $2 AND collected_date = '2026-10-01'", [
       JSON.stringify({ pypi: { package_name: { value: "pkg-b", source: "pypi", as_of: "2026-10-01" } }, vscode: { installs: leaf } }),
       B,
     ]);
-    const result = await pg.query<{ part: string; slug: string; identifier: string | null }>(MISSING_QUERY, [
+    const result = await pg.query<{ part: string; identifier: string | null }>(MISSING_QUERY, [
       "2026-11-01",
       [...COLLECTOR_PARTS],
       [...GITHUB_URL_PATHS],
     ]);
     expect(result.rows).toEqual([
-      { part: "github", slug: "tool-a", identifier: null },
-      { part: "pypi", slug: "tool-b", identifier: "pkg-b" },
-      { part: "vscode", slug: "tool-b", identifier: null },
+      { part: "github", identifier: null },
+      { part: "pypi", identifier: "pkg-b" },
+      { part: "vscode", identifier: null },
     ]);
   });
 

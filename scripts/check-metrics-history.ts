@@ -12,9 +12,10 @@
  *   value leaves the database); and, per part, eligible tools and how many of
  *   them were recorded (#95, floors from `METRICS_COVERAGE_FLOOR` or
  *   `COVERAGE_FLOOR`); and a sixth, the eligible tools a part did not record. Prints the
- *   report from `renderMetricsHistoryReport()`: counts, plus (#95) the slug, package name and
- *   failure class of each tool missing from a part under its floor (`missing-tools.ts`); never
- *   a tool id, a metric value or an error message (the repository is public). Errors print a fixed message or the error class name.
+ *   report from `renderMetricsHistoryReport()`: counts, plus (#95) per part under its floor the
+ *   count of missing tools by failure class (`missing-tools.ts`); never a tool name, slug,
+ *   package name, id, metric value or error message (the repository is public).
+ *   Errors print a fixed message or the error class name.
  *   Exit 0: pass. Exit 3: a check failed. Exit 1: an error, including a failed query.
  * Test: `tests/unit/metrics-check-report-95.test.ts` (`executeCheck` arms),
  *   `tests/unit/metrics-cron-config-95.test.ts` (source contract),
@@ -37,7 +38,7 @@ import {
   renderMetricsHistoryReport,
   resolveCheckDate,
 } from "../lib/metrics-history/check-report";
-import { classifyMissing, fetchProbe, type MissingTool, type RegistryProbe } from "../lib/metrics-history/missing-tools";
+import { fetchProbe, summarizeMissing, type MissingTool, type RegistryProbe } from "../lib/metrics-history/missing-tools";
 import { GITHUB_URL_PATHS } from "../lib/metrics-collectors/github";
 import { COLLECTOR_PARTS, type CollectorPart } from "../lib/metrics-collectors/registry";
 import { assertSelectOnly, redact } from "../lib/ranking-snapshot-diff";
@@ -86,10 +87,10 @@ export const PART_COVERAGE_QUERY =
   "GROUP BY p.part";
 
 // #95: the eligible tools PART_COVERAGE_QUERY counts that have no row for the part on the checked
-// date: slug and last month's identifier (package name or extension id), so a part under its floor
-// can name them. Same eligibility rule and parameters as PART_COVERAGE_QUERY. No metric value leaves.
+// date: last month's identifier (package name or extension id), which only feeds the registry probe
+// and is never printed; the slug is not selected. Same eligibility rule and parameters as PART_COVERAGE_QUERY. No metric value leaves.
 export const MISSING_QUERY =
-  "SELECT p.part AS part, t.slug AS slug, " +
+  "SELECT p.part AS part, " +
   "COALESCE(prev.metrics -> p.part -> 'package_name' ->> 'value', prev.metrics -> p.part -> 'extension_id' ->> 'value') AS identifier " +
   "FROM tools t CROSS JOIN unnest($2::text[]) AS p(part) " +
   "LEFT JOIN tool_metrics_history cur ON cur.tool_id = t.id AND cur.collected_date = $1::date " +
@@ -199,10 +200,8 @@ export async function executeCheck(deps: {
     );
     const missingRows = rowsOf<MissingTool>(results[5])
       .filter((r) => underFloor.has(String(r.part)))
-      .map((r) => ({ part: String(r.part), slug: String(r.slug), identifier: r.identifier == null ? null : String(r.identifier) }));
-    const totals: Record<string, number> = {};
-    for (const row of missingRows) totals[row.part] = (totals[row.part] ?? 0) + 1;
-    const diagnosed = await classifyMissing(missingRows, deps.probe ?? fetchProbe);
+      .map((r) => ({ part: String(r.part), identifier: r.identifier == null ? null : String(r.identifier) }));
+    const missing = await summarizeMissing(missingRows, deps.probe ?? fetchProbe);
     const previousDate = rowsPerDate.map((r) => r.collected_date).find((d) => d < date) ?? null;
 
     const { exitCode, report } = renderMetricsHistoryReport({
@@ -214,7 +213,7 @@ export async function executeCheck(deps: {
       flat,
       partCoverage,
       coverageFloor,
-      missing: { diagnosed, totals },
+      missing,
     });
     return { exitCode, stdout: `${redact(report, [connectionString])}\n`, stderr: "" };
   } catch (error: unknown) {

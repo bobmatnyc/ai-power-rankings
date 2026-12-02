@@ -2,8 +2,8 @@
  * Counts-only report for the read-only metrics-history check (#95).
  *
  * Why: the check runs unattended in a public Actions log, so it may print
- *   counts, dates and part names, and (#95) the slug, package name and failure class of
- *   a tool missing from a part under its floor; never a tool id or a metric value. It must
+ *   counts, dates and part names, and (#95) per part under its floor the count of missing
+ *   tools by failure class; never a tool name, slug, id, package name or metric value. It must
  *   fail when a month's collection did not complete, so the failed-workflow
  *   email fires.
  * What: renders rows per collected_date, coverage (history rows for the date
@@ -20,7 +20,7 @@
  */
 
 import { COLLECTOR_PARTS, type CollectorPart, SHARD_COUNTS } from "../metrics-collectors/registry";
-import { type DiagnosedTool, renderMissingLines } from "./missing-tools";
+import { type MissingSummary, renderMissingLine } from "./missing-tools";
 
 export type CoverageFloors = Record<CollectorPart, number | null>;
 
@@ -120,8 +120,8 @@ export interface ReportInput {
   partCoverage: PartCoverage[];
   /** Defaults to COVERAGE_FLOOR. */
   coverageFloor?: CoverageFloors;
-  /** #95: the diagnosed missing tools of the parts under their floor, and each part's full missing count. */
-  missing?: { diagnosed: DiagnosedTool[]; totals: Record<string, number> };
+  /** #95: failure-class counts of the missing tools, per part. Counts only. */
+  missing?: Record<string, MissingSummary>;
 }
 
 /** #95: whether a part's recorded share is under its floor; the one rule for the verdict and the missing-tool list. */
@@ -165,8 +165,8 @@ export function renderMetricsHistoryReport(input: ReportInput): { exitCode: numb
   for (const part of COLLECTOR_PARTS) {
     const row = input.partCoverage.find((c) => c.part === part);
     if (!isUnderFloor(floors[part], Number(row?.eligible ?? 0), Number(row?.recorded ?? 0))) continue;
-    const total = input.missing?.totals[part] ?? 0;
-    if (input.missing && total > 0) lines.push(...renderMissingLines(part, input.missing.diagnosed, total));
+    const summary = input.missing?.[part];
+    if (summary && summary.total > 0) lines.push(renderMissingLine(part, summary));
   }
 
   lines.push("", "Ledger per shard:");

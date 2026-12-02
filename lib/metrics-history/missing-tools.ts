@@ -1,16 +1,17 @@
 /**
- * Names the tools a part failed to record, with a failure class (#95).
+ * Failure-class counts for the tools a part failed to record (#95).
  *
- * Why: the 2026-12-02 check failed pypi at 17/24 (71%) against a 90% floor but printed only
- *   counts, so nobody could tell which 7 tools to look at without a database read.
- * What: for a part under its floor, `classifyMissing` takes each eligible tool with no row
- *   for the date (slug and last month's package identifier, from `MISSING_QUERY`) and asks
- *   the public registry whether it answers now. The class is one of: 404 not found, HTTP
- *   <status>, network/timeout, no package mapping, registry answers now (the collection
- *   failure was transient, or the match was rejected), or not probed (github, vscode).
- *   Printed text is a fixed label, a status number, a slug and an identifier that passes
- *   `printable`; an error message from the probe is never printed. The probe is read-only
- *   (GET on pypi.org or registry.npmjs.org) and never affects the exit code.
+ * Why: the 2026-12-02 check failed pypi at 17 of 24 (71%) and printed only that ratio, so
+ *   nobody could tell a registry outage from stale package names. The job log is public
+ *   and the history is private, so the report may not name a tool, slug, id or package.
+ * What: for a part under its floor, `summarizeMissing` takes each eligible tool with no row
+ *   for the date (last month's package identifier, from `MISSING_QUERY`), asks the public
+ *   registry whether it answers now, and counts the answers by class: 404 not found, HTTP
+ *   non-404, network/timeout, no package mapping, registry 200 now (the collection failure
+ *   was transient, or the match was rejected). Parts with no probe (github, vscode) and
+ *   tools beyond the per-part cap count as `not probed`. The identifier is used only to build
+ *   the probe URL and is never printed; neither is a probe error message. The probe is
+ *   read-only (one GET on pypi.org or registry.npmjs.org, no retry) and never affects the exit code.
  * Test: `tests/unit/metrics-missing-tools-95.test.ts`
  */
 
@@ -19,48 +20,38 @@ import type { CollectorPart } from "../metrics-collectors/registry";
 /** One eligible tool the part did not record for the checked date. */
 export interface MissingTool {
   part: string;
-  slug: string;
   /** Last month's package name (pypi, npm) or extension id (vscode); null when none was stored. */
   identifier: string | null;
 }
 
-export type FailureClass =
-  | { kind: "not_found" }
-  | { kind: "http"; status: number }
-  | { kind: "network" }
-  | { kind: "no_mapping" }
-  | { kind: "reachable" }
-  | { kind: "not_probed" };
+export const FAILURE_CLASSES = ["not_found", "http", "network", "no_mapping", "reachable", "not_probed"] as const;
+export type FailureClass = (typeof FAILURE_CLASSES)[number];
 
-export interface DiagnosedTool extends MissingTool {
-  failure: FailureClass;
+/** Per part: missing tools in all, and how many fell in each class. */
+export interface MissingSummary {
+  total: number;
+  counts: Record<FailureClass, number>;
 }
 
 /** Asks the registry about one identifier. Resolves to an HTTP status; rejects on a network error or timeout. */
 export type RegistryProbe = (part: CollectorPart, identifier: string) => Promise<number>;
 
-/** #95: at most this many missing tools per part are listed; the rest are counted. */
-export const MISSING_LIST_LIMIT = 50;
+/** #95: at most this many missing tools per part are probed; the rest count as not probed. */
+export const MISSING_PROBE_LIMIT = 50;
 const PROBE_CONCURRENCY = 5;
 const PROBE_TIMEOUT_MS = 10_000;
 
-/** Slugs and registry names are short and have no ':' or whitespace; anything else is not printed. */
-const PRINTABLE = /^[A-Za-z0-9@][A-Za-z0-9._@/-]{0,99}$/;
+/** A plain package name: no ':' or whitespace, so a URL or a credential never reaches a probe URL. */
+const PLAIN_NAME = /^[A-Za-z0-9@][A-Za-z0-9._@/-]{0,99}$/;
 
-/** The text when it is safe for a public log (no URL, credential or token shape), else a placeholder. */
-export function printable(text: string | null): string {
-  return text !== null && PRINTABLE.test(text) ? text : "[unprintable]";
-}
-
-/** The registry URL for a printable identifier, or null when the part has no probe or the name is unsafe. */
 function probeUrl(part: CollectorPart, identifier: string): string | null {
-  if (!PRINTABLE.test(identifier)) return null;
+  if (!PLAIN_NAME.test(identifier)) return null;
   if (part === "pypi") return `https://pypi.org/pypi/${encodeURIComponent(identifier)}/json`;
   if (part === "npm") return `https://registry.npmjs.org/${identifier.replace("/", "%2f")}`;
   return null;
 }
 
-/** The default probe: one GET with a 10 s timeout. */
+/** The default probe: one GET, a 10 s timeout, no retry. */
 export const fetchProbe: RegistryProbe = async (part, identifier) => {
   const url = probeUrl(part, identifier);
   if (url === null) throw new Error("no probe url");
@@ -71,61 +62,60 @@ export const fetchProbe: RegistryProbe = async (part, identifier) => {
 
 async function classifyOne(tool: MissingTool, probe: RegistryProbe): Promise<FailureClass> {
   const part = tool.part as CollectorPart;
-  if (part === "github" || part === "vscode") return { kind: "not_probed" };
-  if (tool.identifier === null || probeUrl(part, tool.identifier) === null) return { kind: "no_mapping" };
+  if (part === "github" || part === "vscode") return "not_probed";
+  if (tool.identifier === null || probeUrl(part, tool.identifier) === null) return "no_mapping";
   try {
     const status = await probe(part, tool.identifier);
-    if (status === 404) return { kind: "not_found" };
-    if (status >= 200 && status < 300) return { kind: "reachable" };
-    return { kind: "http", status: Math.trunc(status) };
+    if (status === 404) return "not_found";
+    if (status >= 200 && status < 300) return "reachable";
+    return "http";
   } catch {
     // The error text may hold a URL or a token; only the class is kept.
-    return { kind: "network" };
+    return "network";
   }
 }
 
-/** Diagnoses up to MISSING_LIST_LIMIT tools per part; never throws. */
-export async function classifyMissing(missing: readonly MissingTool[], probe: RegistryProbe): Promise<DiagnosedTool[]> {
-  const perPart = new Map<string, number>();
-  const listed = missing.filter((tool) => {
-    const n = (perPart.get(tool.part) ?? 0) + 1;
-    perPart.set(tool.part, n);
-    return n <= MISSING_LIST_LIMIT;
-  });
-  const out: DiagnosedTool[] = [];
-  for (let i = 0; i < listed.length; i += PROBE_CONCURRENCY) {
-    const batch = listed.slice(i, i + PROBE_CONCURRENCY);
-    const failures = await Promise.all(batch.map((tool) => classifyOne(tool, probe)));
-    batch.forEach((tool, j) => out.push({ ...tool, failure: failures[j] as FailureClass }));
+/** Counts the missing tools per part and class; probes at most MISSING_PROBE_LIMIT per part. Never throws. */
+export async function summarizeMissing(
+  missing: readonly MissingTool[],
+  probe: RegistryProbe
+): Promise<Record<string, MissingSummary>> {
+  const summary: Record<string, MissingSummary> = {};
+  const probed: MissingTool[] = [];
+  for (const tool of missing) {
+    const entry = (summary[tool.part] ??= {
+      total: 0,
+      counts: { not_found: 0, http: 0, network: 0, no_mapping: 0, reachable: 0, not_probed: 0 },
+    });
+    entry.total++;
+    if (entry.total <= MISSING_PROBE_LIMIT) probed.push(tool);
+    else entry.counts.not_probed++;
   }
-  return out;
+  for (let i = 0; i < probed.length; i += PROBE_CONCURRENCY) {
+    const batch = probed.slice(i, i + PROBE_CONCURRENCY);
+    const classes = await Promise.all(batch.map((tool) => classifyOne(tool, probe)));
+    batch.forEach((tool, j) => {
+      (summary[tool.part] as MissingSummary).counts[classes[j] as FailureClass]++;
+    });
+  }
+  return summary;
 }
 
-export function failureLabel(failure: FailureClass): string {
-  switch (failure.kind) {
-    case "not_found":
-      return "404 not found";
-    case "http":
-      return `HTTP ${failure.status} from the registry`;
-    case "network":
-      return "network/timeout";
-    case "no_mapping":
-      return "no package mapping";
-    case "reachable":
-      return "registry answers 200 now (transient failure at collection, or the match was rejected)";
-    case "not_probed":
-      return "not probed (no live check for this source)";
-  }
-}
+const LABELS: Record<FailureClass, string> = {
+  not_found: "404 not found",
+  http: "HTTP non-404",
+  network: "network/timeout",
+  no_mapping: "no package mapping",
+  reachable: "registry 200 now",
+  not_probed: "not probed",
+};
 
-/** Report lines for one part: a heading and one line per diagnosed tool. `total` counts all missing tools. */
-export function renderMissingLines(part: string, diagnosed: readonly DiagnosedTool[], total: number): string[] {
-  const mine = diagnosed.filter((d) => d.part === part);
-  const lines = ["", `Missing tools, ${part} (${total} eligible not recorded):`];
-  for (const d of mine) {
-    const id = d.identifier === null ? "no identifier" : printable(d.identifier);
-    lines.push(`  - ${printable(d.slug)} (${id}): ${failureLabel(d.failure)}`);
-  }
-  if (total > mine.length) lines.push(`  ... and ${total - mine.length} more`);
-  return lines;
+/** One report line: `  pypi missing 7: 404 not found=2, ...`. Counts only. */
+export function renderMissingLine(part: string, summary: MissingSummary): string {
+  const probed = part !== "github" && part !== "vscode";
+  const classes = probed
+    ? FAILURE_CLASSES.filter((c) => c !== "not_probed" || summary.counts.not_probed > 0)
+    : (["not_probed"] as const);
+  const detail = classes.map((c) => `${LABELS[c]}=${summary.counts[c]}`).join(", ");
+  return `  ${part} missing ${summary.total}: ${detail}`;
 }
