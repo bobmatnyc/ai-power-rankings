@@ -88,10 +88,36 @@ beforeEach(async () => {
   holder.db = drizzle(pg);
   holder.throwOnGetDb = false;
   fieldTtfbWriteGuard.reset();
+  vi.stubEnv("VERCEL_ENV", "production");
 });
 
 afterEach(async () => {
+  vi.unstubAllEnvs();
   await pg.close();
+});
+
+describe("#499 only Production writes", () => {
+  it("writes on Production", async () => {
+    expect((await route.POST(post(GOOD))).status).toBe(204);
+    expect(await rows()).toHaveLength(1);
+  });
+
+  it.each([["preview"], ["development"], [undefined]])(
+    "answers 204 without a write or a guard slot when VERCEL_ENV is %s",
+    async (env) => {
+      vi.stubEnv("VERCEL_ENV", env);
+      for (let i = 0; i <= FIELD_TTFB_WRITES_PER_WINDOW; i++) {
+        expect((await route.POST(post(GOOD))).status).toBe(204);
+      }
+      expect(await rows()).toHaveLength(0);
+      // No slot was spent: Production still gets the full window.
+      vi.stubEnv("VERCEL_ENV", "production");
+      for (let i = 0; i < FIELD_TTFB_WRITES_PER_WINDOW; i++) {
+        expect((await route.POST(post(GOOD))).status).toBe(204);
+      }
+      expect(await rows()).toHaveLength(FIELD_TTFB_WRITES_PER_WINDOW);
+    }
+  );
 });
 
 describe("#499 POST /api/public/field-ttfb", () => {
@@ -282,5 +308,25 @@ describe("#499 p75 query in docs/performance/field-ttfb-beacon-499.md", () => {
     expect(Number(byStatus.cached?.p75_ttfb_ms)).toBe(3025);
     expect(Number(byStatus.miss?.p75_ttfb_ms)).toBe(3000);
     expect(byStatus.cached).toMatchObject({ route: "/en", country: "DE" });
+  });
+
+  it("the p75-prefix variant folds /en/tools/<slug> paths into one /en/tools/* group", async () => {
+    const query = /```sql p75-prefix\n([\s\S]+?)```/.exec(DOC)?.[1];
+    expect(query, "the doc's ```sql p75-prefix block").toBeDefined();
+    const values: string[] = [];
+    // 30 tool pages across three slugs; no slug alone reaches n >= 30. Plus 30 /en rows.
+    for (let i = 0; i < 30; i++) values.push(`('/en/tools/tool-${i % 3}', ${(i + 1) * 10}, 'cached', 'US')`);
+    for (let i = 0; i < 30; i++) values.push(`('/en', 500, 'miss', 'US')`);
+    await pg.exec(
+      `INSERT INTO "field_ttfb_beacons" ("route", "ttfb_ms", "cache_status", "country") VALUES ${values.join(", ")};`
+    );
+
+    const result = await pg.query<{ route_group: string; n: number; p75_ttfb_ms: number }>(query as string);
+    expect(result.rows.map((r) => [r.route_group, Number(r.n)])).toEqual([
+      ["/en", 30],
+      ["/en/tools/*", 30],
+    ]);
+    // 10..300 step 10: position 0.75 * 29 = 21.75 -> 220 + 0.75 * 10.
+    expect(Number(result.rows[1]?.p75_ttfb_ms)).toBe(227.5);
   });
 });

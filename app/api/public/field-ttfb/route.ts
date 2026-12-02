@@ -4,6 +4,7 @@
  * Why: free substitute for Speed Insights field TTFB. Public and unauthenticated, so
  *   every bad request ends in a 4xx with no write, and no request ends in a 500.
  * What: reads at most `MAX_BODY_BYTES` (413 over it), validates the payload (400),
+ *   answers 204 without a write outside Production (`VERCEL_ENV !== "production"`),
  *   takes a slot from the per-instance write guard (429 when spent), and inserts one
  *   `field_ttfb_beacons` row built from the payload plus the country and edge-region
  *   headers. 204 on a write; 503 when the database is unavailable. POST is the only
@@ -36,6 +37,10 @@ export async function POST(request: Request): Promise<Response> {
 
   const parsed = parseBeaconPayload(text);
   if (!parsed.ok) return reply(parsed.error === "too_large" ? 413 : 400, parsed.error);
+
+  // #499: only real visitors on Production count; preview and local traffic is dropped
+  // before the write guard, so it never spends a slot.
+  if (process.env.VERCEL_ENV !== "production") return reply(204);
 
   if (!fieldTtfbWriteGuard.tryAcquire()) return reply(429, "rate_limited");
 

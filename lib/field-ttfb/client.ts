@@ -97,7 +97,12 @@ export function installFieldTtfbBeacon(win: BeaconWindow, renderedAt: number | u
       nowMs: win.performance.now(),
     });
     if (payload && typeof win.navigator.sendBeacon === "function") {
-      win.navigator.sendBeacon(FIELD_TTFB_ENDPOINT, JSON.stringify(payload));
+      // #499: a refused beacon (quota, policy, a throwing polyfill) is dropped; it never throws.
+      try {
+        win.navigator.sendBeacon(FIELD_TTFB_ENDPOINT, JSON.stringify(payload));
+      } catch {
+        // Nothing to do: the page view is simply not measured.
+      }
     }
   };
   // A task after load, so the send never competes with load handlers or rendering.

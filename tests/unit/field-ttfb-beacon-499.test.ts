@@ -205,6 +205,18 @@ describe("#499 installFieldTtfbBeacon", () => {
     }
   });
 
+  it("never throws when sendBeacon throws, and still sends only once", () => {
+    const { win, sendBeacon, fire, flushTimers } = fakeWindow();
+    sendBeacon.mockImplementation(() => {
+      throw new TypeError("beacon refused");
+    });
+    installFieldTtfbBeacon(win, RENDERED_AT);
+    fire("load");
+    expect(() => flushTimers()).not.toThrow();
+    expect(() => fire("pagehide")).not.toThrow();
+    expect(sendBeacon).toHaveBeenCalledTimes(1);
+  });
+
   it("the returned cleanup removes the listeners", () => {
     const { win, sendBeacon, fire, flushTimers } = fakeWindow();
     const cleanup = installFieldTtfbBeacon(win, RENDERED_AT);

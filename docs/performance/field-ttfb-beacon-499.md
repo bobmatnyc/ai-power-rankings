@@ -33,9 +33,13 @@ The browser sends nothing for: `navigator.webdriver`, `document.prerendering`, a
 
 `POST /api/public/field-ttfb` accepts POST only. Body at most 512 bytes (413). Unknown fields, bad types and out-of-range values get 400. Each server instance writes at most 30 rows per minute (429 beyond). A database failure gets 503. No bad input reaches the database.
 
+Only Production writes rows. When `VERCEL_ENV` is not `production` (preview, development, unset), the endpoint answers 204 without a write and without spending a rate-limit slot.
+
+The data is self-reported. `ttfb_ms`, the route and the render timing behind `cache_status` come from the browser, so a client can forge any in-range value, up to the 30-rows-per-minute-per-instance cap. Only `country` and `edge_region` come from Vercel's headers. Read the figures as indicative, and check outliers against a curl probe.
+
 ## Retention
 
-Rows older than 90 days are prunable. No job prunes them yet. When one is needed:
+Keep 90 days. Rows older than that are prunable. The prune job is not built yet. When one is needed:
 
 ```sql
 DELETE FROM field_ttfb_beacons WHERE created_at < now() - interval '90 days';
@@ -62,4 +66,22 @@ ORDER BY route, country, cache_status;
 
 To group by edge region instead, replace `country` with `edge_region` in the select list and the `GROUP BY`. For the MISS share by region: `count(*) FILTER (WHERE cache_status = 'miss')::float / count(*)` grouped by `route, edge_region`.
 
-Test: `tests/unit/field-ttfb-route-499.test.ts` runs the `p75` block on seeded rows.
+### p75 by route prefix
+
+`route` holds the raw path, so `/en/tools/cursor` and `/en/tools/claude-code` are separate groups and each rarely reaches n >= 30. This variant folds any path deeper than two segments into its two-segment prefix (`/en/tools/cursor` becomes `/en/tools/*`). `/en` and `/en/rankings` stay as they are.
+
+```sql p75-prefix
+SELECT
+  regexp_replace(route, '^(/[^/]+/[^/]+)/.+$', '\1/*') AS route_group,
+  country,
+  cache_status,
+  count(*) AS n,
+  percentile_cont(0.75) WITHIN GROUP (ORDER BY ttfb_ms) AS p75_ttfb_ms
+FROM field_ttfb_beacons
+WHERE created_at >= now() - interval '7 days'
+GROUP BY route_group, country, cache_status
+HAVING count(*) >= 30
+ORDER BY route_group, country, cache_status;
+```
+
+Test: `tests/unit/field-ttfb-route-499.test.ts` runs the `p75` and `p75-prefix` blocks on seeded rows.
