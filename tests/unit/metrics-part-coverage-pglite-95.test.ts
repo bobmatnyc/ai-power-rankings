@@ -19,7 +19,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GITHUB_URL_PATHS } from "../../lib/metrics-collectors/github";
 import { COLLECTOR_PARTS } from "../../lib/metrics-collectors/registry";
 import { renderMetricsHistoryReport } from "../../lib/metrics-history/check-report";
-import { FLAT_QUERY, PART_COVERAGE_QUERY } from "../../scripts/check-metrics-history";
+import { FLAT_QUERY, MISSING_QUERY, PART_COVERAGE_QUERY } from "../../scripts/check-metrics-history";
 
 vi.setConfig({ testTimeout: 60_000 });
 
@@ -35,7 +35,7 @@ describe("PART_COVERAGE_QUERY and FLAT_QUERY previous collection (#95)", () => {
   beforeEach(async () => {
     pg = await freshPGlite();
     await pg.exec(`
-      CREATE TABLE tools (id uuid PRIMARY KEY, data jsonb NOT NULL DEFAULT '{}'::jsonb);
+      CREATE TABLE tools (id uuid PRIMARY KEY, slug text NOT NULL DEFAULT '', data jsonb NOT NULL DEFAULT '{}'::jsonb);
       CREATE TABLE tool_metrics_history (
         tool_id uuid REFERENCES tools(id),
         collected_date date NOT NULL,
@@ -43,7 +43,9 @@ describe("PART_COVERAGE_QUERY and FLAT_QUERY previous collection (#95)", () => {
         UNIQUE (tool_id, collected_date)
       );
     `);
-    for (const id of [A, B, C]) await pg.query("INSERT INTO tools (id) VALUES ($1)", [id]);
+    for (const [id, slug] of [[A, "tool-a"], [B, "tool-b"], [C, "tool-c"]]) {
+      await pg.query("INSERT INTO tools (id, slug) VALUES ($1, $2)", [id, slug]);
+    }
     const history = (id: string, date: string, metrics: Record<string, unknown>) =>
       pg.query("INSERT INTO tool_metrics_history (tool_id, collected_date, metrics) VALUES ($1, $2, $3::jsonb)", [
         id,
@@ -82,6 +84,24 @@ describe("PART_COVERAGE_QUERY and FLAT_QUERY previous collection (#95)", () => {
       pypi: { eligible: 1, recorded: 0 },
       vscode: { eligible: 1, recorded: 0 },
     });
+  });
+
+  it("MISSING_QUERY returns the eligible unrecorded tools' last month's identifier (#95)", async () => {
+    // B's October pypi row carried a package name; A has no pypi row on any date.
+    await pg.query("UPDATE tool_metrics_history SET metrics = $1::jsonb WHERE tool_id = $2 AND collected_date = '2026-10-01'", [
+      JSON.stringify({ pypi: { package_name: { value: "pkg-b", source: "pypi", as_of: "2026-10-01" } }, vscode: { installs: leaf } }),
+      B,
+    ]);
+    const result = await pg.query<{ part: string; identifier: string | null }>(MISSING_QUERY, [
+      "2026-11-01",
+      [...COLLECTOR_PARTS],
+      [...GITHUB_URL_PATHS],
+    ]);
+    expect(result.rows).toEqual([
+      { part: "github", identifier: null },
+      { part: "pypi", identifier: "pkg-b" },
+      { part: "vscode", identifier: null },
+    ]);
   });
 
   it("fails the floor instead of printing 'no eligible tools'", async () => {

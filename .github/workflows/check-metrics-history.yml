@@ -19,7 +19,11 @@ name: Check metrics history (read-only)
 #     summary carry counts, dates and part names only: rows per collected_date,
 #     coverage against the tool count, per-part coverage of eligible tools, the
 #     ledger status and counts per shard, and
-#     unchanged-value counts per part. No tool name, slug, id or metric value.
+#     unchanged-value counts per part. For a part under its floor they also count the
+#     missing tools by failure class (404, HTTP non-404, network/timeout, no package
+#     mapping, registry 200 now), found by one GET per tool (at most 50 per part, no retry)
+#     on the public pypi.org or registry.npmjs.org. No tool name, slug, id, package name,
+#     metric value or error message.
 # Exit 0: pass (WARN lines allowed). Exit 3: a shard is missing or not ok, or a part
 # attempted tools and recorded none, or a part recorded fewer of its eligible tools
 # than its coverage floor (#95: defaults in COVERAGE_FLOOR, lib/metrics-history/
