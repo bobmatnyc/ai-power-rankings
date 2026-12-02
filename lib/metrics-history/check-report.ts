@@ -2,7 +2,8 @@
  * Counts-only report for the read-only metrics-history check (#95).
  *
  * Why: the check runs unattended in a public Actions log, so it may print
- *   counts, dates and part names only, never a tool or a metric value. It must
+ *   counts, dates and part names, and (#95) the slug, package name and failure class of
+ *   a tool missing from a part under its floor; never a tool id or a metric value. It must
  *   fail when a month's collection did not complete, so the failed-workflow
  *   email fires.
  * What: renders rows per collected_date, coverage (history rows for the date
@@ -19,6 +20,7 @@
  */
 
 import { COLLECTOR_PARTS, type CollectorPart, SHARD_COUNTS } from "../metrics-collectors/registry";
+import { type DiagnosedTool, renderMissingLines } from "./missing-tools";
 
 export type CoverageFloors = Record<CollectorPart, number | null>;
 
@@ -118,6 +120,13 @@ export interface ReportInput {
   partCoverage: PartCoverage[];
   /** Defaults to COVERAGE_FLOOR. */
   coverageFloor?: CoverageFloors;
+  /** #95: the diagnosed missing tools of the parts under their floor, and each part's full missing count. */
+  missing?: { diagnosed: DiagnosedTool[]; totals: Record<string, number> };
+}
+
+/** #95: whether a part's recorded share is under its floor; the one rule for the verdict and the missing-tool list. */
+export function isUnderFloor(floor: number | null, eligible: number, recorded: number): boolean {
+  return floor !== null && eligible > 0 && recorded / eligible < floor;
 }
 
 const pct = (n: number, d: number) => (d > 0 ? `${Math.round((n / d) * 100)}%` : "n/a");
@@ -145,11 +154,19 @@ export function renderMetricsHistoryReport(input: ReportInput): { exitCode: numb
     let verdict: string;
     if (floor === null) verdict = "no floor";
     else if (eligible === 0) verdict = "no eligible tools";
-    else if (recorded / eligible < floor) {
+    else if (isUnderFloor(floor, eligible, recorded)) {
       coverageFail++;
       verdict = `FAIL under the floor of ${Math.round(floor * 100)}%`;
     } else verdict = `ok, floor ${Math.round(floor * 100)}%`;
     lines.push(`  ${part}: ${recorded} of ${eligible} eligible (${pct(recorded, eligible)}) ${verdict}`);
+  }
+
+  // #95: name the tools of every part under its floor, with a failure class, so the alert is actionable.
+  for (const part of COLLECTOR_PARTS) {
+    const row = input.partCoverage.find((c) => c.part === part);
+    if (!isUnderFloor(floors[part], Number(row?.eligible ?? 0), Number(row?.recorded ?? 0))) continue;
+    const total = input.missing?.totals[part] ?? 0;
+    if (input.missing && total > 0) lines.push(...renderMissingLines(part, input.missing.diagnosed, total));
   }
 
   lines.push("", "Ledger per shard:");

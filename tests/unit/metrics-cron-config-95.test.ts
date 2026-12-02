@@ -157,8 +157,8 @@ describe("#95 check-metrics-history", () => {
     expect(script.match(/sql\.transaction\(/g)).toHaveLength(1);
     expect(script).toContain("for (const query of QUERIES) assertSelectOnly(query);");
     // #95 PR C: PART_COVERAGE_QUERY joins QUERIES (per-part coverage floor).
-    expect(script).toMatch(/QUERIES = \[ROWS_QUERY, LEDGER_QUERY, COVERAGE_QUERY, FLAT_QUERY, PART_COVERAGE_QUERY\]/);
+    expect(script).toMatch(/QUERIES = \[ROWS_QUERY, LEDGER_QUERY, COVERAGE_QUERY, FLAT_QUERY, PART_COVERAGE_QUERY, MISSING_QUERY\]/);
     // Every SQL constant in the script is in QUERIES.
-    expect(script.match(/^export const \w+_QUERY =/gm)).toHaveLength(5);
+    expect(script.match(/^export const \w+_QUERY =/gm)).toHaveLength(6);
   });
 });

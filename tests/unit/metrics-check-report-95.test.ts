@@ -176,6 +176,7 @@ const goodResults = () => [
   [{ tools: 50, rows: 40, ...poison }],
   [{ part: "npm", compared: 4, unchanged: 3, ...poison }],
   [{ part: "npm", eligible: 4, recorded: 4, ...poison }],
+  [],
 ];
 
 const run = (results: unknown[] | Error, argv = ["--scheduled"]) => {
@@ -205,6 +206,7 @@ describe("#95 executeCheck", () => {
     expect(db.calls[0][1].params).toEqual(["2026-11-01"]);
     // #95: the part-coverage query reads the collector's own GitHub URL fields.
     expect(db.calls[0][4].params).toEqual(["2026-11-01", [...COLLECTOR_PARTS], [...GITHUB_URL_PATHS]]);
+    expect(db.calls[0][5].params).toEqual(["2026-11-01", [...COLLECTOR_PARTS], [...GITHUB_URL_PATHS]]);
   });
 
   it("reports per-part coverage and errors on a malformed METRICS_COVERAGE_FLOOR before any query", async () => {
@@ -225,9 +227,9 @@ describe("#95 executeCheck", () => {
   it.each([
     ["a query that throws", new Error(`relation missing near ${SLUG} ${VALUE} ${CONN}`)],
     ["a transaction with no results", [] as unknown[]],
-    ["a coverage query with no row", [[], [], [], [], []]],
-    ["a coverage count that is not a number", [[], [], [{ tools: "x", rows: 1 }], [], []]],
-    ["a part-coverage count that is not a number", [[], [], [{ tools: 1, rows: 1 }], [], [{ part: "npm", eligible: "x", recorded: 1 }]]],
+    ["a coverage query with no row", [[], [], [], [], [], []]],
+    ["a coverage count that is not a number", [[], [], [{ tools: "x", rows: 1 }], [], [], []]],
+    ["a part-coverage count that is not a number", [[], [], [{ tools: 1, rows: 1 }], [], [{ part: "npm", eligible: "x", recorded: 1 }], []]],
   ])("fails the job on %s instead of passing", async (_label, results) => {
     const { exitCode, stdout, stderr } = await run(results).out;
     expect(exitCode).toBe(1);

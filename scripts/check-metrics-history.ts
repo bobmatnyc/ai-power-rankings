@@ -11,9 +11,10 @@
  *   value since the previous collected_date (compared inside Postgres, so no
  *   value leaves the database); and, per part, eligible tools and how many of
  *   them were recorded (#95, floors from `METRICS_COVERAGE_FLOOR` or
- *   `COVERAGE_FLOOR`). Prints the counts-only report from
- *   `renderMetricsHistoryReport()`: no tool name, slug, id or metric value (the
- *   repository is public). Errors print a fixed message or the error class name.
+ *   `COVERAGE_FLOOR`); and a sixth, the eligible tools a part did not record. Prints the
+ *   report from `renderMetricsHistoryReport()`: counts, plus (#95) the slug, package name and
+ *   failure class of each tool missing from a part under its floor (`missing-tools.ts`); never
+ *   a tool id, a metric value or an error message (the repository is public). Errors print a fixed message or the error class name.
  *   Exit 0: pass. Exit 3: a check failed. Exit 1: an error, including a failed query.
  * Test: `tests/unit/metrics-check-report-95.test.ts` (`executeCheck` arms),
  *   `tests/unit/metrics-cron-config-95.test.ts` (source contract),
@@ -31,12 +32,14 @@ import {
   type FlatCount,
   type LedgerRow,
   type PartCoverage,
+  isUnderFloor,
   parseCoverageFloors,
   renderMetricsHistoryReport,
   resolveCheckDate,
 } from "../lib/metrics-history/check-report";
+import { classifyMissing, fetchProbe, type MissingTool, type RegistryProbe } from "../lib/metrics-history/missing-tools";
 import { GITHUB_URL_PATHS } from "../lib/metrics-collectors/github";
-import { COLLECTOR_PARTS } from "../lib/metrics-collectors/registry";
+import { COLLECTOR_PARTS, type CollectorPart } from "../lib/metrics-collectors/registry";
 import { assertSelectOnly, redact } from "../lib/ranking-snapshot-diff";
 
 const CONNECTION_VAR = "DATABASE_URL";
@@ -82,7 +85,25 @@ export const PART_COVERAGE_QUERY =
   "AND (t.data #>> string_to_array(g.path, '.')) LIKE '%github.com%')) " +
   "GROUP BY p.part";
 
-export const QUERIES = [ROWS_QUERY, LEDGER_QUERY, COVERAGE_QUERY, FLAT_QUERY, PART_COVERAGE_QUERY] as const;
+// #95: the eligible tools PART_COVERAGE_QUERY counts that have no row for the part on the checked
+// date: slug and last month's identifier (package name or extension id), so a part under its floor
+// can name them. Same eligibility rule and parameters as PART_COVERAGE_QUERY. No metric value leaves.
+export const MISSING_QUERY =
+  "SELECT p.part AS part, t.slug AS slug, " +
+  "COALESCE(prev.metrics -> p.part -> 'package_name' ->> 'value', prev.metrics -> p.part -> 'extension_id' ->> 'value') AS identifier " +
+  "FROM tools t CROSS JOIN unnest($2::text[]) AS p(part) " +
+  "LEFT JOIN tool_metrics_history cur ON cur.tool_id = t.id AND cur.collected_date = $1::date " +
+  "LEFT JOIN tool_metrics_history prev ON prev.tool_id = t.id " +
+  "AND prev.collected_date = (SELECT max(h.collected_date) FROM tool_metrics_history h " +
+  "WHERE h.collected_date < $1::date AND jsonb_typeof(h.metrics -> p.part) = 'object') " +
+  "WHERE (jsonb_typeof(prev.metrics -> p.part) = 'object' " +
+  "OR (p.part = 'github' AND EXISTS (SELECT 1 FROM unnest($3::text[]) AS g(path) " +
+  "WHERE jsonb_typeof(t.data #> string_to_array(g.path, '.')) = 'string' " +
+  "AND (t.data #>> string_to_array(g.path, '.')) LIKE '%github.com%'))) " +
+  "AND jsonb_typeof(cur.metrics -> p.part) IS DISTINCT FROM 'object' " +
+  "ORDER BY p.part, t.slug";
+
+export const QUERIES = [ROWS_QUERY, LEDGER_QUERY, COVERAGE_QUERY, FLAT_QUERY, PART_COVERAGE_QUERY, MISSING_QUERY] as const;
 
 export interface Statement {
   text: string;
@@ -122,6 +143,8 @@ export async function executeCheck(deps: {
   /** `METRICS_COVERAGE_FLOOR`; see `parseCoverageFloors`. */
   coverageFloorSpec?: string | undefined;
   connect?: (connectionString: string) => RunReadOnly;
+  /** #95: the registry probe for a missing tool; defaults to a GET on the public registry. */
+  probe?: RegistryProbe;
 }): Promise<{ exitCode: number; stdout: string; stderr: string }> {
   try {
     const { connectionString } = deps;
@@ -147,6 +170,7 @@ export async function executeCheck(deps: {
       { text: COVERAGE_QUERY, params: [date] },
       { text: FLAT_QUERY, params: [date, [...COLLECTOR_PARTS]] },
       { text: PART_COVERAGE_QUERY, params: [date, [...COLLECTOR_PARTS], [...GITHUB_URL_PATHS]] },
+      { text: MISSING_QUERY, params: [date, [...COLLECTOR_PARTS], [...GITHUB_URL_PATHS]] },
     ]);
     if (!Array.isArray(results) || results.length !== QUERIES.length) {
       throw new CheckError("the transaction returned the wrong number of results");
@@ -169,6 +193,16 @@ export async function executeCheck(deps: {
       eligible: count(r.eligible),
       recorded: count(r.recorded),
     }));
+    // #95: diagnose the missing tools of the parts under their floor; a probe problem never changes the exit code.
+    const underFloor = new Set(
+      partCoverage.filter((c) => isUnderFloor(coverageFloor[c.part as CollectorPart] ?? null, c.eligible, c.recorded)).map((c) => c.part)
+    );
+    const missingRows = rowsOf<MissingTool>(results[5])
+      .filter((r) => underFloor.has(String(r.part)))
+      .map((r) => ({ part: String(r.part), slug: String(r.slug), identifier: r.identifier == null ? null : String(r.identifier) }));
+    const totals: Record<string, number> = {};
+    for (const row of missingRows) totals[row.part] = (totals[row.part] ?? 0) + 1;
+    const diagnosed = await classifyMissing(missingRows, deps.probe ?? fetchProbe);
     const previousDate = rowsPerDate.map((r) => r.collected_date).find((d) => d < date) ?? null;
 
     const { exitCode, report } = renderMetricsHistoryReport({
@@ -180,8 +214,9 @@ export async function executeCheck(deps: {
       flat,
       partCoverage,
       coverageFloor,
+      missing: { diagnosed, totals },
     });
-    return { exitCode, stdout: `${report}\n`, stderr: "" };
+    return { exitCode, stdout: `${redact(report, [connectionString])}\n`, stderr: "" };
   } catch (error: unknown) {
     const detail =
       error instanceof CheckError
