@@ -18,6 +18,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { GitHubMetricsCollector } from "../../lib/metrics-collectors/github";
 import { type CollectorPart, type CollectorTool, createCollectorAdapter } from "../../lib/metrics-collectors/registry";
 import {
   type HistoryRow,
@@ -232,6 +233,40 @@ describe("#95 a failed GitHub token check records why, without the token", () =>
       expect(text).toContain("x-github-request-id=C0DE:95:AB12");
       expect(text).not.toContain(FAKE_TOKEN);
       expect(text).not.toContain("Bearer");
+    }
+  });
+
+  /** Runs the check twice: on the collector (`verifyFailure`) and through the shard (the registry init error). */
+  async function verifyAndInit(): Promise<string[]> {
+    const collector = new GitHubMetricsCollector(FAKE_TOKEN);
+    expect(await collector.verifyToken()).toBe(false);
+    const { result } = await run("github", [TOOL], { METRICS_GITHUB_TOKEN: FAKE_TOKEN }).outcome;
+    expect(result.status).toBe("failed");
+    return [collector.verifyFailure ?? "", result.error ?? ""];
+  }
+
+  it("a thrown fetch whose message echoes the token: verifyFailure and the init error are redacted", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        throw new TypeError(`request failed for token ${FAKE_TOKEN}`);
+      })
+    );
+    for (const text of await verifyAndInit()) {
+      expect(text).toContain("[redacted]");
+      expect(text).not.toContain(FAKE_TOKEN);
+    }
+  });
+
+  it("a non-2xx whose statusText echoes the token: verifyFailure and the init error are redacted", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response("denied", { status: 401, statusText: `Unauthorized ${FAKE_TOKEN}` }))
+    );
+    for (const text of await verifyAndInit()) {
+      expect(text).toContain("401");
+      expect(text).toContain("[redacted]");
+      expect(text).not.toContain(FAKE_TOKEN);
     }
   });
 
