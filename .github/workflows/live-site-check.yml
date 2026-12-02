@@ -5,18 +5,94 @@ name: Live site check
 # exits 1 and fails the job, which sends GitHub's failed-workflow email. When the
 # ALERT_WEBHOOK_URL secret is set, the output tail is also posted there.
 # Test: tests/unit/live-site-check.test.ts covers the verdicts.
+# #516: Actions dropped the 07:15Z run on 2026-12-02, so a backup schedule and the
+# schedule-guard job (scripts/check-schedule-guard.mjs) cover a dropped run; the guard
+# wiring is tested in tests/unit/schedule-guard-516.test.ts.
 
 on:
   schedule:
     - cron: '15 7 * * *'
+    # #516: backup. Must equal BACKUP_CRON.
+    - cron: '41 11 * * *'
   workflow_dispatch:
+    inputs:
+      # #516: the drill for the backup schedule.
+      simulate_backup:
+        description: 'Act as the backup schedule run (drill): skip the check only if a scheduled run earlier this UTC day succeeded.'
+        type: boolean
+        default: false
+        required: false
 
 permissions:
   contents: read
 
+env:
+  # #516: the backup cron string; a mismatch makes the backup check, never skip.
+  BACKUP_CRON: '41 11 * * *'
+
 jobs:
+  # #516: Actions dropped this workflow's scheduled run on 2026-12-02. The guard runs
+  # first on every event. On the backup schedule it skips the jobs below only when a
+  # scheduled run earlier the same UTC day concluded success; on any error it lets them
+  # run (scripts/check-schedule-guard.mjs). It also reports UTC days that had no
+  # scheduled run. The guard step is continue-on-error, so a crash leaves run_check
+  # empty, which the jobs below read as "run". It never fails this job, because a red
+  # ancestor job would make failure() true in the alert steps below.
+  schedule-guard:
+    name: Schedule guard
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      run_check: ${{ steps.guard.outputs.run_check }}
+      primary_missing: ${{ steps.guard.outputs.primary_missing }}
+      missed_days: ${{ steps.guard.outputs.missed_days }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Decide whether this run checks
+        id: guard
+        continue-on-error: true
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          WORKFLOW_FILE: live-site-check.yml
+          EVENT_NAME: ${{ github.event_name }}
+          EVENT_SCHEDULE: ${{ github.event.schedule }}
+          SIMULATE_BACKUP: ${{ inputs.simulate_backup }}
+        run: node scripts/check-schedule-guard.mjs
+
+  # #516: a UTC day with no scheduled run fails this job red, which sends GitHub's
+  # failed-workflow email. Only the first scheduled run of a day reports a gap.
+  schedule-missed:
+    name: Report missed schedule days
+    needs: schedule-guard
+    if: ${{ needs.schedule-guard.outputs.missed_days != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Fail on a UTC day with no scheduled run
+        env:
+          MISSED_DAYS: ${{ needs.schedule-guard.outputs.missed_days }}
+        run: |
+          msg="ALERT[SCHEDULE_MISSED] Failed layer: Actions schedule (no scheduled run on ${MISSED_DAYS}). The check, alert and fallback did not run on those UTC days."
+          echo "::error::${msg}"
+          echo "${msg}" >> "$GITHUB_STEP_SUMMARY"
+          exit 1
+
   live-site-check:
     name: Check live site and API
+    needs: schedule-guard
+    # #516: fail open — only an explicit run_check=false skips; a failed guard still checks.
+    if: ${{ !cancelled() && needs.schedule-guard.outputs.run_check != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -40,12 +116,18 @@ jobs:
         env:
           ALERT_WEBHOOK_URL: ${{ secrets.ALERT_WEBHOOK_URL }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          PRIMARY_MISSING: ${{ needs.schedule-guard.outputs.primary_missing }}
         run: |
           if [ -z "${ALERT_WEBHOOK_URL:-}" ]; then
             echo "ALERT_WEBHOOK_URL not set; skipping webhook."
             exit 0
           fi
           tail_text=$(tail -n 30 live-site-check-output.txt 2>/dev/null || echo "no output captured")
+          # #516: say when the backup run caught this because the primary never fired.
+          if [ "${PRIMARY_MISSING:-}" = "true" ]; then
+            tail_text="Failed layer: Actions schedule (primary run missing); backup run.
+          ${tail_text}"
+          fi
           payload=$(jq -n --arg text "Live site check failed: ${RUN_URL}
           ${tail_text}" '{text: $text}')
           curl -sS -X POST -H 'Content-Type: application/json' --data "$payload" "$ALERT_WEBHOOK_URL" > /dev/null

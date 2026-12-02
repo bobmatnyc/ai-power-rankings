@@ -83,8 +83,10 @@ describe("daily Tavily discovery passes (#476)", () => {
 
   it("supplementary pass searches TOOL_VENDOR_DOMAINS only, no publishers", async () => {
     const supplementary = (await dailyTavilyBodies()).bodies[2];
-    expect(supplementary.include_domains).toEqual([...TOOL_VENDOR_DOMAINS]);
     const domains = supplementary.include_domains as string[];
+    // #516: one rotated vendor group per day (tests/unit/vendor-discovery-pass-516.test.ts).
+    expect(domains.length).toBeGreaterThan(0);
+    expect(domains.filter((d) => !TOOL_VENDOR_DOMAINS.includes(d))).toEqual([]);
     expect(PUBLISHERS.length).toBeGreaterThan(0);
     expect(domains.filter((d) => PUBLISHERS.includes(d))).toEqual([]);
   });
@@ -97,7 +99,8 @@ describe("daily Tavily discovery passes (#476)", () => {
     expect(query).not.toContain(" OR ");
     for (const name of TOOL_NAMES) expect(query).not.toContain(`"${name}"`);
     for (const rotated of buildToolAnchoredQueries(TOOL_NAMES, NOW, 2)) expect(query).not.toBe(rotated);
-    expect(supplementary).toMatchObject({ max_results: 10, search_depth: "basic", topic: "news" });
+    // #516: topic "general" — Tavily's "news" topic covers mainstream media, not vendor blogs.
+    expect(supplementary).toMatchObject({ max_results: 10, search_depth: "basic", topic: "general" });
   });
 
   it("recency and primary request bodies are unchanged", async () => {

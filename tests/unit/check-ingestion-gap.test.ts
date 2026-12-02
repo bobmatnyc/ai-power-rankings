@@ -785,7 +785,8 @@ describe("cron-gap-detector.yml diagnostic dispatch (#476)", () => {
     }
     for (const job of ["check-weekly-digest-gap", "check-crawl-spend"]) {
       const block = workflow.split(`\n  ${job}:\n`)[1]?.split("\n").slice(0, 4).join("\n") ?? "";
-      expect(block, job).toContain("if: ${{ !inputs.run_started_at }}");
+      // #516: the job `if` also carries the schedule-guard condition.
+      expect(block, job).toMatch(/if: \$\{\{[^}]*!inputs\.run_started_at/);
     }
   });
 });
