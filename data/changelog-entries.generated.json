@@ -99,10 +99,21 @@
     "changeType": "fix"
   },
   {
+    "id": "unreleased-b2503237e9ec",
+    "version": "Unreleased",
+    "date": "2026-12-02T11:45:27.443Z",
+    "dateSource": "build",
+    "section": "Fixed",
+    "scope": "ingestion",
+    "title": "the vendor discovery pass searches vendor blogs with Tavily topic: \"general\" instead of \"news\"",
+    "description": "the vendor discovery pass searches vendor blogs with Tavily `topic: \"general\"` instead of `\"news\"`. The 2026-12-02 06:00Z run logged `DISCOVERY_PASSES recency=10 primary=15 vendor=1`: Tavily's search reference defines `news` as current events from mainstream media sources, so restricting it to ~35 vendor domains left about one result. The pass now sends a `start_date` window (the run's lookback, as a UTC date) with `filter_by_published_date: true`, because `days` applies to the news topic only and the freshness gate treats an undated candidate as current. Following Tavily's advice to keep domain lists short, the vendor domains are split into 2 groups and one group is searched per UTC day; a group repeats inside any lookback of 2 or more days, so every vendor is still searched while its post is in range, and a shorter or missing lookback searches every vendor domain (`lib/services/vendor-discovery-pass.ts`). Still one basic-depth call with `max_results: 10`; the recency and primary passes, the query text, `NEWS_INCLUDE_DOMAINS`, the quality thresholds and the scoring prompt are unchanged, and the `DISCOVERY_PASSES` line keeps its format. Tests: `tests/unit/vendor-discovery-pass-516.test.ts`, `tests/unit/vendor-pass-476.test.ts` (#516)",
+    "changeType": "fix"
+  },
+  {
     "id": "unreleased-414272d41aff",
     "version": "Unreleased",
-    "date": "2026-12-02T08:24:18.761Z",
-    "dateSource": "build",
+    "date": "2026-12-02T08:35:16.000Z",
+    "dateSource": "commit",
     "section": "Fixed",
     "scope": "metrics",
     "title": "PyPI and pypistats requests retry a transient failure, and a failed GitHub token check records why",

@@ -9,8 +9,8 @@
  */
 
 import { loggers } from '@/lib/logger';
-import { TOOL_VENDOR_DOMAINS } from './discovery-domains'; // #476
-import { buildToolAnchoredQueries, loadTrackedToolNames, VENDOR_RELEASE_QUERY } from './discovery-queries';
+import { buildToolAnchoredQueries, loadTrackedToolNames } from './discovery-queries';
+import { buildVendorPassRequest } from './vendor-discovery-pass'; // #516
 import { ProviderApiError } from './provider-api-error'; // #367
 import { recordCrawlUsage, tavilyCredits } from './provider-usage'; // #392
 import { UNRESOLVABLE_EXCLUDE_DOMAINS } from './teaser-detection'; // #476
@@ -160,6 +160,8 @@ export class TavilySearchService {
      * tool query with the caller's `includeDomains`. The recency and primary
      * passes are unchanged. Opt-in for the same reason as includeRecentPass:
      * only the automated-ingestion pipeline turns it on.
+     * #516: that pass sends topic "general", one rotated vendor domain group and
+     * a `start_date` window instead of `days` (see vendor-discovery-pass.ts).
      */
     vendorSupplementaryPass?: boolean;
     /** #476: told each pass's result count once, or null when the pass threw. */
@@ -256,21 +258,20 @@ export class TavilySearchService {
       // #476: the vendor pass replaces the second rotated tool query (count
       // stays 2 above so the primary query's rotation is unchanged) with a
       // broad release query restricted to vendor first-party domains.
-      const supplementary = vendorSupplementaryPass
-        ? [{ query: VENDOR_RELEASE_QUERY, domains: [...TOOL_VENDOR_DOMAINS] }]
-        : supplementaryQueries.map((query) => ({ query, domains: includeDomains }));
+      // #516: topic "general" plus a start_date window — see vendor-discovery-pass.ts.
+      const supplementary: Array<{ query: string; window: SearchWindow }> = vendorSupplementaryPass
+        ? [vendorPassSearch(new Date(), days)]
+        : supplementaryQueries.map((query) => ({ query, window: { includeDomains, topic, days } }));
 
       // Execute supplementary queries for better coverage
       // #476: the vendor pass is named `vendor` in its count line.
       const supplementaryPassName = vendorSupplementaryPass ? 'vendor' : 'supplementary';
-      for (const { query, domains } of supplementary) {
+      for (const { query, window } of supplementary) {
         const supplementaryResults = await countedPass(supplementaryPassName, onPass, () =>
           this.executeSearch(query, {
             maxResults: 10,
             searchDepth: 'basic',
-            includeDomains: domains,
-            topic,
-            days,
+            ...window,
           })
         );
         results.push(...supplementaryResults);
@@ -310,6 +311,10 @@ export class TavilySearchService {
       // description, is not restricted to topic="news"). Distinct from
       // `days`: this is a discrete bucket, not an arbitrary day count.
       timeRange?: 'day' | 'week' | 'month' | 'year';
+      // #516: `start_date` (YYYY-MM-DD) and `filter_by_published_date`, both in
+      // the Tavily search reference for every topic; used by the vendor pass.
+      startDate?: string;
+      filterByPublishedDate?: boolean;
       // #132: which pass this call represents; defaults to the broader window.
       discoveredVia?: DiscoveredVia;
     }
@@ -321,6 +326,8 @@ export class TavilySearchService {
       topic = 'news',
       days,
       timeRange,
+      startDate,
+      filterByPublishedDate,
       discoveredVia = 'window',
     } = options;
 
@@ -352,6 +359,14 @@ export class TavilySearchService {
       requestBody.time_range = timeRange;
     }
 
+    // #516: date window for the vendor pass (topic "general" has no `days`).
+    if (startDate !== undefined) {
+      requestBody.start_date = startDate;
+    }
+    if (filterByPublishedDate) {
+      requestBody.filter_by_published_date = true;
+    }
+
     loggers.api.debug('[TavilySearch] Executing search', {
       query: query.substring(0, 100) + '...',
       maxResults,
@@ -359,6 +374,7 @@ export class TavilySearchService {
       topic,
       days,
       timeRange,
+      startDate,
     });
 
     const response = await fetch(this.baseUrl, {
@@ -428,6 +444,29 @@ export class TavilySearchService {
       topic: 'news',
     });
   }
+}
+
+/** #516: the topic, domain and date fields one supplementary search sends. */
+interface SearchWindow {
+  includeDomains: string[];
+  topic: 'general' | 'news';
+  days?: number;
+  startDate?: string;
+  filterByPublishedDate?: boolean;
+}
+
+/** #516: the vendor pass's query and window for `now` and the run's lookback. */
+function vendorPassSearch(now: Date, days: number | undefined): { query: string; window: SearchWindow } {
+  const request = buildVendorPassRequest(now, days);
+  return {
+    query: request.query,
+    window: {
+      includeDomains: request.includeDomains,
+      topic: request.topic,
+      startDate: request.startDate,
+      filterByPublishedDate: request.filterByPublishedDate,
+    },
+  };
 }
 
 // Singleton instance
