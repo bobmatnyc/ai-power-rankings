@@ -127,7 +127,7 @@ describe("#499 buildBeaconPayload", () => {
 /** A stand-in for `window`; `fire` runs listeners like a browser event. */
 function fakeWindow(opts: { readyState?: string; webdriver?: boolean; navEntry?: NavigationEntryLike } = {}) {
   const listeners = new Map<string, Array<() => void>>();
-  const sendBeacon = vi.fn((_url: string, _data: string) => true);
+  const sendBeacon = vi.fn<(url: string, data: string) => boolean>(() => true);
   const timers: Array<() => void> = [];
   const win: BeaconWindow = {
     document: { readyState: opts.readyState ?? "loading", prerendering: false },
