@@ -26,7 +26,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const db = vi.hoisted(() => ({ client: null as unknown }));
 const fsSpy = vi.hoisted(() => ({ writeFileSync: vi.fn() }));
-const nextCache = vi.hoisted(() => ({ revalidatePath: vi.fn(), revalidateTag: vi.fn() }));
+// #524: the board read goes through `unstable_cache`; pass it through.
+const nextCache = vi.hoisted(() => ({ revalidatePath: vi.fn(), revalidateTag: vi.fn(), unstable_cache: <T,>(fn: T) => fn }));
 
 vi.mock("next/cache", () => nextCache);
 vi.mock("server-only", () => ({}));

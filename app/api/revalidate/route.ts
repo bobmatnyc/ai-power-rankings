@@ -4,6 +4,7 @@
  */
 import { NextRequest, NextResponse } from 'next/server';
 import { revalidatePath, revalidateTag } from 'next/cache';
+import { CACHE_TAGS } from '@/lib/cache/invalidation.service';
 
 export async function GET(request: NextRequest) {
   const secret = request.nextUrl.searchParams.get('secret');
@@ -21,6 +22,13 @@ export async function GET(request: NextRequest) {
     if (tag) {
       revalidateTag(tag);
       results.push(`tag:${tag}`);
+    }
+
+    // #524: every path form here can reach the ranking pages ('/' is the default), and they read
+    // the board from the `rankings` data cache; purge it too, or the page re-renders the old board.
+    if (tag !== CACHE_TAGS.RANKINGS) {
+      revalidateTag(CACHE_TAGS.RANKINGS);
+      results.push(`tag:${CACHE_TAGS.RANKINGS}`);
     }
 
     if (path === 'all') {

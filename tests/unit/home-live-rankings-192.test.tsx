@@ -23,6 +23,8 @@ import { selectMovers } from "../../lib/rankings/select-movers";
 const getCurrentRankings = vi.fn();
 
 vi.mock("server-only", () => ({}));
+// #524: the board read goes through `unstable_cache`, which needs a Next server; pass it through.
+vi.mock("next/cache", () => ({ unstable_cache: <T,>(fn: T) => fn, revalidatePath: () => {}, revalidateTag: () => {} }));
 vi.mock("../../lib/db/connection", () => ({ getDb: () => ({}) }));
 vi.mock("../../lib/db/repositories/rankings.repository", () => ({
   rankingsRepository: { getCurrentRankings: () => getCurrentRankings() },
