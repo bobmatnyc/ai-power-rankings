@@ -110,7 +110,38 @@ describe("warmAll", () => {
       return { status: 200, headers: { "x-vercel-cache": "MISS" }, ms: 10 };
     };
     const lines = await warmAll(warmTargets("https://x"), fetchPage);
-    expect(lines[0]).toMatch(/^WARM-FAILED https:\/\/x\/en error=Error: ECONNRESET/);
+    expect(lines[0]).toMatch(/^::warning::WARM-FAILED https:\/\/x\/en error=Error: ECONNRESET/);
     expect(lines[1]).toMatch(/^WARM https:\/\/x\/en\/rankings status=200/);
+  });
+});
+
+// #524: a 3xx/4xx/5xx response means the page was not warmed; it must be a GitHub warning.
+describe("warmAll status annotations", () => {
+  it.each([301, 404, 503])("status %s produces a ::warning:: line with the URL and status", async (status) => {
+    const fetchPage = async () => ({ status, headers: {}, ms: 5 });
+    const lines = await warmAll(["https://x/en", "https://x/en/rankings"], fetchPage);
+    expect(lines).toHaveLength(2);
+    for (const [i, url] of ["https://x/en", "https://x/en/rankings"].entries()) {
+      expect(lines[i].startsWith(`::warning::WARM ${url} status=${status} `)).toBe(true);
+    }
+  });
+
+  it("a 200 produces a plain WARM line with no warning", async () => {
+    const fetchPage = async () => ({ status: 200, headers: {}, ms: 5 });
+    const lines = await warmAll(["https://x/en"], fetchPage);
+    expect(lines[0]).toMatch(/^WARM https:\/\/x\/en status=200 /);
+    expect(lines.some((l) => l.includes("::warning::"))).toBe(false);
+  });
+
+  it("a non-2xx page does not stop the next page from being warmed", async () => {
+    const calls: string[] = [];
+    const fetchPage = async (url: string) => {
+      calls.push(url);
+      return { status: url.endsWith("/en") ? 503 : 200, headers: {}, ms: 5 };
+    };
+    const lines = await warmAll(["https://x/en", "https://x/en/rankings"], fetchPage);
+    expect(calls).toEqual(["https://x/en", "https://x/en/rankings"]);
+    expect(lines[0]).toMatch(/^::warning::WARM https:\/\/x\/en status=503 /);
+    expect(lines[1]).toMatch(/^WARM https:\/\/x\/en\/rankings status=200 /);
   });
 });

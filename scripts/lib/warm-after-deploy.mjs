@@ -57,8 +57,20 @@ export function formatWarmResult({ url, status, headers = {}, ms, error }) {
 }
 
 /**
- * Requests each URL once, in order, and returns one log line per URL.
- * A thrown request becomes a WARM-FAILED line; it never stops the next URL.
+ * The log line to print for a warm result: a GitHub `::warning::` annotation unless
+ * the page answered 2xx. #524: a 3xx (fetch does not follow redirects), 4xx or 5xx
+ * means the page was not warmed, the same as a thrown request.
+ */
+export function warmLogLine(result) {
+  const line = formatWarmResult(result);
+  const warmed = result.error === undefined && result.status >= 200 && result.status < 300;
+  return warmed ? line : `::warning::${line}`;
+}
+
+/**
+ * Requests each URL once, in order, and returns one printable log line per URL.
+ * A thrown request or a non-2xx response becomes a `::warning::` line; neither
+ * stops the next URL.
  */
 export async function warmAll(urls, fetchPage) {
   const lines = [];
@@ -66,9 +78,9 @@ export async function warmAll(urls, fetchPage) {
     const started = Date.now();
     try {
       const res = await fetchPage(url);
-      lines.push(formatWarmResult({ url, ...res }));
+      lines.push(warmLogLine({ url, ...res }));
     } catch (err) {
-      lines.push(formatWarmResult({ url, error: String(err), ms: Date.now() - started }));
+      lines.push(warmLogLine({ url, error: String(err), ms: Date.now() - started }));
     }
   }
   return lines;

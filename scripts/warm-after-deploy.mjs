@@ -7,8 +7,9 @@
  * What: reads the GitHub `deployment_status` payload at GITHUB_EVENT_PATH, skips
  * anything but a successful Production deploy, then GETs each page once (30 s
  * timeout, no retry) against BASE_URL (default https://aipowerranking.com) and
- * logs status, x-vercel-cache, age and region. Always exits 0: a failed warm is
- * logged as a GitHub warning and never fails the job or the deployment.
+ * logs status, x-vercel-cache, age and region. Always exits 0: a failed warm (a
+ * thrown request or a non-2xx status) is logged as a GitHub warning and never
+ * fails the job or the deployment.
  * Test: `tests/unit/warm-after-deploy-487.test.ts` covers the decisions in
  * scripts/lib/warm-after-deploy.mjs.
  */
@@ -49,9 +50,7 @@ async function main() {
   const base = process.env.BASE_URL || "https://aipowerranking.com";
   console.log(`Production deployment succeeded (sha=${event?.deployment?.sha ?? "unknown"}); warming ${base}`);
   const lines = await warmAll(warmTargets(base), fetchPage);
-  for (const line of lines) {
-    console.log(line.startsWith("WARM-FAILED") ? `::warning::${line}` : line);
-  }
+  for (const line of lines) console.log(line);
 }
 
 main().catch((err) => {
