@@ -28,9 +28,9 @@ name: Ingestion gap detector
 # scripts/check-schedule-guard.mjs.
 on:
   schedule:
-    # 09:00 UTC — 3h after the 06:00 UTC daily-news cron, so a missed daily run is caught
+    # 09:07 UTC — 3h after the 06:00 UTC daily-news cron, so a missed daily run is caught
     # the same morning.
-    - cron: '0 9 * * *'
+    - cron: '7 9 * * *'
     # #516: backup, before 14:00 UTC and off the top of the hour. Must equal BACKUP_CRON.
     - cron: '23 12 * * *'
   workflow_dispatch:
