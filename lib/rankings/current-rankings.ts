@@ -41,6 +41,8 @@ export interface CurrentListBoard {
  * coding metric (`hasCodingMetric`), for the index rule, and the board keeps
  * only rows whose tool carries a coding metric, ranked 1..n with previous ranks
  * renumbered among them; with none it is empty. Throws when a database read throws.
+ * #524: every entry's tool is read in one query (`findForRankingEntries`), so a board costs
+ * the snapshot read plus one tools read. Test: `tests/unit/rankings-batched-tools-524.test.ts`.
  * Test: `tests/unit/home-live-rankings-192.test.tsx`,
  *   `tests/unit/rankings-per-list-read-186.test.ts`,
  *   `tests/unit/models-list-metric-filter-329.test.ts`, `tests/unit/models-public-rank-329.test.ts`,
@@ -90,7 +92,11 @@ export async function boardFromSnapshot(
   }
 
   const toolsRepo = new ToolsRepository();
-  const formatted = await Promise.all(rankings.map((ranking: any) => formatRanking(ranking, toolsRepo)));
+  // #524: one tools query for every entry, not one findById/findBySlug per entry.
+  const toolsByEntry = await toolsRepo.findForRankingEntries(
+    rankings.map((ranking: any) => ({ toolId: ranking?.["tool_id"], toolSlug: ranking?.["tool_slug"] }))
+  );
+  const formatted = rankings.map((ranking: any, i: number) => formatRanking(ranking, toolsByEntry[i] ?? null));
 
   // Filter out null values (tools that weren't found), then the tools of other lists.
   const joined = formatted.filter((r): r is FormattedRanking => r !== null);
@@ -160,7 +166,7 @@ export function rankWithinList(rows: CurrentRankingRow[]): CurrentRankingRow[] {
   });
 }
 
-export type CurrentRankingRow = NonNullable<Awaited<ReturnType<typeof formatRanking>>>["row"];
+export type CurrentRankingRow = NonNullable<ReturnType<typeof formatRanking>>["row"];
 
 type FormattedRanking = {
   row: CurrentRankingRow;
@@ -175,19 +181,9 @@ type FormattedRanking = {
 /**
  * One snapshot entry joined to its tool: the `/api/rankings` row shape plus the tool's
  * kind and list (#186); null when the tool is missing.
+ * #524: the tool is resolved by `findForRankingEntries` (by id, then slug) before the call.
  */
-async function formatRanking(ranking: any, toolsRepo: ToolsRepository) {
-  // Try to find tool by ID or slug
-  let tool = null;
-
-  if (ranking["tool_id"]) {
-    tool = await toolsRepo.findById(ranking["tool_id"]);
-  }
-
-  if (!tool && ranking["tool_slug"]) {
-    tool = await toolsRepo.findBySlug(ranking["tool_slug"]);
-  }
-
+function formatRanking(ranking: any, tool: Awaited<ReturnType<ToolsRepository["findById"]>>) {
   if (!tool) {
     loggers.api.warn("Tool not found for ranking", {
       toolId: ranking["tool_id"],
