@@ -11,9 +11,11 @@
  * single paragraph, sentence end — and `SummaryRejectedError` carries the
  * failed checks out of the analyzer once the one retry has also failed.
  * `toMetaDescription` cuts text to `META_DESCRIPTION_MAX_CHARS` on a word
- * boundary.
+ * boundary. `findDegradedOutput` (#521) flags a title or summary that says the
+ * article body was unavailable, inferred from the URL, or a consent dialog.
  * Test: `tests/unit/article-summary-179.test.ts`,
- * `tests/unit/article-summary-validator-180.test.ts`.
+ * `tests/unit/article-summary-validator-180.test.ts`,
+ * `tests/unit/degraded-article-guard-521.test.ts`.
  */
 
 export const SUMMARY_WORD_MIN = 80;
@@ -83,8 +85,72 @@ export function validateSummary(summary: string): string[] {
   return failures;
 }
 
+// #521: the subject of a "body was not available" statement. Bare "body" or
+// "content" is excluded: "the standards body was not available for comment".
+const BODY_SUBJECT =
+  String.raw`(?:article(?:'s)? (?:body|text|content)|full (?:text|article)|source (?:article|text)|original article|page content|extracted (?:text|content|page))`;
+const CONSENT_UI = String.raw`(?:cookie|consent)[- ](?:consent |preferences? )?(?:banner|dialog|dialogue|notice|wall|pop-?up|panel|prompt)`;
+
+/** #521: statements an analyzer writes when it saw no article body. */
+const DEGRADED_OUTPUT_PATTERNS: ReadonlyArray<readonly [string, RegExp]> = [
+  [
+    "body_unavailable",
+    new RegExp(
+      String.raw`\b${BODY_SUBJECT}\b[^.;:]{0,40}?\b(?:not (?:been )?(?:captured|available|accessible|provided|retrieved|extracted|included|loaded)|unavailable|inaccessible|missing|could not be (?:captured|retrieved|accessed|extracted|loaded))\b`,
+      "i"
+    ),
+  ],
+  [
+    "inferred_from_url",
+    /\b(?:inferred|guessed|derived|reconstructed) from (?:the )?url\b|\burl suggests\b|\bbased (?:solely |only )?on the url\b/i,
+  ],
+  // Describes the page as a consent dialog; news *about* consent banners has no such copula.
+  [
+    "consent_dialog",
+    new RegExp(
+      String.raw`\b(?:content|text|page|material|body)\b[^.;]{0,20}?\b(?:is|was|consists|contains|contained|shows|showed|appears|returned|offered)\b[^.;]{0,40}?\b${CONSENT_UI}\b`,
+      "i"
+    ),
+  ],
+];
+
 /**
- * #180: a summary that failed validation on the retry as well.
+ * #521: the checks an analysis title and summary fail as degraded output; empty
+ * means neither says the body was missing.
+ *
+ * Fails closed: a title or summary that is not a non-blank string is itself a
+ * failure (`title_missing`, `summary_missing`), never a pass. Other entries are
+ * `<field>: body_unavailable | inferred_from_url | consent_dialog`.
+ */
+export function findDegradedOutput(title: unknown, summary: unknown): string[] {
+  const failures: string[] = [];
+  for (const [field, value] of [
+    ["title", title],
+    ["summary", summary],
+  ] as const) {
+    if (typeof value !== "string" || value.trim() === "") {
+      failures.push(`${field}_missing`);
+      continue;
+    }
+    for (const [code, pattern] of DEGRADED_OUTPUT_PATTERNS) {
+      if (pattern.test(value)) failures.push(`${field}: ${code}`);
+    }
+  }
+  return failures.map((failure) => `degraded_output (${failure})`);
+}
+
+/**
+ * #521: throws `SummaryRejectedError` when `findDegradedOutput` reports any
+ * failure. No retry: the body caused it, and a second call sees the same body.
+ */
+export function assertNotDegradedOutput(title: unknown, summary: unknown): void {
+  const failures = findDegradedOutput(title, summary);
+  if (failures.length > 0) throw new SummaryRejectedError(failures);
+}
+
+/**
+ * #180: a summary that failed validation on the retry as well, or (#521) an
+ * analysis whose title or summary is degraded output, which is not retried.
  *
  * `reason` is what the candidate outcome records; it names every failed check.
  */

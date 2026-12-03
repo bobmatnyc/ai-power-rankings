@@ -1,0 +1,355 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+/**
+ * Why: #521 — on 2026-12-01 two The New Stack URLs were published although their
+ * body was a cookie-consent dialog. The quality gate scored the Tavily snippet;
+ * the ingest step re-extracted the URL, got the consent wall, and the #477 body
+ * guard passed it because cookie-table rows ("Used by Cloudflare to ...", vendor
+ * names, durations) carry no marker word. The analyzer then wrote "article body
+ * not captured" into the title and summary, and nothing checked that.
+ * What: Pins the guard against a cookie-table wall (and a normal article that
+ * mentions cookies once), the daily pipeline's refusal of that wall at the ingest
+ * re-extraction (`extraction_failed`, nothing saved), and the analyzer's refusal
+ * of a title or summary that says the body was unavailable, that the title was
+ * inferred from the URL, that the content is a consent dialog, or that is blank
+ * (`summary_rejected`, nothing saved, no retry).
+ * Test: `npx vitest run tests/unit/degraded-article-guard-521.test.ts`. No network, no DB.
+ */
+
+const saveArticle = vi.hoisted(() => vi.fn(async () => ({ id: "article-521" })));
+const jinaFetchArticle = vi.hoisted(() => vi.fn());
+
+vi.mock("server-only", () => ({}));
+vi.mock("../../lib/db/connection", () => ({
+  getDb: () => ({
+    execute: async () => ({ rows: [{ id: "run-521" }] }),
+    update: () => ({
+      set: (data: Record<string, unknown>) => ({
+        where: () => ({ returning: async () => [{ id: "run-521", status: "running", ...data }] }),
+      }),
+    }),
+    select: () => ({
+      from: () => ({
+        where: () => ({
+          orderBy: () => Promise.resolve([]),
+          limit: () => Promise.resolve([{ status: "running" }]),
+          then: (resolve: (value: unknown[]) => void) => resolve([]),
+        }),
+      }),
+    }),
+  }),
+}));
+vi.mock("../../lib/services/jina-reader.service", () => ({
+  jinaReaderService: { isAvailable: () => true, fetchArticle: jinaFetchArticle },
+}));
+vi.mock("../../lib/services/article-db-service", () => ({
+  ArticleDatabaseService: class {
+    ingestArticle = saveArticle;
+  },
+}));
+
+import { countWords, SummaryRejectedError, validateSummary } from "../../lib/article-summary";
+import { assertArticleBody } from "../../lib/services/article-body-guard";
+import { AIAnalyzer, ArticleIngestionService } from "../../lib/services/article-ingestion.service";
+import { AutomatedIngestionService } from "../../lib/services/automated-ingestion.service";
+
+// #521: modelled on the The New Stack consent wall as Jina returns it. Most rows
+// carry no marker word: vendor attributions, cookie names, durations, purposes.
+const NEW_STACK_COOKIE_WALL = `Customise Consent Preferences
+
+We use cookies to help you navigate efficiently and perform certain functions.
+
+## Necessary
+Always Active
+Necessary items are required to enable the basic features of this site, such as providing secure log-in.
+__cf_bm
+1 hour
+Used by Cloudflare to distinguish between humans and bots for site security.
+_cfuvid
+session
+Set by Cloudflare to support load balancing across its network.
+
+## Functional
+Functional items help perform certain functionalities like sharing the content of the website on social media platforms.
+__hssrc
+session
+Used by HubSpot to determine whether the visitor has restarted the browser.
+__hssc
+30 minutes
+Used by HubSpot to keep track of sessions and to decide whether to increment the session number and timestamps.
+__hstc
+6 months
+Main tracking identifier for HubSpot, holding the domain, initial timestamp, last timestamp, current timestamp and session number.
+lidc
+1 day
+Used by LinkedIn to facilitate data center selection.
+
+## Analytics
+_ga
+1 year 1 month 4 days
+Google Analytics sets this to calculate visitor, session and campaign data and to track site usage for the site's analytics report.
+_ga_*
+1 year 1 month 4 days
+Stores and counts page views on behalf of Google Analytics.
+_clck
+1 year
+Microsoft Clarity sets this to store the user ID and preferences unique to the site.
+_clsk
+1 day
+Used by Microsoft Clarity to store and consolidate a user's pageviews into a single session recording.
+CLID
+1 year
+Identifies the first-time Clarity visit of the user on any site that uses Clarity.
+
+## Advertisement
+bcookie
+1 year
+LinkedIn sets this to recognise browser IDs.
+_gcl_au
+3 months
+Google Tag Manager sets this to experiment with advertisement efficiency of websites using their services.
+
+Reject All
+Save My Preferences
+Accept All`;
+
+// #521 (negative): a normal news article that mentions cookies once.
+const ARTICLE_MENTIONING_COOKIES = `# Cursor ships background agents for enterprise teams
+
+Cursor released version 3.2 of its AI code editor on Tuesday, adding background agents that run tasks in cloud sandboxes while a developer keeps working locally.
+
+The company said the agents can open pull requests, run test suites and post summaries to Slack. Early customers include teams at Stripe and Shopify, which used the feature during a six-week private beta.
+
+Pricing starts at $40 per seat per month for the business plan. Cursor said usage data stays in the customer's region and that the editor no longer sets tracking cookies in its web dashboard.
+
+## What changes for developers
+
+Background agents read the repository's existing rules file, so teams do not need new configuration. The release also adds a review mode that explains each proposed change before it is applied.
+
+Analysts expect the launch to increase pressure on GitHub Copilot and Windsurf, which both announced similar agent features this quarter.`;
+
+describe("assertArticleBody refuses a cookie-table consent wall (#521)", () => {
+  it("rejects The New Stack wall whose rows carry no marker word", () => {
+    expect(() => assertArticleBody(NEW_STACK_COOKIE_WALL)).toThrow(
+      expect.objectContaining({ name: "ArticleBodyRejectedError", reason: "boilerplate_body" })
+    );
+  });
+
+  it("passes a normal article that mentions cookies once", () => {
+    expect(() => assertArticleBody(ARTICLE_MENTIONING_COOKIES)).not.toThrow();
+  });
+});
+
+const CANDIDATE_URL = "https://thenewstack.io/spacex-cursor-grok-build";
+// Long enough that no teaser expansion runs: the gate scores this snippet.
+const SNIPPET =
+  "SpaceX engineers adopted Cursor and xAI's Grok Build for flight-software work, according to a report on AI coding tools in production. ".repeat(
+    4
+  );
+
+function analysisResult(title: string, summary: string) {
+  return {
+    title,
+    summary,
+    rewritten_content: "Body.",
+    source: "The New Stack",
+    published_date: "2026-12-01",
+    category: "Code Assistant",
+    tags: ["cursor"],
+    tool_mentions: [],
+    company_mentions: [],
+    overall_sentiment: 0,
+    importance_score: 2,
+    key_insights: [],
+    model: "test-model",
+    toolMapping: { articleUnmapped: false, unmappedNames: [], catalogueError: null },
+  };
+}
+
+/** A real AIAnalyzer whose one OpenRouter call answers `result`. */
+function analyzerReturning(result: unknown): { analyzer: AIAnalyzer; requestAnalysis: ReturnType<typeof vi.fn> } {
+  const analyzer = new AIAnalyzer();
+  const requestAnalysis = vi.fn(async () => result);
+  Object.defineProperty(analyzer, "requestAnalysis", { value: requestAnalysis });
+  return { analyzer, requestAnalysis };
+}
+
+/** The daily pipeline over one candidate, with the real ArticleIngestionService. */
+function pipeline(analyzer: unknown) {
+  const ingestion = new ArticleIngestionService();
+  Object.defineProperty(ingestion, "aiAnalyzer", { value: analyzer });
+  Object.defineProperty(ingestion, "rankingsCalculator", {
+    value: {
+      calculateRankingChanges: () => [],
+      identifyNewEntities: () => ({ newTools: [], newCompanies: [] }),
+    },
+  });
+  Object.defineProperty(ingestion, "getCurrentState", {
+    value: async () => ({ currentRankings: [], existingTools: [], existingCompanies: [] }),
+  });
+
+  const service = new AutomatedIngestionService();
+  const internal = service as unknown as Record<string, unknown>;
+  internal._tavilySearchService = {
+    isConfigured: () => true,
+    searchAINews: vi.fn().mockResolvedValue([
+      {
+        title: "SpaceX, Cursor and Grok Build",
+        url: CANDIDATE_URL,
+        description: SNIPPET.substring(0, 200),
+        source: "thenewstack.io",
+        publishedDate: new Date(Date.now() - 6 * 60 * 60 * 1000).toISOString(),
+        content: SNIPPET,
+        score: 0.9,
+        discoveredVia: "window" as const,
+      },
+    ]),
+  };
+  internal._braveSearchService = { isAvailable: () => false, searchAINews: vi.fn() };
+  // The gate passes the snippet, as it did on 2026-12-01.
+  internal._articleQualityService = {
+    batchAssess: vi.fn(async (items: unknown[]) =>
+      items.map(() => ({
+        shouldIngest: true,
+        qualityScore: 8,
+        relevanceScore: 8,
+        credibilityScore: 8,
+        reasoning: "fixture",
+        estimatedCost: 0,
+      }))
+    ),
+  };
+  internal._articleIngestionService = ingestion;
+  return service;
+}
+
+const CLEAN_TITLE = "Cursor adds background agents for enterprise teams";
+const CLEAN_SUMMARY =
+  "Cursor released version 3.2 of its AI code editor this week, adding background agents that run " +
+  "tasks in cloud sandboxes while developers keep working locally. The agents can open pull requests, " +
+  "run test suites and post summaries to team chat, and early customers used them during a six-week " +
+  "private beta. Business pricing starts at forty dollars per seat each month. The launch raises " +
+  "pressure on GitHub Copilot and Windsurf, which announced comparable agent features this quarter, " +
+  "and it signals that autonomous coding agents are moving from experiments into paid enterprise plans.";
+// #521 (negative): real news about consent banners must still publish.
+const CONSENT_NEWS_SUMMARY =
+  "France's data regulator fined an advertising network forty million euros for setting tracking " +
+  "cookies before visitors accepted its consent banner. The ruling orders the company to redesign the " +
+  "banner within three months and applies across the European Union. The network said it will appeal. " +
+  "For AI tool vendors that run web dashboards, the decision is a reminder that consent dialogs must " +
+  "block analytics scripts until a user agrees, and regulators are now auditing developer platforms " +
+  "as closely as consumer sites when they review cookie practices across the region.";
+const NOT_CAPTURED_SUMMARY =
+  "The article body for this The New Stack piece was not captured, so the extracted page offered no " +
+  "details about the announcement. Based on the URL, the story appears to cover SpaceX, Cursor and " +
+  "Grok Build, but no facts about timing, pricing or the effect on AI coding tools could be confirmed " +
+  "from the available text. Readers should consult the original publication for the full report, " +
+  "since this summary relies on the address and page title alone without any supporting article " +
+  "content from the publisher.";
+const CONSENT_DIALOG_SUMMARY =
+  "The provided content consists only of a cookie consent dialog from The New Stack, listing vendors " +
+  "such as Cloudflare, HubSpot, Google, LinkedIn and Microsoft Clarity with their purposes and " +
+  "retention periods. No article text about Amazon Web Services or its Ergo model is present, so the " +
+  "announcement, its features and its relevance to AI coding assistants cannot be described. The " +
+  "original page should be consulted directly, because the preferences panel was the only material " +
+  "returned by the extraction step for this address.";
+
+describe("fixtures pass the form checks, so a rejection is the #521 check", () => {
+  it.each([CLEAN_SUMMARY, CONSENT_NEWS_SUMMARY, NOT_CAPTURED_SUMMARY, CONSENT_DIALOG_SUMMARY])(
+    "summary of %#",
+    (summary) => {
+      expect(validateSummary(summary), `${countWords(summary)} words`).toEqual([]);
+    }
+  );
+});
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  vi.stubEnv("OPENROUTER_API_KEY", "test-key");
+  vi.spyOn(console, "log").mockImplementation(() => undefined);
+  vi.spyOn(console, "info").mockImplementation(() => undefined);
+  vi.spyOn(console, "warn").mockImplementation(() => undefined);
+  vi.spyOn(console, "error").mockImplementation(() => undefined);
+});
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.restoreAllMocks();
+});
+
+describe("AIAnalyzer refuses a degraded title or summary (#521)", () => {
+  it.each([
+    ["incident title c66a6ac0", "SpaceX, Cursor and Grok Build (Article Body Not Captured; Title Inferred from URL)", CLEAN_SUMMARY],
+    ["incident title 12888cdb", "Unavailable: Article Body Not Captured — URL Suggests a New Stack Piece on an AWS Ergo Model", CLEAN_SUMMARY],
+    ["#477 title", "Claude Code adds hooks (article body unavailable)", CLEAN_SUMMARY],
+    ["not-captured summary", CLEAN_TITLE, NOT_CAPTURED_SUMMARY],
+    ["consent-dialog summary", CLEAN_TITLE, CONSENT_DIALOG_SUMMARY],
+    // #521 error arm: a blank or missing title is not an article title.
+    ["blank title", "   ", CLEAN_SUMMARY],
+    ["missing title", undefined, CLEAN_SUMMARY],
+  ])("rejects %s without a retry", async (_label, title, summary) => {
+    const { analyzer, requestAnalysis } = analyzerReturning(
+      analysisResult(title as string, summary)
+    );
+
+    await expect(analyzer.analyzeContent("body", { url: CANDIDATE_URL })).rejects.toBeInstanceOf(
+      SummaryRejectedError
+    );
+    expect(requestAnalysis).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["an AI tools article", CLEAN_TITLE, CLEAN_SUMMARY],
+    ["news about cookie consent banners", "EU regulator fines ad network over cookie consent banner", CONSENT_NEWS_SUMMARY],
+  ])("passes %s", async (_label, title, summary) => {
+    const { analyzer } = analyzerReturning(analysisResult(title, summary));
+
+    await expect(analyzer.analyzeContent("body", { url: CANDIDATE_URL })).resolves.toMatchObject({
+      title,
+    });
+  });
+});
+
+describe("daily pipeline never publishes a degraded article (#521)", () => {
+  it("records extraction_failed when the ingest re-extraction returns the cookie-table wall", async () => {
+    jinaFetchArticle.mockResolvedValue({ content: NEW_STACK_COOKIE_WALL, metadata: {} });
+    const { analyzer, requestAnalysis } = analyzerReturning(analysisResult(CLEAN_TITLE, CLEAN_SUMMARY));
+
+    const result = await pipeline(analyzer).runDailyDiscovery({ days: 14 });
+
+    const outcome = result.candidateOutcomes.find((o) => o.url === CANDIDATE_URL);
+    expect(outcome?.outcome).toBe("extraction_failed");
+    expect(outcome?.reason).toMatch(/boilerplate_body/);
+    expect(requestAnalysis).not.toHaveBeenCalled();
+    expect(saveArticle).not.toHaveBeenCalled();
+    expect(result.articlesIngested).toBe(0);
+  });
+
+  it("records summary_rejected when the analysis says the body was not captured", async () => {
+    jinaFetchArticle.mockResolvedValue({ content: ARTICLE_MENTIONING_COOKIES, metadata: {} });
+    const { analyzer } = analyzerReturning(
+      analysisResult(
+        "SpaceX, Cursor and Grok Build (Article Body Not Captured; Title Inferred from URL)",
+        NOT_CAPTURED_SUMMARY
+      )
+    );
+
+    const result = await pipeline(analyzer).runDailyDiscovery({ days: 14 });
+
+    const outcome = result.candidateOutcomes.find((o) => o.url === CANDIDATE_URL);
+    expect(outcome?.outcome).toBe("summary_rejected");
+    expect(outcome?.reason).toMatch(/degraded_output/);
+    expect(saveArticle).not.toHaveBeenCalled();
+    expect(result.articlesIngested).toBe(0);
+  });
+
+  it("still publishes a real article that mentions cookies once", async () => {
+    jinaFetchArticle.mockResolvedValue({ content: ARTICLE_MENTIONING_COOKIES, metadata: {} });
+    const { analyzer } = analyzerReturning(analysisResult(CLEAN_TITLE, CLEAN_SUMMARY));
+
+    const result = await pipeline(analyzer).runDailyDiscovery({ days: 14 });
+
+    expect(result.candidateOutcomes.find((o) => o.url === CANDIDATE_URL)?.outcome).toBe("ingested");
+    expect(saveArticle).toHaveBeenCalledTimes(1);
+  });
+});
