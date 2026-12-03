@@ -10,10 +10,13 @@
  *   keyed by list and options, tagged `rankings` (`CACHE_TAGS.RANKINGS`, which every purge
  *   of the ranking pages revalidates), and kept for the pages' 300 s ISR window. A read
  *   that throws is rethrown and not stored. A read with no snapshot or no rows is returned
- *   to the caller as before and not stored. The snapshot dates come back as `Date`s.
+ *   to the caller as before and not stored. Each such read logs one warning naming the
+ *   list and the cause (`error` or `empty`), since with a stale entry Next serves the old
+ *   board in its place. The snapshot dates come back as `Date`s.
  * Test: `tests/unit/rankings-cache-524.test.ts`, `tests/unit/rankings-cache-tag-purge-524.test.ts`.
  */
 import { unstable_cache } from "next/cache";
+import { loggers } from "@/lib/logger";
 import { type BoardOptions, type CurrentListBoard, loadCurrentRankings } from "@/lib/rankings/current-rankings";
 import { DEFAULT_RANKING_LIST, type RankingList } from "@/lib/rankings/lists";
 
@@ -35,10 +38,31 @@ class UncachedBoard extends Error {
 
 // #524: throw on an empty read so `unstable_cache` stores nothing (#198); the wrapper returns it.
 async function readStorableBoard(list: RankingList, options: BoardOptions): Promise<CurrentListBoard> {
-  // #195: the unfiltered read keeps its one-argument call.
-  const board = options.openWeightOnly ? await loadCurrentRankings(list, options) : await loadCurrentRankings(list);
-  if (!board || board.rankings.length === 0) throw new UncachedBoard(board);
+  let board: CurrentListBoard | null;
+  try {
+    // #195: the unfiltered read keeps its one-argument call.
+    board = options.openWeightOnly ? await loadCurrentRankings(list, options) : await loadCurrentRankings(list);
+  } catch (error) {
+    warnUncached(list, options, "error", error);
+    throw error;
+  }
+  if (!board || board.rankings.length === 0) {
+    warnUncached(list, options, "empty");
+    throw new UncachedBoard(board);
+  }
   return board;
+}
+
+// #524: logged here, not in the page: with a stale entry Next swallows this read's rejection
+// during background revalidation and serves the last good board for another 300 s.
+function warnUncached(list: RankingList, options: BoardOptions, cause: "error" | "empty", error?: unknown) {
+  loggers.ranking.warn("#524: board read failed or empty; not cached", {
+    list,
+    openWeightOnly: options.openWeightOnly === true,
+    cause,
+    ...(cause === "error" ? { error: error instanceof Error ? error.message : String(error) } : {}),
+    cached: false,
+  });
 }
 
 const readBoardCached = unstable_cache(readStorableBoard, ["current-rankings", "v1"], {

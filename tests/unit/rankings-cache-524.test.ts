@@ -11,28 +11,45 @@
  *   `loadCurrentRankings` is a stub. The reads go through `loadCurrentRankingsCached`.
  *   The error arm (Fail-Open Check) reads once while the database fails, throws, or
  *   answers no snapshot or an empty board, then once after it recovers: the second read
- *   must be the full board, and no empty entry may be stored.
+ *   must be the full board, and no empty entry may be stored. The store also models Next's
+ *   300 s TTL and stale-on-error: an expired entry whose re-read throws or reads empty is
+ *   served as is, and the read logs one `cached: false` warning with its cause.
  * Test: `npx vitest run tests/unit/rankings-cache-524.test.ts`. No network.
  */
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const store = vi.hoisted(() => {
-  const entries = new Map<string, { body: string; tags: string[] }>();
+  const entries = new Map<string, { body: string; tags: string[]; storedAt: number }>();
+  const clock = { now: 0 };
   return {
     entries,
+    clock,
     revalidateTag: (tag: string) => {
       for (const [key, entry] of entries) if (entry.tags.includes(tag)) entries.delete(key);
     },
     // Like Next: JSON-stored, keyed by key parts plus arguments; a rejection is never stored.
+    // #524: an entry older than `revalidate` seconds is re-read; if that read rejects, the old
+    // value is served and kept (next/dist/server/web/spec-extension/unstable-cache.js:166-190).
     unstable_cache:
-      <A extends unknown[], R>(fn: (...args: A) => Promise<R>, keyParts: string[], options: { tags?: string[] } = {}) =>
+      <A extends unknown[], R>(
+        fn: (...args: A) => Promise<R>,
+        keyParts: string[],
+        options: { tags?: string[]; revalidate?: number } = {}
+      ) =>
       async (...args: A): Promise<R> => {
         const key = `${keyParts.join(",")}-${JSON.stringify(args)}`;
         const hit = entries.get(key);
-        if (hit) return JSON.parse(hit.body) as R;
-        const result = await fn(...args);
-        entries.set(key, { body: JSON.stringify(result), tags: options.tags ?? [] });
+        const ttlMs = (options.revalidate ?? Infinity) * 1000;
+        if (hit && clock.now - hit.storedAt < ttlMs) return JSON.parse(hit.body) as R;
+        let result: R;
+        try {
+          result = await fn(...args);
+        } catch (error) {
+          if (hit) return JSON.parse(hit.body) as R;
+          throw error;
+        }
+        entries.set(key, { body: JSON.stringify(result), tags: options.tags ?? [], storedAt: clock.now });
         return result;
       },
   };
@@ -42,6 +59,7 @@ vi.mock("next/cache", () => ({ unstable_cache: store.unstable_cache, revalidateT
 const loader = vi.hoisted(() => ({ load: vi.fn() }));
 vi.mock("../../lib/rankings/current-rankings", () => ({ loadCurrentRankings: loader.load }));
 
+import { loggers } from "../../lib/logger";
 import { loadCurrentRankingsCached, RANKINGS_CACHE_TAG } from "../../lib/rankings/cached-current-rankings";
 
 function board(n: number) {
@@ -64,7 +82,9 @@ function board(n: number) {
 
 beforeEach(() => {
   store.entries.clear();
+  store.clock.now = 0;
   loader.load.mockReset();
+  vi.restoreAllMocks();
 });
 
 describe("#524 the cached board read", () => {
@@ -120,6 +140,43 @@ describe("#524 error arm: a failed or empty read is never cached (#198)", () => 
       const second = await loadCurrentRankingsCached("harness");
       expect(second!.rankings).toHaveLength(3);
       expect(loader.load).toHaveBeenCalledTimes(2);
+    });
+  }
+});
+
+describe("#524 stale-on-error: an expired entry and a failed or empty read", () => {
+  /** The fields of each `cached: false` warning (tests run with LOG_LEVEL=silent, so not console). */
+  function uncachedWarnings(warn: { mock: { calls: unknown[][] } }) {
+    return warn.mock.calls
+      .map(([, fields]) => (fields ?? {}) as Record<string, unknown>)
+      .filter((fields) => fields["cached"] === false);
+  }
+
+  const failures = {
+    error: () => loader.load.mockRejectedValueOnce(new Error("fixture: neon unavailable")),
+    empty: () => loader.load.mockResolvedValueOnce(board(0)),
+  };
+
+  for (const [cause, fail] of Object.entries(failures)) {
+    it(`cause ${cause}: serves the old board, logs one warning, and stores nothing new`, async () => {
+      loader.load.mockResolvedValueOnce(board(3));
+      await loadCurrentRankingsCached("harness");
+      const stored = [...store.entries.values()][0]!;
+
+      store.clock.now = 301_000;
+      fail();
+      const warn = vi.spyOn(loggers.ranking, "warn");
+      const served = await loadCurrentRankingsCached("harness");
+
+      expect(loader.load).toHaveBeenCalledTimes(2);
+      expect(served!.rankings).toEqual(board(3).rankings);
+      expect([...store.entries.values()]).toEqual([stored]);
+      const warnings = uncachedWarnings(warn);
+      expect(warnings).toHaveLength(1);
+      expect(warnings[0]).toMatchObject({ list: "harness", cause, cached: false });
+      if (cause === "error") expect(warnings[0]!["error"]).toBe("fixture: neon unavailable");
+      else expect(warnings[0]).not.toHaveProperty("error");
+      expect(JSON.stringify(warnings[0])).not.toContain("    at ");
     });
   }
 });
