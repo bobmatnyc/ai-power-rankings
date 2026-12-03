@@ -3,7 +3,7 @@
  * Handles data access for AI tools from PostgreSQL database
  */
 
-import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, or, sql } from "drizzle-orm";
 import { getDb } from "../connection";
 import { type NewTool, type Tool, tools } from "../schema";
 import { BaseRepository, type QueryOptions } from "./base.repository";
@@ -177,6 +177,57 @@ export class ToolsRepository extends BaseRepository<ToolData> {
       console.error("Error in findBySlugs:", error);
       throw error;
     }
+  }
+
+  /**
+   * #524: the tool of each ranking snapshot entry, read in one query.
+   *
+   * Why: the board read called `findById` (then `findBySlug`) once per entry, so a
+   *   cache-MISS render paid one to three Neon round trips per entry.
+   * What: one `SELECT` for every row whose UUID, `data.id` or slug is named by a ref,
+   *   then each ref is resolved in memory with the per-entry precedence: a UUID
+   *   `toolId` against the `tools.id` column (case-insensitive, as Postgres compares
+   *   uuids), else `toolId` against `data.id`, else `toolSlug` against the slug. The
+   *   result has one element per ref, in ref order; null when no row matches. No query
+   *   when no ref names a tool. Read-only; throws when there is no database or the read fails.
+   * Test: `tests/unit/rankings-batched-tools-524.test.ts`.
+   */
+  async findForRankingEntries(refs: ReadonlyArray<{ toolId?: unknown; toolSlug?: unknown }>): Promise<Array<ToolData | null>> {
+    const idOf = (ref: { toolId?: unknown }) => (ref.toolId ? String(ref.toolId) : undefined);
+    const slugOf = (ref: { toolSlug?: unknown }) => (ref.toolSlug ? String(ref.toolSlug) : undefined);
+    const ids = [...new Set(refs.flatMap((ref) => idOf(ref) ?? []))];
+    const slugs = [...new Set(refs.flatMap((ref) => slugOf(ref) ?? []))];
+    if (ids.length === 0 && slugs.length === 0) return refs.map(() => null);
+
+    const db = getDb();
+    if (!db) throw new Error("Database not connected");
+    // #290: only UUIDs reach the uuid column; every id and slug is a bound parameter.
+    const uuids = ids.filter(isUuid);
+    const conditions = [
+      ...(uuids.length ? [inArray(tools.id, uuids)] : []),
+      ...(ids.length ? [inArray(sql`${tools.data}->>'id'`, ids)] : []),
+      ...(slugs.length ? [inArray(tools.slug, slugs)] : []),
+    ];
+    const rows = await db.select().from(tools).where(or(...conditions));
+
+    const byUuid = new Map<string, Tool>();
+    const byDataId = new Map<string, Tool>();
+    const bySlug = new Map<string, Tool>();
+    for (const row of rows) {
+      byUuid.set(row.id.toLowerCase(), row);
+      const dataId = (row.data as Record<string, unknown> | null)?.["id"];
+      // The per-entry read took the first `data.id` match (LIMIT 1); keep the first here too.
+      if (typeof dataId === "string" && !byDataId.has(dataId)) byDataId.set(dataId, row);
+      bySlug.set(row.slug, row);
+    }
+    return refs.map((ref) => {
+      const id = idOf(ref);
+      const slug = slugOf(ref);
+      const row =
+        (id !== undefined ? ((isUuid(id) ? byUuid.get(id.toLowerCase()) : undefined) ?? byDataId.get(id)) : undefined) ??
+        (slug !== undefined ? bySlug.get(slug) : undefined);
+      return row ? this.mapDbToolToData(row) : null;
+    });
   }
 
   /**

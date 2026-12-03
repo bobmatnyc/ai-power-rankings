@@ -53,6 +53,13 @@ const CODING_METRIC = vi.hoisted(() => ({
 }));
 vi.mock("../../lib/db/repositories/tools.repository", () => ({
   ToolsRepository: class {
+    // #524: the board joins every entry in one call; this fixture resolves each ref by findById, then findBySlug.
+    async findForRankingEntries(refs: Array<{ toolId?: unknown; toolSlug?: unknown }>) {
+      const self = this as unknown as { findById(id: string): Promise<unknown>; findBySlug(slug: string): Promise<unknown> };
+      return Promise.all(
+        refs.map(async (r) => (r.toolId ? await self.findById(String(r.toolId)) : null) ?? (r.toolSlug ? await self.findBySlug(String(r.toolSlug)) : null))
+      );
+    }
     async findByIds(ids: string[]) {
       // #329: the model fixtures (m*) carry a Vals TB 4.0 figure, so the models board keeps them.
       // D1c: the `tools.kind` of each id prefix, so a combined month keeps its harnesses.
