@@ -18,6 +18,7 @@ import { extractJsonObject, readCompletion } from "@/lib/services/llm-completion
 import { OPENROUTER_USAGE_REQUEST, recordOpenRouterUsage } from "@/lib/services/provider-usage"; // #325
 // #179: the one-paragraph summary rule every prompt site below interpolates.
 import {
+  assertNotDegradedOutput, // #521
   countWords,
   SUMMARY_PROMPT_RULE,
   SUMMARY_RETRY_BACKOFF_MS,
@@ -378,6 +379,9 @@ export class AIAnalyzer {
    * #180: a summary that fails `validateSummary` is regenerated once after
    * `SUMMARY_RETRY_BACKOFF_MS`; a second failure throws `SummaryRejectedError`
    * (not wrapped, so the caller can mark the candidate rather than the run).
+   * #521: a title or summary that says the body was unavailable, inferred from
+   * the URL, or a consent dialog (or is blank) throws `SummaryRejectedError`
+   * at once, without the retry.
    * Transport and parse errors are not retried here. A caller that never uses
    * the summary (admin recalculation) passes `{ validateSummary: false }`: no
    * check, no retry, no throw.
@@ -394,12 +398,14 @@ export class AIAnalyzer {
   ): Promise<AnalyzedArticle> {
     let result = await this.requestAnalysis(content, metadata);
     if (options.validateSummary === false) return result;
+    assertNotDegradedOutput(result.title, result.summary); // #521: no retry
     let failures = validateSummary(result.summary);
     if (failures.length === 0) return result;
 
     console.warn("[AIAnalyzer] Summary rejected; retrying once", { failures });
     await new Promise((resolve) => setTimeout(resolve, SUMMARY_RETRY_BACKOFF_MS));
     result = await this.requestAnalysis(content, metadata);
+    assertNotDegradedOutput(result.title, result.summary); // #521
     failures = validateSummary(result.summary);
     if (failures.length > 0) {
       console.warn("[AIAnalyzer] Summary rejected after retry", { failures });
