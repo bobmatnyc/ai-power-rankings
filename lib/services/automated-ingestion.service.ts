@@ -66,6 +66,8 @@ import {
   FETCH_FAILURE_PREFIX, // #367
   logRunSummary,
   noteToolMapping, // #187
+  noteAddedArticle, // #530
+  domainOf, // #530
   type IngestionRunCounts,
 } from "./ingestion-run-summary";
 import type { ToolMappingReport } from "./tool-mention-catalogue"; // #187
@@ -1736,6 +1738,7 @@ export class AutomatedIngestionService {
             // actually written to the tools table for this article).
             const fullResult = ingestionResult as {
               id: string;
+              slug?: string;
               rankingChangesApplied?: number;
               // #132: attached non-enumerably by ArticleDatabaseService so the
               // run row can record which date signal actually won.
@@ -1746,6 +1749,16 @@ export class AutomatedIngestionService {
               ingestedArticleIds.push(fullResult.id);
               articlesIngested++;
               runCounts.added++; // #172
+              // #530: production keeps only the WARN Run summary, so name the inserted article there.
+              noteAddedArticle(runCounts, {
+                id: fullResult.id,
+                slug: fullResult.slug ?? null,
+                publishedDate: fullResult.publishedDate
+                  ? new Date(fullResult.publishedDate).toISOString()
+                  : null,
+                dateSource: fullResult.publishedDateSource ?? null,
+                domain: domainOf(article.url),
+              });
               recordOutcome(article, "ingested", undefined, {
                 effectiveDate: fullResult.publishedDate
                   ? new Date(fullResult.publishedDate).toISOString()
