@@ -29,7 +29,12 @@ vi.setConfig({ testTimeout: 60_000 });
 
 const readFile = (file: string) => readFileSync(file, "utf8");
 const ENTRIES = readModelSeeds("all", readFile);
-const LIFECYCLE = readModelLifecycle(readFile);
+const SHIPPED_LIFECYCLE = readModelLifecycle(readFile);
+// #184: ergo is a new row with a pending licence review, so the licence gate (#453) refuses its
+// move into active until the review is settled. The fixture starts from the lifecycle without it;
+// the "holds a new pending row" test below runs the shipped lifecycle and expects the refusal.
+const GATE_HELD = new Set(["ergo"]);
+const LIFECYCLE = { ...SHIPPED_LIFECYCLE, rows: SHIPPED_LIFECYCLE.rows.filter((r) => !GATE_HELD.has(r.slug)) };
 const CLAUDE_OPUS_DATA = { info: { company: "Anthropic" }, metrics: { users: 9 }, ruling: "D91" };
 // #453 (D83): the open-weight rows with a pending licence review that the lifecycle keeps active
 // were live before the licence gate, as in production; they start active. The gate refuses a
@@ -144,6 +149,16 @@ describe("per-major apply on PGlite (#329)", () => {
     expect(data["metrics"]).toEqual(CLAUDE_OPUS_DATA.metrics);
     expect(data["modelSeed"]).toBeUndefined();
     expect(data["modelLifecycle"]).toMatchObject({ major: 5, availability: { available: true, checked_at: LIFECYCLE.checkedAt } });
+  });
+
+  it("#184: a new pending-licence row is inserted inactive and the status step refuses to activate it, so nothing is written", async () => {
+    pg = await freshDb();
+    const before = await snapshot(pg);
+    const log: string[] = [];
+    expect(await loadModelSeeds(asSeedDb(pg), ENTRIES, true, (l) => log.push(l), SHIPPED_LIFECYCLE, MODEL_REDIRECT_REPOINTS)).toBe(1);
+    expect(log.some((l) => /^REFUSED status: ergo: /.test(l))).toBe(true);
+    expect(log).toContain("apply: nothing written because a row was refused");
+    expect(await snapshot(pg)).toEqual(before);
   });
 
   it("a second run changes nothing", async () => {

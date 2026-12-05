@@ -29,7 +29,7 @@ describe("#329 open-weight refresh seed", () => {
   const seed = parseModelSeed(SEED_TEXT);
 
   it("holds the refreshed family rows, each inactive, kind model, open-weight, with a flagship repo", () => {
-    expect(seed.models.map((m) => m.slug)).toEqual(["deepseek", "glm", "kimi", "qwen", "minimax"]);
+    expect(seed.models.map((m) => m.slug)).toEqual(["deepseek", "glm", "kimi", "qwen", "minimax", "ergo"]);
     for (const row of seed.models) {
       expect(row.kind, row.slug).toBe("model");
       expect(row.status, row.slug).toBe("inactive");
@@ -40,7 +40,7 @@ describe("#329 open-weight refresh seed", () => {
 
   it("marks every custom or unstated licence for review", () => {
     const pending = seed.models.filter((m) => m.licenceReview === "pending").map((m) => m.slug);
-    expect(pending).toEqual(["glm", "kimi", "qwen", "minimax"]);
+    expect(pending).toEqual(["glm", "kimi", "qwen", "minimax", "ergo"]);
   });
 
   it("carries no secret-shaped or host-shaped text", () => {
