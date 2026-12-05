@@ -5,7 +5,8 @@ name: Warm cache after deploy
 # the first 10 min after a deploy).
 # What: vercel[bot] posts a GitHub deployment_status event for every deployment. On
 # a success status, scripts/warm-after-deploy.mjs decides whether the deployment is
-# Production; if so it GETs /en and /en/rankings once each and logs the status,
+# Production; if so it GETs each page of the shared list in lib/cache/warm-pages.mjs
+# once (#499: home and rankings in every locale, 4 in flight) and logs the status,
 # x-vercel-cache, age and region. Previews log SKIP. The step is continue-on-error
 # and the script always exits 0, so a failed warm never turns the run red; this
 # workflow has no path back to Vercel, so it cannot fail or roll back a deployment.
@@ -19,7 +20,7 @@ permissions:
 
 jobs:
   warm:
-    name: Warm /en and /en/rankings
+    name: Warm public pages
     # #487: skip pending/failure statuses without starting a runner.
     if: ${{ github.event.deployment_status.state == 'success' }}
     runs-on: ubuntu-latest

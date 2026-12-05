@@ -5,6 +5,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { revalidatePath, revalidateTag } from 'next/cache';
 import { CACHE_TAGS } from '@/lib/cache/invalidation.service';
+import { schedulePurgeWarm } from '@/lib/cache/warm-after-purge';
 
 export async function GET(request: NextRequest) {
   const secret = request.nextUrl.searchParams.get('secret');
@@ -42,6 +43,9 @@ export async function GET(request: NextRequest) {
       revalidatePath(path, 'layout');
       results.push(path);
     }
+
+    // #499: re-request the purged public pages once this response closes; never fails the purge.
+    schedulePurgeWarm('api/revalidate');
 
     return NextResponse.json({
       success: true,
