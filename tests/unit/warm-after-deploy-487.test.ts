@@ -49,11 +49,17 @@ describe("isProductionDeployment", () => {
 });
 
 describe("warmTargets", () => {
-  it("returns /en and /en/rankings once each, trailing slash stripped", () => {
-    expect(warmTargets("https://aipowerranking.com/")).toEqual([
+  // #499: home and rankings in every locale, English first, from the shared list.
+  it("returns home and rankings once each per locale, /en first, trailing slash stripped", () => {
+    const targets = warmTargets("https://aipowerranking.com/");
+    expect(targets.slice(0, 4)).toEqual([
       "https://aipowerranking.com/en",
       "https://aipowerranking.com/en/rankings",
+      "https://aipowerranking.com/de",
+      "https://aipowerranking.com/de/rankings",
     ]);
+    expect(targets).toHaveLength(20);
+    expect(new Set(targets).size).toBe(20);
   });
 });
 
@@ -98,9 +104,10 @@ describe("warmAll", () => {
       calls.push(url);
       return { status: 200, headers: { "x-vercel-cache": "MISS" }, ms: 10 };
     };
-    const lines = await warmAll(warmTargets("https://aipowerranking.com"), fetchPage);
-    expect(calls).toEqual(["https://aipowerranking.com/en", "https://aipowerranking.com/en/rankings"]);
-    expect(lines).toHaveLength(2);
+    const targets = warmTargets("https://aipowerranking.com");
+    const lines = await warmAll(targets, fetchPage);
+    expect(calls).toEqual(targets);
+    expect(lines).toHaveLength(targets.length);
     expect(lines[0]).toMatch(/^WARM https:\/\/aipowerranking.com\/en status=200 x-vercel-cache=MISS/);
   });
 
