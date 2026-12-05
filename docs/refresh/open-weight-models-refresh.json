@@ -124,7 +124,8 @@
       "open_weight": true,
       "source_url": "https://aws.amazon.com/ergo",
       "description": "Open-weight model family from Amazon (AWS), served on Amazon Bedrock. Current release: Ergo 1.0.",
-      "licence_review": "pending",
+      "licence_review": "reviewed",
+      "licence_review_ruling": "Dzg",
       "facts": {
         "current_version": { "value": "1.0", "source_url": "https://aws.amazon.com/ergo" },
         "hf_repo": { "value": "amazon-fmr/ergo", "source_url": "https://huggingface.co/amazon-fmr/ergo" },

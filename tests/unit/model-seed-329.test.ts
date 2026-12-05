@@ -40,7 +40,13 @@ describe("#329 open-weight refresh seed", () => {
 
   it("marks every custom or unstated licence for review", () => {
     const pending = seed.models.filter((m) => m.licenceReview === "pending").map((m) => m.slug);
-    expect(pending).toEqual(["glm", "kimi", "qwen", "minimax", "ergo"]);
+    expect(pending).toEqual(["glm", "kimi", "qwen", "minimax"]);
+  });
+
+  it("#453: ergo carries the owner's review, ruling Dzg", () => {
+    const ergo = seed.models.find((m) => m.slug === "ergo")!;
+    expect(ergo.licenceReview).toBe("reviewed");
+    expect(ergo.licenceReviewRuling).toBe("Dzg");
   });
 
   it("carries no secret-shaped or host-shaped text", () => {
