@@ -16,6 +16,32 @@ import { INGEST_THRESHOLDS, type QualityAssessment } from "@/lib/services/articl
 export const RUN_SUMMARY_MSG = "[AutomatedIngestion] Run summary";
 
 /**
+ * #530: one article a run inserted. Production keeps only WARN lines, so this
+ * rides on the Run summary. Id, slug, date, date source and host only: never the
+ * title, body or full URL.
+ */
+export interface AddedArticleRecord {
+  id: string;
+  slug: string | null;
+  publishedDate: string | null;
+  dateSource: string | null;
+  domain: string | null;
+}
+
+/** #530: bound on `addedArticles`; a run inserts a handful, so this never trims a real run. */
+export const ADDED_ARTICLES_LIMIT = 50;
+
+/** #530: host of a URL, or null when it does not parse. */
+export function domainOf(url: string | undefined | null): string | null {
+  if (!url) return null;
+  try {
+    return new URL(url).hostname;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Stage counts the pipeline reaches. AutomatedIngestionService assigns each field
  * from the same value it already computes, at the moment it computes it, so a run
  * that stops early (fail-closed, timeout) still reports how far it got.
@@ -43,6 +69,8 @@ export interface IngestionRunCounts {
   passedQuality: number;
   /** Rows actually inserted into the articles table (always 0 on a dry run). */
   added: number;
+  /** #530: id, slug, date and date source of each inserted article (first ADDED_ARTICLES_LIMIT). */
+  addedArticles: AddedArticleRecord[];
   ingestFailed: number;
   /** #187: ingested articles none of whose tool mentions reached a catalogue tool (includes no mentions). */
   unmappedArticles: number;
@@ -170,11 +198,20 @@ export function emptyRunCounts(): IngestionRunCounts {
     rejected: 0,
     passedQuality: 0,
     added: 0,
+    addedArticles: [], // #530
     ingestFailed: 0,
     unmappedArticles: 0, // #187
     toolCatalogueFailures: 0, // #187
     ...classifyAssessments([]),
   };
+}
+
+/** #530: records one inserted article on the run counts, bounded by ADDED_ARTICLES_LIMIT. */
+export function noteAddedArticle(
+  counts: Pick<IngestionRunCounts, "addedArticles">,
+  article: AddedArticleRecord
+): void {
+  if (counts.addedArticles.length < ADDED_ARTICLES_LIMIT) counts.addedArticles.push(article);
 }
 
 /**
@@ -247,7 +284,7 @@ export function buildRunSummary(run: RunSummaryInput, counts: IngestionRunCounts
     status: run.status,
     cause: classifyRunFailure(run.errors),
     dryRun: run.dryRun,
-    ...counts,
+    ...counts, // #530: includes `addedArticles`; `added` stays the plain count
     duplicates: counts.urlDuplicates + counts.semanticDuplicates,
     rejectThresholds: { ...INGEST_THRESHOLDS }, // #172: what the score buckets measure against
     errorCount: run.errors.length,
