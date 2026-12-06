@@ -6,6 +6,9 @@
  * - Next.js ISR cache (revalidatePath, revalidateTag)
  * - In-memory cache (memory-cache.ts)
  *
+ * #499: each purge that revalidated a path then schedules a warm of the public
+ * home and rankings pages (lib/cache/warm-after-purge.ts), in Production only.
+ *
  * Usage:
  *   import { invalidateArticleCache } from '@/lib/cache/invalidation.service'
  *   await invalidateArticleCache()
@@ -13,6 +16,7 @@
 
 import { revalidatePath, revalidateTag } from 'next/cache';
 import { invalidateCachePattern } from '@/lib/memory-cache';
+import { schedulePurgeWarm } from '@/lib/cache/warm-after-purge';
 
 /**
  * Cache tags for fine-grained invalidation
@@ -169,6 +173,9 @@ export async function invalidateArticleCache(): Promise<InvalidationResult> {
       errors: result.errors.length,
     });
 
+    // #499: re-request the purged public pages once this response closes; never fails the purge.
+    if (result.pathsRevalidated.length > 0) schedulePurgeWarm('invalidateArticleCache');
+
     return result;
   } catch (error) {
     console.error('[Cache Invalidation] Critical error:', error);
@@ -265,6 +272,9 @@ export async function invalidateRankingsCache(): Promise<InvalidationResult> {
       errors: result.errors.length,
     });
 
+    // #499: re-request the purged public pages once this response closes; never fails the purge.
+    if (result.pathsRevalidated.length > 0) schedulePurgeWarm('invalidateRankingsCache');
+
     return result;
   } catch (error) {
     console.error('[Cache Invalidation] Critical error:', error);
@@ -339,6 +349,9 @@ export async function invalidateCache(
       errors: result.errors.length,
     });
 
+    // #499: re-request the purged public pages once this response closes; never fails the purge.
+    if (result.pathsRevalidated.length > 0) schedulePurgeWarm('invalidateCache');
+
     return result;
   } catch (error) {
     console.error('[Cache Invalidation] Critical error:', error);
@@ -409,6 +422,9 @@ export async function invalidateAllCaches(): Promise<InvalidationResult> {
       memoryCache: result.memoryCacheCleared.length,
       errors: result.errors.length,
     });
+
+    // #499: re-request the purged public pages once this response closes; never fails the purge.
+    if (result.pathsRevalidated.length > 0) schedulePurgeWarm('invalidateAllCaches');
 
     return result;
   } catch (error) {
