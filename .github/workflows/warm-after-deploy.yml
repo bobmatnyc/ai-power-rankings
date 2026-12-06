@@ -1,0 +1,40 @@
+name: Warm cache after deploy
+
+# Why: #487. Each Production deploy purges the ISR cache, so the first visitor to
+# /en and /en/rankings pays a cold render (93 of 99 function log lines were MISS in
+# the first 10 min after a deploy).
+# What: vercel[bot] posts a GitHub deployment_status event for every deployment. On
+# a success status, scripts/warm-after-deploy.mjs decides whether the deployment is
+# Production; if so it GETs /en and /en/rankings once each and logs the status,
+# x-vercel-cache, age and region. Previews log SKIP. The step is continue-on-error
+# and the script always exits 0, so a failed warm never turns the run red; this
+# workflow has no path back to Vercel, so it cannot fail or roll back a deployment.
+# Test: tests/unit/warm-after-deploy-487.test.ts covers the Production decision.
+
+on:
+  deployment_status:
+
+permissions:
+  contents: read
+
+jobs:
+  warm:
+    name: Warm /en and /en/rankings
+    # #487: skip pending/failure statuses without starting a runner.
+    if: ${{ github.event.deployment_status.state == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Warm pages
+        continue-on-error: true
+        env:
+          BASE_URL: ${{ vars.PRODUCTION_BASE_URL || 'https://aipowerranking.com' }}
+        run: node scripts/warm-after-deploy.mjs

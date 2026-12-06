@@ -14,6 +14,8 @@ import { currentBoard } from "./helpers/current-board";
  */
 
 vi.mock("server-only", () => ({}));
+// #524: the board read goes through `unstable_cache`, which needs a Next server; pass it through.
+vi.mock("next/cache", () => ({ unstable_cache: <T,>(fn: T) => fn, revalidatePath: () => {}, revalidateTag: () => {} }));
 const { loadCurrentRankings } = vi.hoisted(() => ({ loadCurrentRankings: vi.fn() }));
 vi.mock("../../lib/rankings/current-rankings", () => ({ loadCurrentRankings }));
 

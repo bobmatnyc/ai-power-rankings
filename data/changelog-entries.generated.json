@@ -99,9 +99,20 @@
     "changeType": "fix"
   },
   {
+    "id": "unreleased-d179c4c2887a",
+    "version": "Unreleased",
+    "date": "2026-12-03T08:39:50.274Z",
+    "dateSource": "build",
+    "section": "Fixed",
+    "scope": "ingestion",
+    "title": "daily news ingestion no longer publishes an article whose body was a cookie-consent wall",
+    "description": "daily news ingestion no longer publishes an article whose body was a cookie-consent wall. On 2026-12-01 two The New Stack URLs passed the quality gate on their Tavily snippet; the ingest step re-extracted each URL, got the consent dialog, and the #477 body guard passed it because the cookie-table rows (\"Used by Cloudflare to ...\", vendor names, retention periods) carry no marker word. The guard now counts cookie-table rows (a retention-period line or cell, or a vendor attribution such as \"Used by HubSpot\" or \"Microsoft Clarity sets this\") and rejects a body with a consent marker, at least 5 such rows and no more prose sentences than rows; the candidate records `extraction_failed`. A normal article that mentions cookies once still passes. The analyzer also rejects a title or summary that says the article body was not captured or unavailable, that it was inferred from the URL, that the content is a cookie or consent dialog, or that is blank; the candidate records `summary_rejected` with a `degraded_output (...)` reason and is not retried. Quality thresholds, the scoring prompt, Tavily calls and the run log formats are unchanged; the two published rows are left for the owner (`lib/services/article-body-guard.ts`, `lib/article-summary.ts`). Tests: `tests/unit/degraded-article-guard-521.test.ts` (#521)",
+    "changeType": "fix"
+  },
+  {
     "id": "unreleased-b2503237e9ec",
     "version": "Unreleased",
-    "date": "2026-12-02T11:45:36.000Z",
+    "date": "2026-12-02T12:26:50.000Z",
     "dateSource": "commit",
     "section": "Fixed",
     "scope": "ingestion",

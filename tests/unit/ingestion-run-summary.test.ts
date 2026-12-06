@@ -11,12 +11,15 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { loggers } from "../../lib/logger";
 import {
+  ADDED_ARTICLES_LIMIT,
   RUN_SUMMARY_MSG,
   buildRunSummary,
   classifyAssessments,
   classifyRunFailure,
+  domainOf,
   emptyRunCounts,
   logRunSummary,
+  noteAddedArticle,
   type AssessmentVerdict,
 } from "../../lib/services/ingestion-run-summary";
 
@@ -135,5 +138,47 @@ describe("classifyAssessments (#172)", () => {
     );
     expect(JSON.parse(json).rejectThresholds).toEqual({ minimumAverageScore: 7, minimumRelevanceScore: 7 });
     expect(json).not.toMatch(/Unexpected token|finish_reason|network down|OpenRouter|after 3 failures/);
+  });
+});
+
+// #530: the Run summary names each inserted article, since production keeps only WARN lines.
+describe("addedArticles in the run summary", () => {
+  const run = { runId: "r530", status: "completed" as const, errors: [], durationMs: 5, dryRun: false };
+
+  it("lists the one inserted article next to the unchanged added count", () => {
+    const counts = emptyRunCounts();
+    counts.added++;
+    noteAddedArticle(counts, {
+      id: "11111111-1111-1111-1111-111111111111",
+      slug: "example-article",
+      publishedDate: "2026-12-05T06:00:00.000Z",
+      dateSource: "discovery",
+      domain: domainOf("https://news.example.com/a/b?token=secret"),
+    });
+    const summary = buildRunSummary(run, counts);
+    expect(summary.added).toBe(1);
+    expect(summary.addedArticles).toEqual([
+      {
+        id: "11111111-1111-1111-1111-111111111111",
+        slug: "example-article",
+        publishedDate: "2026-12-05T06:00:00.000Z",
+        dateSource: "discovery",
+        domain: "news.example.com",
+      },
+    ]);
+    expect(JSON.stringify(summary)).not.toMatch(/secret|\/a\/b/);
+  });
+
+  it("yields an empty list when nothing was added, and bounds a long list", () => {
+    expect(buildRunSummary(run, emptyRunCounts()).addedArticles).toEqual([]);
+    const counts = emptyRunCounts();
+    for (let i = 0; i < ADDED_ARTICLES_LIMIT + 5; i++) {
+      noteAddedArticle(counts, { id: String(i), slug: null, publishedDate: null, dateSource: null, domain: null });
+    }
+    expect(counts.addedArticles).toHaveLength(ADDED_ARTICLES_LIMIT);
+  });
+
+  it("returns a null domain for an unparseable URL", () => {
+    expect(domainOf("not a url")).toBeNull();
   });
 });

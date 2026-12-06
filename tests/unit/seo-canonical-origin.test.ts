@@ -47,6 +47,8 @@ const TOOL_ROW = {
 // `server-only` throws outside the react-server export condition that Next.js
 // sets; the pages under test are Server Components, so neutralise the guard.
 vi.mock("server-only", () => ({}));
+// #524: the board read goes through `unstable_cache`, which needs a Next server; pass it through.
+vi.mock("next/cache", () => ({ unstable_cache: <T,>(fn: T) => fn, revalidatePath: () => {}, revalidateTag: () => {} }));
 
 vi.mock("next/headers", () => ({
   cookies: async () => ({ get: () => undefined }),

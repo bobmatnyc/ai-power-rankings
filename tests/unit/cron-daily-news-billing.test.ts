@@ -563,7 +563,10 @@ describe("GET /api/cron/daily-news — run summary log line (#172)", () => {
     expect(fields["added"]).toBe(payload.data?.articlesIngested);
     expect(fields["discovered"]).toBe(payload.data?.articlesDiscovered);
     // Counts only: no URL, host or provider text in the line.
-    expect(JSON.stringify(fields)).not.toMatch(/https?:|example\.org|reuters/i);
+    // #530: `addedArticles` is the one field that names a host (domain only); it lists every added row.
+    const { addedArticles, ...rest } = fields as Record<string, unknown>;
+    expect(addedArticles).toHaveLength(fields["added"] as number);
+    expect(JSON.stringify(rest)).not.toMatch(/https?:|example\.org|reuters/i);
   });
 
   // #172 (2026-10-24: 12 assessed, 12 rejected): the summary says WHY, in counts only,
@@ -631,7 +634,10 @@ describe("GET /api/cron/daily-news — run summary log line (#172)", () => {
     expect(sum(fields["assessmentFailedReasons"])).toBe(fields["assessmentFailed"]);
 
     // No title, URL, slug, article text or model output reaches the line.
-    expect(JSON.stringify(fields)).not.toMatch(
+    // #530: `addedArticles` (id, slug, date, source, domain) is checked apart from the counts.
+    const { addedArticles, ...rest } = fields as Record<string, unknown>;
+    expect(addedArticles).toHaveLength(fields["added"] as number);
+    expect(JSON.stringify(rest)).not.toMatch(
       /Corvane|Pellith|Draxum|https?:|example\.org|story|reasoning|leak|Discovery fixture|sufficiency/i
     );
   });

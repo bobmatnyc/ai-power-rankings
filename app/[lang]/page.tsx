@@ -16,7 +16,8 @@ import { getAllKeywords } from "@/lib/metadata/static-keywords";
 import { canonicalLocale, localizedAlternates } from "@/lib/seo/alternates";
 import { siteOrigin } from "@/lib/site-origin";
 import { STATIC_CATEGORIES } from "@/lib/data/static-categories";
-import { type CurrentRankingRow, loadCurrentRankings } from "@/lib/rankings/current-rankings";
+import { loadCurrentRankingsCached } from "@/lib/rankings/cached-current-rankings";
+import type { CurrentRankingRow } from "@/lib/rankings/current-rankings";
 
 // Source homepage category counts from generated data so they never drift.
 const categoryCount = (id: string): number =>
@@ -135,12 +136,13 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
  * `published_at` (else `created_at`) as an ISO string. When no snapshot is
  * current, logs a warning and returns no rows, so the page renders its empty
  * state. #368: a thrown read propagates and fails the render, so ISR keeps the
- * last good page.
+ * last good page. #524: the read is `loadCurrentRankingsCached` (shared data cache).
  * Test: `tests/unit/home-live-rankings-192.test.tsx`, `tests/unit/isr-read-errors-368.test.tsx`.
  */
 async function readHomeRankings(): Promise<{ rankings: CurrentRankingRow[]; snapshotDate?: string }> {
   // #368: a thrown read propagates (ISR keeps the last good page); only "no snapshot" is empty.
-  const current = await loadCurrentRankings();
+  // #524: through the shared `rankings`-tagged data cache; an empty or failed read is not stored.
+  const current = await loadCurrentRankingsCached();
   if (!current) {
     console.warn("[Page] Home: No current rankings snapshot; rendering the empty state");
     return { rankings: [] };

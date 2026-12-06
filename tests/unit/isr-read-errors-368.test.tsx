@@ -17,6 +17,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const db = vi.hoisted(() => ({ rows: [] as unknown[], failure: null as Error | null }));
 
 vi.mock("server-only", () => ({}));
+// #524: the board read goes through `unstable_cache`, which needs a Next server; pass it through.
+vi.mock("next/cache", () => ({ unstable_cache: <T,>(fn: T) => fn, revalidatePath: () => {}, revalidateTag: () => {} }));
 vi.mock("../../lib/db/connection", () => ({
   getDb: () => {
     const chain = {
