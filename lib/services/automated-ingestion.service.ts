@@ -30,6 +30,8 @@ import {
   type DiscoveryPassCounts,
   type DiscoveryPassListener,
 } from "./discovery-pass-counts"; // #476: per-pass counts, logged and persisted
+// #516: per-pass stage counts for the Run summary and run_counts; fails open.
+import { DiscoveryPassFunnel, type DiscoveryPassStatsByPass } from "./discovery-pass-funnel";
 // #476: the insert path's own URL identity and typed duplicate error.
 import {
   canonicalizeUrl,
@@ -443,6 +445,8 @@ export interface PersistedRunCounts {
   previouslyRejected: number;
   /** #476: result count per discovery pass that completed; absent before #476 or with no pass. */
   discoveryPasses?: DiscoveryPassCounts;
+  /** #516: the Run summary's `passes`; absent before #516, with no pass, or when counting failed. */
+  passes?: DiscoveryPassStatsByPass;
 }
 
 export interface RunCountsRecord extends PersistedRunCounts {
@@ -1089,9 +1093,12 @@ export class AutomatedIngestionService {
     let teaserFallbackCount = 0; // #476
     // #476: one count per discovery pass; logged now, persisted in `finally`.
     const discoveryPassCounts: DiscoveryPassCounts = {};
-    const noteDiscoveryPass: DiscoveryPassListener = (pass, count) => {
+    // #516: stage counts per pass, written to runCounts.passes for the Run summary.
+    const passFunnel = new DiscoveryPassFunnel(runCounts);
+    const noteDiscoveryPass: DiscoveryPassListener = (pass, count, report) => {
       loggers.api.info(formatDiscoveryPassLine(pass, count));
       if (count !== null) discoveryPassCounts[pass] = count;
+      passFunnel.notePass(pass, count, report); // #516
     };
     // #132: per-candidate dispositions, so a zero-yield run can be read back
     // as "no fresh candidate existed" vs "one existed and failed to insert".
@@ -1161,6 +1168,7 @@ export class AutomatedIngestionService {
 
       // #476: unwrap google.com/url?... redirects to the publisher URL before fetch and dedup.
       for (const result of searchResults) result.url = resolvePublisherUrl(result.url);
+      passFunnel.attribute(searchResults); // #516: after the rewrite, so later stages match by URL
 
       articlesDiscovered = searchResults.length;
       runCounts.discovered = articlesDiscovered; // #172
@@ -1296,6 +1304,8 @@ export class AutomatedIngestionService {
       articlesSkippedStale = staleResults.length;
       runCounts.stale = articlesSkippedStale; // #172
       runCounts.candidates = freshResults.length; // #172
+      passFunnel.count("stale", staleResults); // #516
+      passFunnel.count("candidates", freshResults); // #516
 
       if (articlesSkippedStale > 0) {
         loggers.api.warn("[AutomatedIngestion] Filtered stale articles", {
@@ -1342,6 +1352,7 @@ export class AutomatedIngestionService {
       const articlesWithoutUrlDuplicates = freshResults.filter((r) => !existingUrls.has(r.url));
       const urlDuplicatesCount = freshResults.length - articlesWithoutUrlDuplicates.length;
       runCounts.urlDuplicates = urlDuplicatesCount; // #172
+      passFunnel.count("urlDuplicates", freshResults.filter((r) => existingUrls.has(r.url))); // #516
       // #132: record which candidate died where, not just how many.
       for (const duplicate of freshResults.filter((r) => existingUrls.has(r.url))) {
         recordOutcome(duplicate, "skipped_duplicate", "source URL already ingested");
@@ -1366,6 +1377,7 @@ export class AutomatedIngestionService {
       const previouslyRejectedCount =
         articlesWithoutUrlDuplicates.length - notPreviouslyRejected.length;
       runCounts.previouslyRejected = previouslyRejectedCount;
+      passFunnel.count("previouslyRejected", articlesWithoutUrlDuplicates.filter(wasRejected)); // #516
 
       // Step 3b: Filter semantic duplicates (same story, different source)
       // "First wins" - keep only the first article per topic
@@ -1657,9 +1669,12 @@ export class AutomatedIngestionService {
         runCounts.assessed = articlesWithContent.length;
         runCounts.assessmentFailed = assessmentErrors.length;
         runCounts.passedQuality = articlesPassedQuality;
-        runCounts.rejected = articlesWithContent.filter(
+        const rejectedArticles = articlesWithContent.filter(
           (_, index) => qualityResults[index]?.shouldIngest !== true && !qualityResults[index]?.error
-        ).length;
+        );
+        runCounts.rejected = rejectedArticles.length;
+        passFunnel.count("assessed", articlesWithContent); // #516
+        passFunnel.count("rejected", rejectedArticles); // #516
         // #172: counts-only reasons for `rejected` and `assessmentFailed`; reads, never decides.
         Object.assign(
           runCounts,
@@ -1676,6 +1691,8 @@ export class AutomatedIngestionService {
           rejected: articlesWithContent.length - articlesPassedQuality,
         });
       }
+
+      passFunnel.count("passed", passingArticles); // #516: both branches, as runCounts.passedQuality
 
       // Limit to maxArticles
       const articlesToIngest = passingArticles.slice(0, maxArticles);
@@ -1976,6 +1993,8 @@ export class AutomatedIngestionService {
       }
       // #476: persist the two run-level counts with the row, not only in the log.
       if (pipelineResult) {
+        // #516: undefined when no pass reported or counting failed; never throws.
+        const passes = passFunnel.snapshot();
         pipelineResult.persistedRunCounts = {
           teaserExpanded: teaserExpandedCount,
           teaserFallback: teaserFallbackCount, // #476
@@ -1984,6 +2003,7 @@ export class AutomatedIngestionService {
           ...(Object.keys(discoveryPassCounts).length > 0
             ? { discoveryPasses: { ...discoveryPassCounts } }
             : {}),
+          ...(passes ? { passes } : {}), // #516
         };
       }
       if (!isDryRun && runId && !runId.startsWith("dry-run") && pipelineResult) {

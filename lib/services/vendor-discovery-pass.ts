@@ -57,8 +57,29 @@ export function vendorDomainGroup(
   groups: number = VENDOR_DOMAIN_GROUPS
 ): string[] {
   if (!Number.isInteger(groups) || groups <= 1) return [...domains];
-  const offset = Math.floor(now.getTime() / MS_PER_DAY) % groups;
+  const offset = groupOffset(now, groups);
   return domains.filter((_, i) => i % groups === offset);
+}
+
+/** #516: index of `now`'s UTC day in a rotation of `groups` groups. */
+function groupOffset(now: Date, groups: number): number {
+  return Math.floor(now.getTime() / MS_PER_DAY) % groups;
+}
+
+/** #516: how many domain groups the vendor pass rotates through for a lookback. */
+function vendorGroupCount(days?: number): number {
+  const hasWindow = typeof days === "number" && Number.isFinite(days) && days > 0;
+  return hasWindow && days >= VENDOR_DOMAIN_GROUPS ? VENDOR_DOMAIN_GROUPS : 1;
+}
+
+/**
+ * #516: id of the domain group buildVendorPassRequest searches for `now` and
+ * `days`, as `<index>/<group count>`; `0/1` when it searches every vendor domain.
+ * Test: `tests/unit/discovery-pass-funnel-516.test.ts`.
+ */
+export function vendorDomainGroupId(now: Date, days?: number): string {
+  const groups = vendorGroupCount(days);
+  return `${groups <= 1 ? 0 : groupOffset(now, groups)}/${groups}`;
 }
 
 /** UTC calendar date `days` days before `now`, as `YYYY-MM-DD`. */
@@ -74,7 +95,7 @@ export function vendorPassStartDate(now: Date, days: number): string {
  */
 export function buildVendorPassRequest(now: Date, days?: number): VendorPassRequest {
   const hasWindow = typeof days === "number" && Number.isFinite(days) && days > 0;
-  const groups = hasWindow && days >= VENDOR_DOMAIN_GROUPS ? VENDOR_DOMAIN_GROUPS : 1;
+  const groups = vendorGroupCount(days); // #516: shared with vendorDomainGroupId
   return {
     query: VENDOR_RELEASE_QUERY,
     includeDomains: vendorDomainGroup(TOOL_VENDOR_DOMAINS, now, groups),

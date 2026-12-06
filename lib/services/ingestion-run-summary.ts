@@ -12,6 +12,7 @@
 
 import { loggers } from "@/lib/logger";
 import { INGEST_THRESHOLDS, type QualityAssessment } from "@/lib/services/article-quality.service";
+import type { DiscoveryPassStatsByPass } from "./discovery-pass-funnel"; // #516
 
 export const RUN_SUMMARY_MSG = "[AutomatedIngestion] Run summary";
 
@@ -82,6 +83,12 @@ export interface IngestionRunCounts {
   rejectScoreBuckets: { average: Record<ScoreBucket, number>; relevance: Record<ScoreBucket, number> };
   /** #172: why the `assessmentFailed` candidates got no verdict; sums to `assessmentFailed`. */
   assessmentFailedReasons: Record<AssessmentFailureReason, number>;
+  /**
+   * #516: per discovery pass, the provider count, the group ids and the stage
+   * counts DiscoveryPassFunnel can attribute. Absent when no pass reported or
+   * counting failed; never set by emptyRunCounts, so the other fields are unchanged.
+   */
+  passes?: DiscoveryPassStatsByPass;
 }
 
 /**
