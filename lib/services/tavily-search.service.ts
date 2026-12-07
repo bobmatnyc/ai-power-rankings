@@ -9,12 +9,12 @@
  */
 
 import { loggers } from '@/lib/logger';
-import { buildToolAnchoredQueries, loadTrackedToolNames } from './discovery-queries';
-import { buildVendorPassRequest } from './vendor-discovery-pass'; // #516
+import { buildToolAnchoredQueryPlan, loadTrackedToolNames } from './discovery-queries'; // #516: plan carries the group id
+import { buildVendorPassRequest, vendorDomainGroupId } from './vendor-discovery-pass'; // #516
 import { ProviderApiError } from './provider-api-error'; // #367
 import { recordCrawlUsage, tavilyCredits } from './provider-usage'; // #392
 import { UNRESOLVABLE_EXCLUDE_DOMAINS } from './teaser-detection'; // #476
-import { countedPass, type DiscoveryPassListener } from './discovery-pass-counts'; // #476
+import { countedPass, type DiscoveryPassGroups, type DiscoveryPassListener } from './discovery-pass-counts'; // #476, #516
 
 /**
  * Which discovery pass produced a result.
@@ -191,11 +191,14 @@ export class TavilySearchService {
 
     // #476: tool-anchored queries rotated daily; same call count as before
     // (recency pass + primary + one supplementary = 3 searches).
-    const [primaryQuery, ...supplementaryQueries] = buildToolAnchoredQueries(
+    const [primaryPlan, ...supplementaryPlans] = buildToolAnchoredQueryPlan(
       await loadTrackedToolNames(),
       new Date(),
       2
     );
+    const primaryQuery = primaryPlan.query;
+    // #516: recency and primary send the same query, so they share its group id.
+    const primaryGroups: DiscoveryPassGroups = { queryGroup: primaryPlan.queryGroup };
 
     try {
       // #125: recent-first pass. Tavily ranks results by relevance, not
@@ -231,7 +234,8 @@ export class TavilySearchService {
               // #132: tag every result this pass returns, so the freshness gate
               // and sort downstream can trust the pass instead of the date.
               discoveredVia: 'recency',
-            })
+            }),
+            primaryGroups // #516
           );
           results.push(...recentResults);
         } catch (error) {
@@ -251,7 +255,8 @@ export class TavilySearchService {
           includeDomains,
           topic,
           days,
-        })
+        }),
+        primaryGroups // #516
       );
       results.push(...primaryResults);
 
@@ -259,20 +264,29 @@ export class TavilySearchService {
       // stays 2 above so the primary query's rotation is unchanged) with a
       // broad release query restricted to vendor first-party domains.
       // #516: topic "general" plus a start_date window — see vendor-discovery-pass.ts.
-      const supplementary: Array<{ query: string; window: SearchWindow }> = vendorSupplementaryPass
-        ? [vendorPassSearch(new Date(), days)]
-        : supplementaryQueries.map((query) => ({ query, window: { includeDomains, topic, days } }));
+      const supplementary: Array<{ query: string; window: SearchWindow; groups: DiscoveryPassGroups }> =
+        vendorSupplementaryPass
+          ? [vendorPassSearch(new Date(), days)]
+          : supplementaryPlans.map(({ query, queryGroup }) => ({
+              query,
+              window: { includeDomains, topic, days },
+              groups: { queryGroup }, // #516
+            }));
 
       // Execute supplementary queries for better coverage
       // #476: the vendor pass is named `vendor` in its count line.
       const supplementaryPassName = vendorSupplementaryPass ? 'vendor' : 'supplementary';
-      for (const { query, window } of supplementary) {
-        const supplementaryResults = await countedPass(supplementaryPassName, onPass, () =>
-          this.executeSearch(query, {
-            maxResults: 10,
-            searchDepth: 'basic',
-            ...window,
-          })
+      for (const { query, window, groups } of supplementary) {
+        const supplementaryResults = await countedPass(
+          supplementaryPassName,
+          onPass,
+          () =>
+            this.executeSearch(query, {
+              maxResults: 10,
+              searchDepth: 'basic',
+              ...window,
+            }),
+          groups // #516
         );
         results.push(...supplementaryResults);
       }
@@ -455,11 +469,15 @@ interface SearchWindow {
   filterByPublishedDate?: boolean;
 }
 
-/** #516: the vendor pass's query and window for `now` and the run's lookback. */
-function vendorPassSearch(now: Date, days: number | undefined): { query: string; window: SearchWindow } {
+/** #516: the vendor pass's query, window and domain group id for `now` and the run's lookback. */
+function vendorPassSearch(
+  now: Date,
+  days: number | undefined
+): { query: string; window: SearchWindow; groups: DiscoveryPassGroups } {
   const request = buildVendorPassRequest(now, days);
   return {
     query: request.query,
+    groups: { domainGroup: vendorDomainGroupId(now, days) }, // #516
     window: {
       includeDomains: request.includeDomains,
       topic: request.topic,
