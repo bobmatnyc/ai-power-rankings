@@ -9,9 +9,11 @@
  * was rejected.
  * What: two pure rules, run on the merged results before any LLM call.
  * `indexPageRule` drops listing pages from every pass. The coding-scope rule
- * drops a recency-pass result whose title and snippet name no tracked tool and
- * no AI-coding term; window results are left to the scorer. Each drop carries
- * its own reason so the caller records it in candidate_outcomes.
+ * drops a result only the recency pass returned when its title and snippet
+ * name no tracked tool and no AI-coding term. A result a window pass also
+ * returned (`alsoInWindowPass`, set by the Tavily merge) and every window or
+ * vendor result are left to the scorer. Each drop carries its own reason so the
+ * caller records it in candidate_outcomes.
  * Test: `tests/unit/candidate-prefilter-537.test.ts`.
  */
 
@@ -27,6 +29,8 @@ export interface PrefilterCandidate {
   description?: string;
   content?: string;
   discoveredVia?: "recency" | "window";
+  /** #537: a window pass also returned this URL; the off-topic rule skips it. */
+  alsoInWindowPass?: boolean;
 }
 
 export type PrefilterOutcome = "skipped_index_page" | "skipped_off_topic";
@@ -124,9 +128,11 @@ export function indexPageRule(candidate: Pick<PrefilterCandidate, "url" | "title
 /**
  * Generic AI-coding terms. Whole words, case-insensitive. Kept to coding
  * vocabulary: "AI", "agent" and "model" alone match the off-topic news too.
+ * #537: software development, SWE-bench, agentic, vibe coding and app builder
+ * added after review found tool news that named none of the others.
  */
 const CODING_TERMS =
-  /\b(?:cod(?:e|es|er|ers|ing|ebase|ebases)|programm(?:ing|er|ers)|developers?|devtools?|dev tools?|software engineer(?:s|ing)?|IDEs?|CLI|SDKs?|compilers?|debugg(?:er|ers|ing)|refactor(?:s|ing)?|pull requests?|repos|repositor(?:y|ies)|GitHub|GitLab|copilots?)\b/i;
+  /\b(?:cod(?:e|es|er|ers|ing|ebase|ebases)|programm(?:ing|er|ers)|developers?|devtools?|dev tools?|software engineer(?:s|ing)?|software development|SWE-bench|agentic|vibe[- ]cod(?:e|ing)|app builders?|IDEs?|CLI|SDKs?|compilers?|debugg(?:er|ers|ing)|refactor(?:s|ing)?|pull requests?|repos|repositor(?:y|ies)|GitHub|GitLab|copilots?)\b/i;
 
 function escapeRegExp(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -135,9 +141,11 @@ function escapeRegExp(text: string): string {
 /**
  * Tracked names that are everyday English words, so a capitalised bare form
  * fills ordinary headlines ("Talks Continue As Factory Output Slows"). These
- * match only through their curated phrases or a version ("Warp 2.0"). Any other
- * tracked name also matches bare when written capitalised ("Cursor ships ...").
- * A missing entry costs one extra LLM score, never a dropped article.
+ * match through their curated phrases, a version ("Warp 2.0"), or (#537) as the
+ * first word of the title or before a release verb ("Lovable raises ...",
+ * "Factory ships ..."). Any other tracked name also matches bare when written
+ * capitalised ("Cursor ships ..."). A missing entry costs one extra LLM score,
+ * never a dropped article.
  */
 const COMMON_WORD_TOOL_NAMES: ReadonlySet<string> = new Set([
   "amp",
@@ -151,6 +159,9 @@ const COMMON_WORD_TOOL_NAMES: ReadonlySet<string> = new Set([
   "tempo",
   "warp",
 ]);
+
+/** #537: verbs that make a common-word tool name read as the company or product. */
+const TOOL_NEWS_VERBS = "raises|launches|ships|releases|unveils";
 
 /** One alternation per phrase, bounded so "Cursor" does not match "precursor". */
 function phrasePattern(phrases: readonly string[], flags: string): RegExp | null {
@@ -166,7 +177,8 @@ function phrasePattern(phrases: readonly string[], flags: string): RegExp | null
  * the text names an AI-coding term, a tracked tool by a phrase the discovery
  * queries use (`searchTermsFor`), a tracked name written as a capitalised
  * proper noun ("Cursor ships ..."), or a tracked name followed by a version
- * ("Warp 2.0"). A name in COMMON_WORD_TOOL_NAMES never matches bare.
+ * ("Warp 2.0"). A name in COMMON_WORD_TOOL_NAMES matches bare only as the
+ * first word of the title or before a TOOL_NEWS_VERBS verb (#537).
  * Test: `buildCodingScopeMatcher` cases in tests/unit/candidate-prefilter-537.test.ts.
  */
 export function buildCodingScopeMatcher(
@@ -174,6 +186,7 @@ export function buildCodingScopeMatcher(
 ): (candidate: Pick<PrefilterCandidate, "title" | "description" | "content">) => boolean {
   const phrases = new Set<string>();
   const bareNames = new Set<string>();
+  const commonNames = new Set<string>(); // #537
   const allNames = new Set<string>();
   for (const name of toolNames) {
     for (const term of searchTermsFor(name)) phrases.add(term);
@@ -181,7 +194,8 @@ export function buildCodingScopeMatcher(
     if (clean.length === 0) continue;
     allNames.add(clean);
     // Ambiguous names match bare only case-sensitively, as written in the catalogue.
-    if (isAmbiguousToolName(clean) && !COMMON_WORD_TOOL_NAMES.has(clean.toLowerCase())) bareNames.add(clean);
+    if (COMMON_WORD_TOOL_NAMES.has(clean.toLowerCase())) commonNames.add(clean);
+    else if (isAmbiguousToolName(clean)) bareNames.add(clean);
   }
   const toolPhrase = phrasePattern([...phrases], "i");
   const bareName = phrasePattern([...bareNames], "");
@@ -189,13 +203,23 @@ export function buildCodingScopeMatcher(
     allNames.size > 0
       ? new RegExp(`(?<![\\w])(?:${[...allNames].map(escapeRegExp).join("|")})\\s+v?\\d`, "i")
       : null;
+  // #537: common-word names, case-sensitive, as the title's first word or before a release verb.
+  const commonAlternation = [...commonNames].map(escapeRegExp).join("|");
+  const commonLead = commonNames.size > 0 ? new RegExp(`^(?:${commonAlternation})(?![\\w])`) : null;
+  const commonVerb =
+    commonNames.size > 0
+      ? new RegExp(`(?<![\\w])(?:${commonAlternation})\\s+(?:${TOOL_NEWS_VERBS})(?![\\w])`)
+      : null;
 
   return (candidate) => {
     const text = [candidate.title, candidate.description, candidate.content]
       .filter((t): t is string => typeof t === "string")
       .join("\n");
     if (text.length === 0) return false;
-    return [CODING_TERMS, toolPhrase, bareName, versioned].some((pattern) => pattern?.test(text) ?? false);
+    if ([CODING_TERMS, toolPhrase, bareName, versioned, commonVerb].some((pattern) => pattern?.test(text) ?? false)) {
+      return true;
+    }
+    return typeof candidate.title === "string" && (commonLead?.test(candidate.title.trim()) ?? false);
   };
 }
 
@@ -211,7 +235,8 @@ export interface PrefilterDrop<T> {
  * recorded, never lost.
  * What: Splits `items` into `kept` and `dropped`, both in input order. The
  * index-page rule applies to every item; the coding-scope rule only to items
- * tagged `recency`. Pure: the caller records outcomes and counts.
+ * tagged `recency` that no window pass also returned. Pure: the caller records
+ * outcomes and counts.
  * Test: `prefilterCandidates` cases in tests/unit/candidate-prefilter-537.test.ts.
  */
 export function prefilterCandidates<T extends PrefilterCandidate>(
@@ -225,7 +250,8 @@ export function prefilterCandidates<T extends PrefilterCandidate>(
     const rule = indexPageRule(item);
     if (rule) {
       dropped.push({ item, outcome: "skipped_index_page", reason: rule });
-    } else if (item.discoveredVia === "recency" && !isCodingScoped(item)) {
+    } else if (item.discoveredVia === "recency" && item.alsoInWindowPass !== true && !isCodingScoped(item)) {
+      // #537: recency-only; a URL a window pass also returned goes to the scorer.
       dropped.push({ item, outcome: "skipped_off_topic", reason: OFF_TOPIC_REASON });
     } else {
       kept.push(item);

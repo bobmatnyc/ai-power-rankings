@@ -1297,7 +1297,8 @@ export class AutomatedIngestionService {
       }
 
       // #537: drop index/archive/homepage results (every pass) and off-topic
-      // recency results before the freshness gate and every LLM call. Each is
+      // results only the recency pass returned (not `alsoInWindowPass`) before
+      // the freshness gate and every LLM call. Each is
       // recorded with its own reason and counted per pass.
       const needsToolNames = resolvableResults.some((r) => discoveredViaOf(r) === "recency");
       const prefilter = prefilterCandidates(
