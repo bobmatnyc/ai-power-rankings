@@ -4,11 +4,13 @@
  * Why: the 2026-12-06/07/08 daily runs added 0 articles. The recency pass
  * filled with off-topic AI business news, and index or archive pages from the
  * window passes reached the LLM scorer.
- * What: replays the 12-05 and 12-08 titles named in issue #537
- * (`tests/fixtures/discovery-prefilter-537.json`) through the pure rules, checks
- * that tracked-tool news is not dropped, then drives the daily pipeline (fetch
- * and DB faked) to check each drop is recorded in candidate_outcomes with its
- * own reason, never reaches the scorer, and is counted per pass in the Run summary.
+ * What: replays every 12-05 and 12-08 recency title and the index pages of
+ * both runs (`tests/fixtures/discovery-prefilter-537.json`, titles and hosts
+ * only) through the pure rules, checks that tracked-tool news is not dropped,
+ * then drives the daily pipeline (fetch and DB faked) to check each drop is
+ * recorded in candidate_outcomes with its own reason, never reaches the scorer,
+ * and is counted per pass in the Run summary; a URL a window pass also
+ * returned is never dropped as off-topic.
  * Test: `npx vitest run tests/unit/candidate-prefilter-537.test.ts`.
  */
 
@@ -52,7 +54,11 @@ vi.mock("../../lib/db/connection", () => ({
 }));
 
 import { AutomatedIngestionService } from "../../lib/services/automated-ingestion.service";
-import { TavilySearchService } from "../../lib/services/tavily-search.service";
+import {
+  TavilySearchService,
+  dedupeSearchResultsPreferRecency,
+  type TavilySearchResult,
+} from "../../lib/services/tavily-search.service";
 import { VENDOR_RELEASE_QUERY, FALLBACK_TOOL_NAMES } from "../../lib/services/discovery-queries";
 import { RUN_SUMMARY_MSG } from "../../lib/services/ingestion-run-summary";
 import { loggers } from "../../lib/logger";
@@ -63,22 +69,42 @@ import {
 } from "../../lib/services/candidate-prefilter";
 
 /** Tracked names as production loads them; includes common-word names on purpose. */
-const TOOL_NAMES = [...FALLBACK_TOOL_NAMES, "Continue", "Factory", "Warp", "Tabnine", "Anysphere"];
+const TOOL_NAMES = [...FALLBACK_TOOL_NAMES, "Continue", "Factory", "Lovable", "Warp", "Tabnine", "Anysphere"];
 
-describe("replay of the 2026-12-08 recency titles (#537 AC1)", () => {
+type RecencyRow = { title: string; domain: string; expected: string };
+const RECENCY_1208: RecencyRow[] = fixture.recency["2026-12-08"];
+const RECENCY_1205: RecencyRow[] = fixture.recency["2026-12-05"];
+const titleOf = (rows: RecencyRow[], expected: string): string =>
+  rows.find((r) => r.expected === expected)?.title ?? "";
+const OFF_TOPIC_TITLE = RECENCY_1208.find((r) => r.title.startsWith("Instinct and DoorDash"))?.title ?? "";
+const ARCHIVE_TITLE = fixture.indexPages.find((p) => p.rule === "archive_title")?.title ?? "";
+
+describe("replay of the recency titles (#537 AC1)", () => {
   const isCodingScoped = buildCodingScopeMatcher(TOOL_NAMES);
+  // The recency pass is the only one the coding-scope rule reads.
+  const verdict = (title: string): "kept" | "dropped" =>
+    prefilterCandidates([{ title, discoveredVia: "recency" as const }], TOOL_NAMES).kept.length === 1
+      ? "kept"
+      : "dropped";
 
-  it("drops every sourced off-topic recency title", () => {
-    expect(fixture.recency_2026_12_08.offTopic.length).toBeGreaterThan(0);
-    for (const { title } of fixture.recency_2026_12_08.offTopic) {
-      expect(isCodingScoped({ title }), title).toBe(false);
-    }
+  it("2026-12-08: all 10 titles replayed, at least 9 off-topic dropped, Cognition kept", () => {
+    expect(RECENCY_1208).toHaveLength(10);
+    const results = RECENCY_1208.map((r) => ({ ...r, verdict: verdict(r.title) }));
+    const cognition = results.filter((r) => r.expected === "keep");
+    expect(cognition.map((r) => r.title)).toEqual([
+      "AI coding startup Cognition wants companies to hack themselves before attackers do - Axios",
+    ]);
+    expect(cognition[0].verdict).toBe("kept");
+    const offTopic = results.filter((r) => r.expected !== "keep");
+    expect(offTopic.filter((r) => r.verdict === "dropped").length).toBeGreaterThanOrEqual(9);
+    for (const r of results.filter((x) => x.expected === "drop")) expect(r.verdict, r.title).toBe("dropped");
   });
 
-  it("keeps the Cognition red-teaming item", () => {
-    for (const { title } of fixture.recency_2026_12_08.onTopic) {
-      expect(isCodingScoped({ title }), title).toBe(true);
-    }
+  it("2026-12-05: the Cognition valuation item is kept and the 9 off-topic titles drop", () => {
+    expect(RECENCY_1205).toHaveLength(10);
+    expect(verdict(titleOf(RECENCY_1205, "keep"))).toBe("kept");
+    const others = RECENCY_1205.filter((r) => r.expected !== "keep");
+    expect(others.filter((r) => verdict(r.title) === "dropped").length).toBe(9);
   });
 
   it("keeps tracked-tool and vendor news, including a bare versioned name", () => {
@@ -95,9 +121,23 @@ describe("replay of the 2026-12-08 recency titles (#537 AC1)", () => {
       "OpenAI Codex now runs in the terminal",
       "Windsurf IDE ships a new model picker",
       "Developers adopt agentic workflows for refactoring",
+      // #537 critic: software-development vocabulary with no "code" or "developer".
+      "Claude Opus 5.5 tops SWE-bench Verified",
+      "Agentic workflows reach the enterprise",
+      "Vibe coding goes mainstream",
+      "The vibe-code era of app builders",
     ]) {
       expect(isCodingScoped({ title }), title).toBe(true);
     }
+  });
+
+  it.each([
+    ["Lovable raises $330M at a $6.6B valuation", "Swedish startup Lovable lets anyone build apps by chatting with AI"],
+    ["Factory raises $50M for its Droids", "agents for software development"],
+    ["Startup Lovable launches a team plan", ""],
+    ["Investors say Factory ships Droids to enterprises", ""],
+  ])("keeps a common-word tool name in tool-news position: %s", (title, content) => {
+    expect(isCodingScoped({ title, content }), title).toBe(true);
   });
 
   it("matches the snippet when the title names no coding term", () => {
@@ -107,22 +147,28 @@ describe("replay of the 2026-12-08 recency titles (#537 AC1)", () => {
   });
 
   it("does not keep general news on a common-word tool name", () => {
-    // Synthetic: "Continue", "Factory" and "Warp" are tracked names and ordinary words.
-    for (const title of ["Talks Continue As Factory Output Slows", "Warp Speed Funding For AI Startups"]) {
+    // Synthetic: "Continue", "Factory" and "Warp" are tracked names and ordinary words,
+    // here neither first in the title nor followed by a release verb.
+    for (const title of ["Talks Continue As Factory Output Slows", "Funding Hits Warp Speed For AI Startups"]) {
       expect(isCodingScoped({ title }), title).toBe(false);
     }
   });
 });
 
 describe("replay of the 2026-12-05 and 2026-12-08 index pages (#537 AC2)", () => {
-  it.each([
-    ["Research Archives - The JetBrains Blog", "archive_title"],
-    ["Engineering", "section_title"],
-    ["Home \\ Anthropic", "section_title"],
-  ])("drops %s with rule %s", (title, rule) => {
-    const named = fixture.indexPages.find((p) => p.title === title);
-    expect(named, "fixture carries the title").toBeDefined();
-    expect(indexPageRule({ title: named?.title })).toBe(rule);
+  it("the fixture carries the four index pages with their hosts", () => {
+    expect(fixture.indexPages.map((p) => [p.title, p.domain])).toEqual([
+      ["Engineering", "www.anthropic.com"],
+      ["Home \\ Anthropic", "www-cdn.anthropic.com"],
+      ["Research Archives - The JetBrains Blog", "blog.jetbrains.com"],
+      ["Research - Page 2 of 5 - The JetBrains Blog", "blog.jetbrains.com"],
+    ]);
+  });
+
+  it.each(fixture.indexPages.map((p) => [p.title, p.rule]))("drops %s with rule %s", (title, rule) => {
+    expect(indexPageRule({ title })).toBe(rule);
+    const { dropped } = prefilterCandidates([{ title, discoveredVia: "window" as const }], TOOL_NAMES);
+    expect(dropped.map((d) => [d.outcome, d.reason])).toEqual([["skipped_index_page", rule]]);
   });
 
   it.each([
@@ -146,25 +192,54 @@ describe("replay of the 2026-12-05 and 2026-12-08 index pages (#537 AC2)", () =>
 });
 
 describe("prefilterCandidates (#537)", () => {
-  const off = fixture.recency_2026_12_08.offTopic[0].title;
-
-  it("applies the coding-scope rule to recency candidates only, and the index rule to every pass", () => {
+  it("applies the coding-scope rule to recency-only candidates, and the index rule to every pass", () => {
     const items = [
-      { url: "https://a.example/1", title: off, discoveredVia: "recency" as const },
-      { url: "https://a.example/2", title: off, discoveredVia: "window" as const },
-      { url: "https://a.example/3", title: "Research Archives - The JetBrains Blog", discoveredVia: "window" as const },
-      { url: "https://a.example/4", title: "Research Archives - The JetBrains Blog", discoveredVia: "recency" as const },
+      { url: "https://a.example/1", title: OFF_TOPIC_TITLE, discoveredVia: "recency" as const },
+      { url: "https://a.example/2", title: OFF_TOPIC_TITLE, discoveredVia: "window" as const },
+      { url: "https://a.example/3", title: ARCHIVE_TITLE, discoveredVia: "window" as const },
+      { url: "https://a.example/4", title: ARCHIVE_TITLE, discoveredVia: "recency" as const },
       { url: "https://a.example/5", title: "Cursor 3.0 is out", discoveredVia: "recency" as const },
+      // #537 critic: a window pass also returned this URL, so it is not recency-only.
+      { url: "https://a.example/6", title: OFF_TOPIC_TITLE, discoveredVia: "recency" as const, alsoInWindowPass: true },
     ];
 
     const { kept, dropped } = prefilterCandidates(items, TOOL_NAMES);
 
-    expect(kept.map((k) => k.url)).toEqual(["https://a.example/2", "https://a.example/5"]);
+    expect(kept.map((k) => k.url)).toEqual(["https://a.example/2", "https://a.example/5", "https://a.example/6"]);
     expect(dropped.map((d) => [d.item.url, d.outcome, d.reason])).toEqual([
       ["https://a.example/1", "skipped_off_topic", "recency_not_coding_scoped"],
       ["https://a.example/3", "skipped_index_page", "archive_title"],
       ["https://a.example/4", "skipped_index_page", "archive_title"],
     ]);
+  });
+});
+
+describe("dedupeSearchResultsPreferRecency marks a URL a window pass also returned (#537)", () => {
+  const r = (url: string, discoveredVia: "recency" | "window"): TavilySearchResult => ({
+    title: "t",
+    url,
+    description: "",
+    source: "example.com",
+    publishedDate: null,
+    score: 0.5,
+    discoveredVia,
+  });
+
+  it.each([
+    ["recency first", ["recency", "window"] as const],
+    ["window first", ["window", "recency"] as const],
+  ])("%s: keeps the recency object and flags it", (_label, order) => {
+    const items = order.map((via) => r("https://example.com/a", via));
+    const recencyObject = items.find((i) => i.discoveredVia === "recency");
+    const [kept, ...rest] = [...dedupeSearchResultsPreferRecency(items)];
+    expect(rest).toHaveLength(0);
+    expect(kept).toBe(recencyObject); // same object, so per-pass attribution is unchanged
+    expect(kept.alsoInWindowPass).toBe(true);
+  });
+
+  it("leaves a recency-only URL unflagged", () => {
+    const [kept] = dedupeSearchResultsPreferRecency([r("https://example.com/a", "recency"), r("https://example.com/b", "window")]);
+    expect(kept.alsoInWindowPass).toBeUndefined();
   });
 });
 
@@ -185,22 +260,31 @@ function result(id: string, title: string, content: string) {
   };
 }
 
-const RECENCY = [
-  result("recency-off", fixture.recency_2026_12_08.offTopic[0].title, OFF_TOPIC),
-  result("recency-cognition", fixture.recency_2026_12_08.onTopic[0].title, ON_TOPIC),
-];
-const PRIMARY = [
-  result("primary-archive", fixture.indexPages[0].title, ON_TOPIC),
-  { ...result("primary-home", "Anthropic", ON_TOPIC), url: "https://www.anthropic.com/" },
-  // A window-pass item the coding-scope rule must leave to the scorer.
-  result("primary-window-off", fixture.recency_2026_12_08.offTopic[0].title, OFF_TOPIC),
-];
+const RUN_DROPS = {
+  recency: [
+    result("recency-off", OFF_TOPIC_TITLE, OFF_TOPIC),
+    result("recency-cognition", titleOf(RECENCY_1208, "keep"), ON_TOPIC),
+  ],
+  primary: [
+    result("primary-archive", ARCHIVE_TITLE, ON_TOPIC),
+    { ...result("primary-home", "Anthropic", ON_TOPIC), url: "https://www.anthropic.com/" },
+    // A window-pass item the coding-scope rule must leave to the scorer.
+    result("primary-window-off", OFF_TOPIC_TITLE, OFF_TOPIC),
+  ],
+};
 
-function fakeTavily() {
+// #537 critic: the same off-topic URL from the recency and the primary pass.
+const RUN_OVERLAP = {
+  recency: [result("both-off", OFF_TOPIC_TITLE, OFF_TOPIC)],
+  primary: [result("both-off", OFF_TOPIC_TITLE, OFF_TOPIC)],
+};
+
+function fakeTavily(passes: { recency: unknown[]; primary: unknown[] }) {
   return vi.spyOn(globalThis, "fetch").mockImplementation(async (target, init) => {
     if (!String(target).includes("tavily.com/search")) throw new Error(`unexpected fetch ${String(target)}`);
     const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
-    const results = body["time_range"] === "day" ? RECENCY : body["query"] === VENDOR_RELEASE_QUERY ? [] : PRIMARY;
+    const results =
+      body["time_range"] === "day" ? passes.recency : body["query"] === VENDOR_RELEASE_QUERY ? [] : passes.primary;
     return { ok: true, json: async () => ({ query: "q", results, response_time: 0.1 }) } as unknown as Response;
   });
 }
@@ -238,7 +322,7 @@ describe("daily run with the prefilter (#537)", () => {
   });
 
   it("records each drop with its own reason, keeps it from the scorer, and counts it per pass", async () => {
-    fakeTavily();
+    fakeTavily(RUN_DROPS);
     const warn = vi.spyOn(loggers.api, "warn");
     const { service, batchAssess } = newService();
 
@@ -274,5 +358,20 @@ describe("daily run with the prefilter (#537)", () => {
     const final = state.setPayloads.filter((p) => p.candidateOutcomes !== undefined).at(-1);
     const persisted = (final?.candidateOutcomes as Array<Record<string, unknown>>)[0];
     expect(persisted["passes"]).toEqual(summary.passes);
+  });
+
+  it("sends an off-topic URL the primary pass also returned to the scorer, still tagged recency", async () => {
+    fakeTavily(RUN_OVERLAP);
+    const warn = vi.spyOn(loggers.api, "warn");
+    const { service, batchAssess } = newService();
+
+    const run = await service.runDailyDiscovery({ days: 14 });
+
+    const scored = batchAssess.mock.calls.flatMap((c) => c[0].map((a) => a.url));
+    expect(scored).toEqual(["https://both-off.example.com/story"]);
+    const outcomes = run.candidateOutcomes.map((o) => [o.url, o.discoveredVia, o.outcome]);
+    expect(outcomes).toEqual([["https://both-off.example.com/story", "recency", "quality_rejected"]]);
+    const summary = warn.mock.calls.find((c) => c[0] === RUN_SUMMARY_MSG)?.[1] as Record<string, unknown>;
+    expect(summary.droppedOffTopic).toBe(0);
   });
 });
