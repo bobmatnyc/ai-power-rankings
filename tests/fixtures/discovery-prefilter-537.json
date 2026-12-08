@@ -1,0 +1,21 @@
+{
+  "_source": "Issue #537 body (read-only query of automated_ingestion_runs.candidate_outcomes, runs 6eda15a3 of 2026-12-08 06:00Z and b35a1982 of 2026-12-05 06:00Z). Titles are copied as the issue quotes them; a title the issue cut short carries truncated: true and stops where the quote stops. The issue gives no URLs or snippets, so none are recorded. Only items the issue names are listed: 2 of the 10 off-topic 12-08 recency titles, the Cognition item, and the index or stub pages it names.",
+  "recency_2026_12_08": {
+    "offTopic": [
+      { "title": "Instinct and DoorDash team up for agent-led deliveries", "domain": "techcrunch.com", "truncated": false },
+      { "title": "JPMorgan downgrades GE Vernova", "domain": "cnbc.com", "truncated": true }
+    ],
+    "onTopic": [
+      { "title": "AI coding startup Cognition wants companies to hack themselves", "domain": "axios.com", "truncated": true }
+    ]
+  },
+  "indexPages": [
+    { "run": "2026-12-08", "title": "Research Archives - The JetBrains Blog", "domain": "blog.jetbrains.com", "truncated": false },
+    { "run": "2026-12-05", "title": "Engineering", "domain": "anthropic.com", "truncated": false },
+    { "run": "2026-12-05", "title": "Home \\ Anthropic", "domain": "anthropic.com", "truncated": false }
+  ],
+  "notTitleClassifiable": [
+    { "run": "2026-12-08", "title": "Why Grok Bot is Winning", "domain": "latent.space", "note": "issue calls it an index or show-notes page; the title reads as an article and no URL is recorded" },
+    { "run": "2026-12-05", "title": null, "domain": "theinformation.com", "note": "paywalled stub; the issue gives no title" }
+  ]
+}
