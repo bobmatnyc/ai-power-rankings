@@ -99,6 +99,17 @@
     "changeType": "fix"
   },
   {
+    "id": "unreleased-7b7bfd66a8ea",
+    "version": "Unreleased",
+    "date": "2026-12-08T21:23:57.152Z",
+    "dateSource": "build",
+    "section": "Fixed",
+    "scope": "ingestion",
+    "title": "daily news discovery drops index pages and off-topic recency results before any LLM call",
+    "description": "daily news discovery drops index pages and off-topic recency results before any LLM call. The 2026-12-06, 12-07 and 12-08 runs added 0 articles: the recency pass returned general AI business news, and archive, section and homepage results from the window passes were fetched and scored. A result whose URL is a homepage, a tag, category, author, archive or paged listing, or a section front page (`/engineering`, `/blog`), or whose title is a listing title (\"Research Archives - The JetBrains Blog\", \"Engineering\", \"Home \\ Anthropic\", \"Research - Page 2\"), is recorded as `skipped_index_page` with the rule as its reason. A recency-pass result whose title and snippet name no tracked tool and no AI-coding term is recorded as `skipped_off_topic`; window and vendor results still go to the scorer. The Run summary and the persisted run counts gain `droppedIndexPage` and `droppedOffTopic`, in total and per pass under `passes`, and the gap detector reports the two outcomes as `index_page` and `off_topic`. The quality thresholds, the scoring prompt, the model, the queries and `NEWS_INCLUDE_DOMAINS` are unchanged (`lib/services/candidate-prefilter.ts`). Tests: `tests/unit/candidate-prefilter-537.test.ts` (#537)",
+    "changeType": "fix"
+  },
+  {
     "id": "unreleased-d179c4c2887a",
     "version": "Unreleased",
     "date": "2026-12-03T08:39:50.274Z",

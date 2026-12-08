@@ -32,6 +32,8 @@ import {
 } from "./discovery-pass-counts"; // #476: per-pass counts, logged and persisted
 // #516: per-pass stage counts for the Run summary and run_counts; fails open.
 import { DiscoveryPassFunnel, type DiscoveryPassStatsByPass } from "./discovery-pass-funnel";
+import { loadTrackedToolNames } from "./discovery-queries"; // #537: tool names for the coding-scope rule
+import { prefilterCandidates } from "./candidate-prefilter"; // #537
 // #476: the insert path's own URL identity and typed duplicate error.
 import {
   canonicalizeUrl,
@@ -300,6 +302,10 @@ export type CandidateOutcomeKind =
   // #476: an aggregator/wrapper URL (google.*, news.google.*, tavily.com) or a
   // malformed URL, dropped before any paid work; `reason` names the host rule.
   | "skipped_unresolvable_host"
+  // #537: an index, archive or homepage result, dropped before any LLM call; `reason` names the rule.
+  | "skipped_index_page"
+  // #537: a recency-pass result naming no tracked tool or AI-coding term, dropped before any LLM call.
+  | "skipped_off_topic"
   // #180: the generated summary failed validation twice; `reason` names the failed checks.
   | "summary_rejected"
   | "ingest_failed"
@@ -1290,14 +1296,38 @@ export class AutomatedIngestionService {
         });
       }
 
-      const staleResults = resolvableResults.filter(
+      // #537: drop index/archive/homepage results (every pass) and off-topic
+      // recency results before the freshness gate and every LLM call. Each is
+      // recorded with its own reason and counted per pass.
+      const needsToolNames = resolvableResults.some((r) => discoveredViaOf(r) === "recency");
+      const prefilter = prefilterCandidates(
+        resolvableResults,
+        needsToolNames ? await loadTrackedToolNames() : []
+      );
+      const indexPageDrops = prefilter.dropped.filter((d) => d.outcome === "skipped_index_page");
+      const offTopicDrops = prefilter.dropped.filter((d) => d.outcome === "skipped_off_topic");
+      for (const drop of prefilter.dropped) recordOutcome(drop.item, drop.outcome, drop.reason);
+      runCounts.droppedIndexPage = indexPageDrops.length;
+      runCounts.droppedOffTopic = offTopicDrops.length;
+      passFunnel.count("droppedIndexPage", indexPageDrops.map((d) => d.item));
+      passFunnel.count("droppedOffTopic", offTopicDrops.map((d) => d.item));
+      const prefilterDropCount = prefilter.dropped.length;
+      if (prefilterDropCount > 0) {
+        loggers.api.info("[AutomatedIngestion] Dropped index pages and off-topic recency results", {
+          indexPages: indexPageDrops.length,
+          offTopic: offTopicDrops.length,
+          remaining: prefilter.kept.length,
+        });
+      }
+
+      const staleResults = prefilter.kept.filter(
         (r) => !passesFreshnessGate(r, nowMs, freshnessWindowDays)
       );
       for (const stale of staleResults) {
         recordOutcome(stale, "skipped_stale", `source date outside ${freshnessWindowDays}d window`);
       }
       const freshResults = sortByFreshness(
-        resolvableResults.filter((r) => passesFreshnessGate(r, nowMs, freshnessWindowDays)),
+        prefilter.kept.filter((r) => passesFreshnessGate(r, nowMs, freshnessWindowDays)), // #537
         nowMs,
         freshnessWindowDays
       );
@@ -1331,7 +1361,7 @@ export class AutomatedIngestionService {
           articlesDiscovered,
           articlesPassedQuality: 0,
           articlesIngested: 0,
-          articlesSkipped: articlesSkippedStale + unresolvableHostCount, // #476
+          articlesSkipped: articlesSkippedStale + unresolvableHostCount + prefilterDropCount, // #476, #537
           articlesSkippedSemantic: 0,
           articlesSkippedStale,
           candidateOutcomes,
@@ -1392,6 +1422,7 @@ export class AutomatedIngestionService {
       // #476: unresolvable aggregator URLs count as skipped too.
       articlesSkipped =
         unresolvableHostCount +
+        prefilterDropCount + // #537
         articlesSkippedStale +
         urlDuplicatesCount +
         previouslyRejectedCount +

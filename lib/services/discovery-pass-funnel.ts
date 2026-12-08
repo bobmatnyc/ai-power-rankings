@@ -38,6 +38,8 @@ interface UrlItem {
 
 /** Pipeline stages counted per pass, after `discovered`. Same names as IngestionRunCounts. */
 export const PASS_STAGES = [
+  "droppedIndexPage", // #537: index, archive or homepage result, dropped before any LLM call
+  "droppedOffTopic", // #537: recency result naming no AI-coding term, dropped before any LLM call
   "stale",
   "candidates",
   "urlDuplicates",
@@ -70,6 +72,8 @@ function emptyStats(results: number | null): DiscoveryPassStats {
   return {
     results,
     discovered: 0,
+    droppedIndexPage: 0, // #537
+    droppedOffTopic: 0, // #537
     stale: 0,
     candidates: 0,
     urlDuplicates: 0,

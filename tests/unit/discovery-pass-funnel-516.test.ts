@@ -193,6 +193,8 @@ function omit<T extends object>(obj: T, ...keys: string[]): Partial<T> {
 
 const zeroStages = {
   discovered: 0,
+  droppedIndexPage: 0, // #537
+  droppedOffTopic: 0, // #537
   stale: 0,
   candidates: 0,
   urlDuplicates: 0,
@@ -341,7 +343,7 @@ describe("per-pass counts in a daily run (#516)", () => {
     expect(summary.passes).toEqual(EXPECTED_PASSES);
     // Each stage sums over the passes to the run-level count of the same name.
     const passes = Object.values(summary.passes as Record<string, Record<string, number>>);
-    for (const stage of ["discovered", "stale", "candidates", "urlDuplicates", "previouslyRejected", "assessed", "rejected"]) {
+    for (const stage of ["discovered", "droppedIndexPage", "droppedOffTopic", "stale", "candidates", "urlDuplicates", "previouslyRejected", "assessed", "rejected"]) {
       expect(passes.reduce((sum, p) => sum + p[stage], 0), stage).toBe(summary[stage]);
     }
     expect(passes.reduce((sum, p) => sum + p.passed, 0)).toBe(summary.passedQuality);

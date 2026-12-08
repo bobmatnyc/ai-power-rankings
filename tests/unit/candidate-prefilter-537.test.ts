@@ -85,6 +85,9 @@ describe("replay of the 2026-12-08 recency titles (#537 AC1)", () => {
     // Synthetic titles: the false-drop guard, not replay data.
     for (const title of [
       "Cursor 3.0 brings background agents to the editor",
+      "Cursor ships background agents for large monorepos",
+      "Devin learns to triage incidents",
+      "Warp 2.0 adds agent mode",
       "Claude Code gets a web version",
       "GitHub Copilot adds a coding agent to pull requests",
       "Tabnine raises a Series C",
