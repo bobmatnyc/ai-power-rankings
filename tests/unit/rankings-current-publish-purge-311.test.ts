@@ -33,7 +33,12 @@ vi.mock("../../lib/services/ranking-generation.service", async () => {
   const pit = await vi.importActual<typeof import("../../lib/metrics-history/point-in-time")>(
     "../../lib/metrics-history/point-in-time"
   );
+  // #95: the route reads the publish period through toPeriod.
+  const service = await vi.importActual<typeof import("../../lib/services/ranking-generation.service")>(
+    "../../lib/services/ranking-generation.service"
+  );
   return {
+    toPeriod: service.toPeriod,
     RankingGenerationInProgressError: class extends Error {
       period = "";
     },

@@ -93,6 +93,9 @@ let fetchMock: ReturnType<typeof vi.fn>;
 const webhookCalls = () => fetchMock.mock.calls.filter(([url]) => url === WEBHOOK);
 
 beforeEach(() => {
+  // #95: the cron requests point-in-time metrics from the 2027-01 period; pin a live-scored month.
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-11-01T09:00:00.000Z"));
   fake = createFakeRankingsDb({
     rankings: [structuredClone(PUBLISHED)],
     tools: [tool("h1", "harness", 900_000), tool("m1", "model", 800_000), tool("p1", "productivity", 500_000)],
@@ -112,6 +115,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.restoreAllMocks();
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
