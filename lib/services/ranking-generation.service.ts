@@ -40,6 +40,7 @@ import {
   applyMetricsHistorySnapshot,
   assessMetricsFreshness,
   foldHistoryRows,
+  latestCollectedDateByPart,
   METRICS_FRESHNESS_MODES,
   type MetricsFreshness,
   type MetricsFreshnessMode,
@@ -744,7 +745,8 @@ async function checkMetricsFreshness(
   mode: MetricsFreshnessMode,
   period: string,
   persistence: RankingPersistencePort,
-  usedHistory: boolean
+  usedHistory: boolean,
+  history: ReadonlyMap<string, MetricsHistorySnapshot> | null
 ): Promise<MetricsFreshness> {
   if (mode === "off") {
     return { mode, status: "off", period, latestCollectedDate: null, reason: null };
@@ -763,8 +765,11 @@ async function checkMetricsFreshness(
     return { mode, status: "unknown", period, latestCollectedDate: null, reason: "persistence port has no metrics-history reader" };
   }
   try {
+    // #95: per-part dates come from the fold the run scored; any throw here is unknown, never fresh.
+    if (!history) throw new Error("no point-in-time history to assess per part");
+    const partDates = latestCollectedDateByPart(history);
     // #95 step 7: stamp the mode that ran; assessMetricsFreshness reports "flag".
-    return { ...assessMetricsFreshness(period, await persistence.loadLatestMetricsCollectedDate(period)), mode };
+    return { ...assessMetricsFreshness(period, await persistence.loadLatestMetricsCollectedDate(period), partDates), mode };
   } catch (error) {
     return { mode, status: "unknown", period, latestCollectedDate: null, reason: `history read failed: ${errorText(error)}` };
   }
@@ -779,7 +784,7 @@ async function loadPointInTimeTools(
   loadedTools: RankingSourceTool[],
   period: string,
   persistence: RankingPersistencePort
-): Promise<{ tools: RankingSourceTool[]; report: PointInTimeReport }> {
+): Promise<{ tools: RankingSourceTool[]; report: PointInTimeReport; history: Map<string, MetricsHistorySnapshot> }> {
   if (!persistence.loadMetricsHistoryForPeriod) {
     throw new MetricsHistoryReadError(period, "persistence port has no loadMetricsHistoryForPeriod");
   }
@@ -789,7 +794,8 @@ async function loadPointInTimeTools(
   } catch (error) {
     throw new MetricsHistoryReadError(period, errorText(error), { cause: error });
   }
-  return applyMetricsHistorySnapshot(loadedTools, history, period, mergeOverrideLeaves);
+  // #95: hand the fold back so the freshness guard assesses each part without another query.
+  return { ...applyMetricsHistorySnapshot(loadedTools, history, period, mergeOverrideLeaves), history };
 }
 
 /**
@@ -875,6 +881,7 @@ export async function regenerateRankings(
     // the live `tools.data`. Otherwise the live tools are scored unchanged.
     let scoredTools = loadedTools;
     let pointInTime: PointInTimeReport | null = null;
+    let pitHistory: Map<string, MetricsHistorySnapshot> | null = null; // #95: per-part freshness input
     if (options.metricsOverridePath && existsSync(options.metricsOverridePath)) {
       const overrides = JSON.parse(
         readFileSync(options.metricsOverridePath, "utf8")
@@ -896,6 +903,7 @@ export async function regenerateRankings(
       const pit = await loadPointInTimeTools(loadedTools, period, persistence);
       scoredTools = pit.tools;
       pointInTime = pit.report;
+      pitHistory = pit.history;
     }
 
     // #93: refuse before scoring; saveDraft re-checks inside its transaction.
@@ -922,7 +930,7 @@ export async function regenerateRankings(
     });
 
     // #95 step 5: flag a stale snapshot right before the write; flag mode never blocks.
-    const metricsFreshness = await checkMetricsFreshness(freshnessMode, period, persistence, pointInTime?.applied === true);
+    const metricsFreshness = await checkMetricsFreshness(freshnessMode, period, persistence, pointInTime?.applied === true, pitHistory);
     // #95 step 7: require mode fails closed on a stale or unverifiable snapshot; nothing is written.
     if (freshnessMode === "require" && (metricsFreshness.status === "stale" || metricsFreshness.status === "unknown")) {
       throw new StaleMetricsError(metricsFreshness);

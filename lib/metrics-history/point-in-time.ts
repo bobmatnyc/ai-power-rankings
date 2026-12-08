@@ -15,6 +15,9 @@
  * Test: `tests/unit/point-in-time-metrics-95.test.ts`
  */
 
+// #95: the coverage check's part list, so both checks agree on what a part is.
+import { CHECKED_PARTS } from "./check-report";
+
 /** One `tool_metrics_history` row as the regen read returns it. */
 export interface MetricsHistoryRow {
   toolId: string;
@@ -220,24 +223,62 @@ export interface MetricsFreshness {
   /** Newest `collected_date` at or before the period; null when there is none or the read failed. */
   latestCollectedDate: string | null;
   reason: string | null;
+  /** #95: per expected part, its newest `collected_date` and whether that falls in the period; absent when not assessed. */
+  parts?: Record<string, { latestCollectedDate: string; fresh: boolean }>;
+}
+
+const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * PURE (#95): per expected part, the newest `collected_date` in the fold.
+ *
+ * Expected part: a key the scheduled collectors write (`CHECKED_PARTS`, the coverage check's
+ * list) that has at least one row at or before the period; a part with no history yet is
+ * not expected, and other keys are ignored. Throws on an unreadable date, so the caller
+ * records `unknown` instead of dropping the part.
+ * Test: `tests/unit/per-part-freshness-95.test.ts`
+ */
+export function latestCollectedDateByPart(history: ReadonlyMap<string, MetricsHistorySnapshot>): Record<string, string> {
+  const latest: Record<string, string> = {};
+  for (const snapshot of history.values()) {
+    for (const [part, date] of Object.entries(snapshot.parts)) {
+      if (!(CHECKED_PARTS as readonly string[]).includes(part)) continue;
+      // #95: fail towards unknown, never drop a part with a date we cannot compare.
+      if (typeof date !== "string" || !ISO_DAY.test(date)) throw new Error(`part ${part} has an unreadable collected_date`);
+      if (!latest[part] || date > latest[part]) latest[part] = date;
+    }
+  }
+  return latest;
 }
 
 /**
  * PURE: fresh when the newest history snapshot at or before `period` was collected in
- * `period` itself; stale when it is older, or when there is none.
+ * `period` itself and (#95) every expected part in `partDates` was too; stale when the
+ * newest snapshot is older, when there is none, or when any part is behind (a partial collection).
  */
-export function assessMetricsFreshness(period: string, latestCollectedDate: string | null): MetricsFreshness {
+export function assessMetricsFreshness(
+  period: string,
+  latestCollectedDate: string | null,
+  partDates?: Readonly<Record<string, string>>
+): MetricsFreshness {
+  // #95: report every expected part, so the run log and the cron body show which part is behind.
+  const parts = partDates
+    ? Object.fromEntries(
+        Object.entries(partDates).map(([part, date]) => [part, { latestCollectedDate: date, fresh: date.slice(0, 7) === period }])
+      )
+    : undefined;
+  const base = { mode: "flag" as const, period, latestCollectedDate, ...(parts ? { parts } : {}) };
   if (latestCollectedDate === null) {
-    return { mode: "flag", status: "stale", period, latestCollectedDate, reason: "no tool_metrics_history snapshot at or before the period" };
+    return { ...base, status: "stale", reason: "no tool_metrics_history snapshot at or before the period" };
   }
-  if (latestCollectedDate.slice(0, 7) === period) {
-    return { mode: "flag", status: "fresh", period, latestCollectedDate, reason: null };
+  if (latestCollectedDate.slice(0, 7) !== period) {
+    return { ...base, status: "stale", reason: `newest tool_metrics_history snapshot (${latestCollectedDate}) predates period ${period}` };
   }
-  return {
-    mode: "flag",
-    status: "stale",
-    period,
-    latestCollectedDate,
-    reason: `newest tool_metrics_history snapshot (${latestCollectedDate}) predates period ${period}`,
-  };
+  // #95: the newest row is in the period, but a part that did not collect is still scored from older rows.
+  const behind = Object.entries(parts ?? {}).filter(([, part]) => !part.fresh);
+  if (behind.length > 0) {
+    const named = behind.map(([part, { latestCollectedDate: date }]) => `${part} (${date})`).join(", ");
+    return { ...base, status: "stale", reason: `partial collection: parts behind period ${period}: ${named}` };
+  }
+  return { ...base, status: "fresh", reason: null };
 }
