@@ -489,6 +489,8 @@ describe("rejectionReasonCode (#476)", () => {
     // #476: aggregator/wrapper URL dropped before scoring.
     [{ outcome: "skipped_unresolvable_host", reason: "google_wrapper" }, "unresolvable_host"],
     [{ outcome: "skipped_unresolvable_host", reason: "tavily" }, "unresolvable_host"],
+    [{ outcome: "skipped_index_page", reason: "archive_title" }, "index_page"], // #537
+    [{ outcome: "skipped_off_topic", reason: "recency_not_coding_scoped" }, "off_topic"], // #537
     [{ outcome: "extraction_failed", reason: "blocked_domain" }, "blocked_domain"],
     [{ outcome: "extraction_failed", reason: "all_extraction_methods_failed" }, "extraction_failed"],
     [{ outcome: "assessment_failed", reason: "insufficient credits" }, "assessment_failed"],

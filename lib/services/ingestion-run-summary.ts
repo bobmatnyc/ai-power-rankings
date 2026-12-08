@@ -49,6 +49,10 @@ export function domainOf(url: string | undefined | null): string | null {
  */
 export interface IngestionRunCounts {
   discovered: number;
+  /** #537: index, archive or homepage results dropped before the freshness gate and any LLM call. */
+  droppedIndexPage: number;
+  /** #537: recency-pass results naming no tracked tool or AI-coding term, dropped before any LLM call. */
+  droppedOffTopic: number;
   stale: number;
   /** Candidates left after the freshness filter. */
   candidates: number;
@@ -191,6 +195,8 @@ export function classifyAssessments(results: ReadonlyArray<AssessmentVerdict | u
 export function emptyRunCounts(): IngestionRunCounts {
   return {
     discovered: 0,
+    droppedIndexPage: 0, // #537
+    droppedOffTopic: 0, // #537
     stale: 0,
     candidates: 0,
     urlDuplicates: 0,

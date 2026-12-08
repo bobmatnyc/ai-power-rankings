@@ -261,6 +261,8 @@ export const REJECTION_REASON_CODES = Object.freeze([
   "semantic_dup",
   "previously_rejected",
   "unresolvable_host", // #476: aggregator/wrapper URL dropped before scoring
+  "index_page", // #537: index, archive or homepage result dropped before scoring
+  "off_topic", // #537: recency result with no AI-coding term, dropped before scoring
   "blocked_domain",
   "extraction_failed",
   "assessment_failed",
@@ -281,6 +283,8 @@ const OUTCOME_REASON_CODES = new Map([
   ["skipped_semantic", "semantic_dup"],
   ["skipped_previously_rejected", "previously_rejected"],
   ["skipped_unresolvable_host", "unresolvable_host"], // #476
+  ["skipped_index_page", "index_page"], // #537
+  ["skipped_off_topic", "off_topic"], // #537
   ["extraction_failed", "extraction_failed"],
   ["assessment_failed", "assessment_failed"],
   ["quality_rejected_unexpanded", "teaser_unexpanded"],

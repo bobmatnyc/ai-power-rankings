@@ -50,6 +50,9 @@ export interface TavilySearchResult {
   // #132: records which pass found this result, so downstream freshness logic
   // stops treating Tavily's published_date as the only signal.
   discoveredVia: DiscoveredVia;
+  // #537: set on a recency result whose URL a window pass also returned, so the
+  // recency-only off-topic rule leaves it to the scorer.
+  alsoInWindowPass?: true;
 }
 
 /**
@@ -61,10 +64,13 @@ export interface TavilySearchResult {
  * What: Deduplicates by URL and, on a collision, keeps the `'recency'`-tagged
  * entry BY TAG rather than by array position. Position still decides output
  * ordering (the first occurrence keeps its slot) and still breaks ties when
- * both entries carry the same tag.
+ * both entries carry the same tag. #537: when a recency entry and a window
+ * entry share a URL, the kept recency object gets `alsoInWindowPass: true`.
+ * The object is flagged in place, not copied, because the per-pass funnel
+ * attributes results by object identity.
  * Test: `dedupeSearchResultsPreferRecency` cases in
  * tavily-search.service.recency-tagging.test.ts, including one with the push
- * order deliberately reversed.
+ * order deliberately reversed; the flag in tests/unit/candidate-prefilter-537.test.ts.
  */
 export function dedupeSearchResultsPreferRecency(
   results: TavilySearchResult[]
@@ -76,6 +82,11 @@ export function dedupeSearchResultsPreferRecency(
     if (!existing) {
       byUrl.set(result.url, result);
       continue;
+    }
+    // #537: a recency URL that a window pass also returned is not recency-only.
+    if (existing.discoveredVia !== result.discoveredVia) {
+      const recencyEntry = existing.discoveredVia === "recency" ? existing : result;
+      recencyEntry.alsoInWindowPass = true;
     }
     // Map.set on an existing key preserves the original insertion position,
     // so upgrading the tag never reorders the output.

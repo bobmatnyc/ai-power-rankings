@@ -170,7 +170,8 @@ function discoveryResults(withContent: boolean) {
   ].map(([title, url]) => ({
     title,
     url,
-    description: "Discovery fixture.",
+    // #537: a recency candidate must name an AI-coding term to pass the prefilter.
+    description: "Discovery fixture about an AI coding tool.",
     source: new URL(url as string).hostname,
     publishedDate: now,
     content: body,
