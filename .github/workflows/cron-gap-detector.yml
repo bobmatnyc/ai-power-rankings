@@ -133,6 +133,7 @@ jobs:
     # #516: fail open — only an explicit run_check=false skips; a failed guard still checks.
     if: ${{ !cancelled() && needs.schedule-guard.outputs.run_check != 'false' }}
     runs-on: ubuntu-latest
+    environment: prod-db
     # issues:write lets the post-failure step open/comment on an ingestion-alert issue, and
     # the post-success step close it, using the built-in GITHUB_TOKEN — no extra
     # secret/webhook required. contents:read is the minimum actions/checkout needs.
@@ -726,6 +727,8 @@ jobs:
     if: ${{ !cancelled() && !inputs.run_started_at && needs.schedule-guard.outputs.run_check != 'false' }}
     needs: schedule-guard
     runs-on: ubuntu-latest
+    # #355: DATABASE_URL lives in the prod-db environment, limited to main (see apply-migration.yml).
+    environment: prod-db
     permissions:
       contents: read
     steps:
@@ -761,6 +764,8 @@ jobs:
     if: ${{ !cancelled() && !inputs.run_started_at && needs.schedule-guard.outputs.run_check != 'false' }}
     needs: schedule-guard
     runs-on: ubuntu-latest
+    # #355: DATABASE_URL lives in the prod-db environment, limited to main (see apply-migration.yml).
+    environment: prod-db
     permissions:
       contents: read
       issues: write
