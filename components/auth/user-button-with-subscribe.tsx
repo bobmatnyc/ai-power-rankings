@@ -1,7 +1,6 @@
 "use client";
 
-import { Bell, Shield } from "lucide-react";
-import { usePathname } from "next/navigation";
+import { Bell } from "lucide-react";
 import type React from "react";
 import { useState, useEffect } from "react";
 // CRITICAL FIX: Use safe useUser hook from auth-components that handles missing ClerkProvider
@@ -35,10 +34,10 @@ try {
   const clerkModule = typeof window !== "undefined" ? require("@clerk/nextjs") : null;
   ClerkUserButton = clerkModule?.UserButton ?? null;
 } catch (error) {
-  console.warn("[UserButtonWithAdmin] Clerk module not available:", error);
+  console.warn("[UserButtonWithSubscribe] Clerk module not available:", error);
 }
 
-interface UserButtonWithAdminProps {
+interface UserButtonWithSubscribeProps {
   afterSignOutUrl?: string;
   [key: string]: unknown;
 }
@@ -155,17 +154,9 @@ function SubscriptionMenuItem({ user }: { user: any }) {
 }
 
 // Component that uses Clerk hooks (only rendered when Clerk is available)
-function ClerkUserButtonWithAdmin({ afterSignOutUrl, ...props }: UserButtonWithAdminProps) {
-  const pathname = usePathname();
+function ClerkUserButtonWithSubscribe({ afterSignOutUrl, ...props }: UserButtonWithSubscribeProps) {
   // Use the safe useUser hook from auth-components that handles ClerkProvider context
   const { user } = useUser();
-
-  // Extract language from pathname
-  const lang = pathname.split("/")[1] || "en";
-
-  // Check if user is admin - safely access publicMetadata with type assertion
-  const typedUser = user as any;
-  const isAdmin = typedUser?.publicMetadata?.isAdmin === true;
 
   // Use Clerk's UserButton with custom children
   // Safe to use ClerkUserButton here since this component is only rendered when it exists
@@ -175,26 +166,15 @@ function ClerkUserButtonWithAdmin({ afterSignOutUrl, ...props }: UserButtonWithA
     <UserButton afterSignOutUrl={afterSignOutUrl} {...props}>
       {UserButton.MenuItems && (
         <UserButton.MenuItems>
-          {isAdmin ? (
-            // Admin user - show admin dashboard link
-            UserButton.Link && (
-              <UserButton.Link
-                label="Admin Dashboard"
-                labelIcon={<Shield className="w-4 h-4" />}
-                href={`/${lang}/admin`}
-              />
-            )
-          ) : (
-            // Non-admin user - show custom subscription checkbox
-            <SubscriptionMenuItem user={user} />
-          )}
+          {/* ar-Tfi: every signed-in user gets the subscription toggle; the admin link is gone. */}
+          <SubscriptionMenuItem user={user} />
         </UserButton.MenuItems>
       )}
     </UserButton>
   );
 }
 
-export function UserButtonWithAdmin(props: UserButtonWithAdminProps) {
+export function UserButtonWithSubscribe(props: UserButtonWithSubscribeProps) {
   // If ClerkUserButton component isn't available, return a fallback button
   // Note: We always have useUser available from auth-components, so no need to check it
   if (!ClerkUserButton) {
@@ -202,5 +182,5 @@ export function UserButtonWithAdmin(props: UserButtonWithAdminProps) {
   }
 
   // Clerk UserButton is available, render the component that uses hooks
-  return <ClerkUserButtonWithAdmin {...props} />;
+  return <ClerkUserButtonWithSubscribe {...props} />;
 }

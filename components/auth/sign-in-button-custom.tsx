@@ -30,7 +30,7 @@ export function SignInButtonCustom({
     // If user is already signed in, redirect to the intended page instead
     if (clerk?.user) {
       console.info("[SignInButtonCustom] User is already signed in, redirecting to target URL");
-      const targetUrl = forceRedirectUrl || redirectUrl || "/en/admin";
+      const targetUrl = forceRedirectUrl || redirectUrl || "/en";
       if (targetUrl !== window.location.href) {
         window.location.href = targetUrl;
       }
