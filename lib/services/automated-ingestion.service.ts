@@ -308,7 +308,7 @@ export type CandidateOutcomeKind =
   | "skipped_off_topic"
   // #180: the generated summary failed validation twice; `reason` names the failed checks.
   | "summary_rejected"
-  // #536: only the search provider dated it and the article page named no date; not inserted.
+  // #536: no article date confirmed it (search-dated only, undated window, page unreadable); not inserted.
   | "skipped_unverified_date"
   | "ingest_failed"
   | "ingested";

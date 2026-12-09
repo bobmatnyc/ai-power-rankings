@@ -24,6 +24,12 @@ export interface PagePublishedDate {
   strength: PageDateStrength;
 }
 
+/** #536: the page could not be read, so its date is unknown; distinct from a page that names none (null). */
+export const PAGE_DATE_UNAVAILABLE = "unavailable" as const;
+
+/** #536: what the insert path knows about the page's own date. */
+export type PageDateSignal = PagePublishedDate | null | typeof PAGE_DATE_UNAVAILABLE;
+
 // Named publication-date fields, strongest first. Each captures the raw value.
 const STRUCTURED_PATTERNS: readonly RegExp[] = [
   /<meta[^>]+(?:property|name)=["'](?:article:published_time|og:article:published_time)["'][^>]*content=["']([^"']+)["']/i,

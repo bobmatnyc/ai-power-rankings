@@ -158,3 +158,87 @@ describe("ContentExtractor page date (#536)", () => {
     );
   });
 });
+
+// #536 round 2: the critic's reproductions at e74b1af6 (nowMs 2026-12-09T12:00Z, 14-day window).
+describe("resolveEffectivePublishedDate - no automated fallback (#536)", () => {
+  const GATE_NOW = Date.parse("2026-12-09T12:00:00.000Z");
+  const MS_PER_DAY = 24 * 60 * 60 * 1000;
+  const gate = { discoveredAt: new Date(GATE_NOW).toISOString(), windowDays: WINDOW_DAYS };
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  // Finding 1(a): the gate passes a future date; the resolver once inserted it alone.
+  it("rejects a window candidate dated only by a search date more than a day ahead", () => {
+    expect(() =>
+      resolveEffectivePublishedDate({
+        ...gate,
+        searchDate: "2026-12-12T00:00:00.000Z",
+        discoveredVia: "window",
+        nowMs: GATE_NOW,
+      })
+    ).toThrow(expect.objectContaining({ reason: "unverified_search_date", articleDate: null }));
+  });
+
+  // Finding 1(b): the resolver measures at the gate's clock, not at insert time.
+  it("rejects a search-only date that crosses the window edge between gate and insert", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(GATE_NOW + 0.02 * MS_PER_DAY);
+
+    expect(() =>
+      resolveEffectivePublishedDate({
+        ...gate,
+        searchDate: new Date(GATE_NOW - 13.99 * MS_PER_DAY).toISOString(),
+        discoveredVia: "window",
+      })
+    ).toThrow(expect.objectContaining({ reason: "unverified_search_date" }));
+  });
+
+  it("judges an article date at the gate's clock when the insert runs later", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(GATE_NOW + 0.02 * MS_PER_DAY);
+    const articleDate = new Date(GATE_NOW - 13.99 * MS_PER_DAY).toISOString();
+
+    const resolved = resolveEffectivePublishedDate({ ...gate, articleDate, discoveredVia: "window" });
+
+    expect(resolved).toEqual({ date: new Date(articleDate), source: "article" });
+  });
+
+  // Finding 2: Brave often returns no search date; the article's stale date must still reject.
+  it("rejects a window candidate with no search date and a stale article date", () => {
+    expect(() =>
+      resolveEffectivePublishedDate({
+        ...gate,
+        articleDate: "2025-08-07",
+        discoveredVia: "window",
+        nowMs: GATE_NOW,
+      })
+    ).toThrow(
+      expect.objectContaining({ reason: "stale_article_date", articleDate: "2025-08-07T00:00:00.000Z" })
+    );
+  });
+
+  it.each(["window", "recency"] as const)(
+    "rejects a %s candidate whose only date is a stale <time> element",
+    (discoveredVia) => {
+      expect(() =>
+        resolveEffectivePublishedDate({
+          ...gate,
+          pageDate: { value: "2025-09-15T00:00:00.000Z", strength: "time_element" },
+          discoveredVia,
+          nowMs: GATE_NOW,
+        })
+      ).toThrow(
+        expect.objectContaining({ reason: "stale_article_date", articleDate: "2025-09-15T00:00:00.000Z" })
+      );
+    }
+  );
+
+  // A window candidate has no last-24h assertion, so a dateless one cannot be dated at all.
+  it("rejects a window candidate with no date at all as unverified", () => {
+    expect(() =>
+      resolveEffectivePublishedDate({ ...gate, discoveredVia: "window", nowMs: GATE_NOW })
+    ).toThrow(expect.objectContaining({ reason: "unverified_search_date", articleDate: null }));
+  });
+});

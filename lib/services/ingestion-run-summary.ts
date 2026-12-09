@@ -55,7 +55,7 @@ export interface IngestionRunCounts {
   droppedOffTopic: number;
   /** Stale at the freshness gate, plus (#536) candidates whose article date refuted the search date at insert. */
   stale: number;
-  /** #536: candidates dated only by the search provider, whose article page named no date; not inserted. */
+  /** #536: candidates no article date confirmed (search-dated only, undated window, page unreadable); not inserted. */
   unverifiedSearchDate: number;
   /** Candidates left after the freshness filter. */
   candidates: number;

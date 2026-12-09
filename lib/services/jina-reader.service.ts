@@ -247,11 +247,17 @@ export class JinaReaderService {
       metadata.author = String(meta.author || meta.byline).trim();
     }
 
-    if (meta.publishedDate || meta.published_time || meta.date_published) {
-      const dateStr = String(
-        meta.publishedDate || meta.published_time || meta.date_published
-      );
-      metadata.publishedDate = this.normalizeDate(dateStr);
+    // #536: r.jina.ai's JSON reply puts the date at `data.publishedTime`, and `data.metadata`
+    // holds the page's meta tags (recorded 2026-12-09); the older keys never matched it.
+    const publishedValue =
+      data.data?.publishedTime ||
+      data.publishedTime ||
+      meta["article:published_time"] ||
+      meta.publishedDate ||
+      meta.published_time ||
+      meta.date_published;
+    if (publishedValue) {
+      metadata.publishedDate = this.normalizeDate(String(publishedValue));
     }
 
     if (meta.description || meta.excerpt) {
