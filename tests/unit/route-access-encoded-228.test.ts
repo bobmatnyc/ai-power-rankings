@@ -15,7 +15,9 @@ import { runMiddleware } from "./helpers/clerk-middleware-harness";
  * an anonymous session. A path is protected when its raw OR once-decoded form
  * is protected; it is decoded exactly once; a malformed escape falls back to
  * the raw form without throwing. Each block names the wrong implementation it
- * rejects.
+ * rejects. ar-Tfi: the admin and dashboard pages and `/api/admin` were
+ * removed, so the protected cases use `/api/data` and `/api/ai`, the
+ * remaining protected prefixes, and no protected page is left to redirect.
  * Test: `npx vitest run tests/unit/route-access-encoded-228.test.ts`.
  */
 
@@ -51,33 +53,18 @@ afterEach(() => {
 
 /** Encoded protected API paths: an anonymous request must get 401. */
 const ENCODED_API: string[] = [
-  "/api/%61dmin/x", // one encoded character
+  "/api/%64ata/x", // one encoded character
   "/api/%64ata/db-status",
   "/api/%61i/analyze-news",
-  "/%61%70%69/%61%64%6d%69%6e/news", // every character of /api/admin encoded
-  "/api/%61%44%6D%49%6e", // mixed-case hex, decodes to /api/aDmIn
-  "/api/admin%2Fnews", // encoded slash
-  "/api/admin%zz", // malformed escape; the raw form is protected
-];
-
-/** Encoded protected page paths: an anonymous request must redirect to sign-in. */
-const ENCODED_PAGES: string[] = [
-  "/en/%61dmin", // one encoded character
-  "/en/%61dmin/news",
-  "/en/%64ashboard/tools",
-  "/%65%6e/%64%61%73%68%62%6f%61%72%64", // every character of /en/dashboard encoded
-  "/en/%61%64%6Din", // mixed-case hex: %6D upper, %61/%64 lower
-  "/en/%61%64%6din%2Fnews", // lower-case hex plus an encoded slash
-  // Raw form is protected (locale segment "x%2Fy"); the decoded /x/y/admin is
-  // not. Rejects an implementation that classifies only the decoded form.
-  "/x%2Fy/admin",
-  // Malformed escape: decoding throws, the raw form is protected.
-  "/en/admin%E0%A4%A",
+  "/%61%70%69/%64%61%74%61/articles", // every character of /api/data encoded
+  "/api/%64%41%74%41", // mixed-case hex, decodes to /api/dAtA
+  "/api/data%2Farticles", // encoded slash
+  "/api/data%zz", // malformed escape; the raw form is protected
 ];
 
 describe("#228: encoded protected paths classify as protected", () => {
   // Rejects classifying only the raw form (the pre-#228 behaviour).
-  it.each([...ENCODED_API, ...ENCODED_PAGES])("classes %s as protected", (path) => {
+  it.each(ENCODED_API)("classes %s as protected", (path) => {
     expect(classify(path)).toBe("protected");
   });
 
@@ -88,28 +75,20 @@ describe("#228: encoded protected paths classify as protected", () => {
     expect(res.status).toBe(401);
   });
 
-  it.each(ENCODED_PAGES)("redirects anonymous GET %s to sign-in after an auth lookup", async (path) => {
-    const res = await run(path);
-    expect(anonymousAuth).toHaveBeenCalledTimes(1);
-    expect(passedThrough(res)).toBe(false);
-    expect(res.status).toBe(307);
-    expect(new URL(res.headers.get("location") ?? "").pathname).toMatch(/\/sign-in$/);
-  });
-
-  it.each(["/en/%61dmin", "/%61pi/admin/x", "/en/%2561dmin"])("runs the middleware for %s", (path) => {
+  it.each(["/api/%64ata/x", "/%61pi/data/x", "/api/%2564ata/x"])("runs the middleware for %s", (path) => {
     expect(unstable_doesMiddlewareMatch({ config, url: `http://localhost${path}` })).toBe(true);
   });
 });
 
 describe("#228: a double-encoded path is decoded once, as Next's router does", () => {
-  // `/en/%2561dmin` decodes once to `/en/%61dmin`, which names no route, so it
-  // stays `default`. A recursive decoder reaches `/en/admin` and fails here.
-  it.each(["/en/%2561dmin", "/api/%2561dmin/x", "/en/%2564ashboard"])("classes %s as default", (path) => {
+  // `/api/%2564ata/x` decodes once to `/api/%64ata/x`, which names no route, so it
+  // stays `default`. A recursive decoder reaches `/api/data/x` and fails here.
+  it.each(["/api/%2564ata/x", "/api/%2561i/x"])("classes %s as default", (path) => {
     expect(classify(path)).toBe("default");
   });
 
-  it("runs the auth lookup for /en/%2561dmin and never treats it as public", async () => {
-    const res = await run("/en/%2561dmin");
+  it("runs the auth lookup for /api/%2564ata/x and never treats it as public", async () => {
+    const res = await run("/api/%2564ata/x");
     expect(anonymousAuth).toHaveBeenCalledTimes(1);
     expect(passedThrough(res)).toBe(true);
   });
@@ -120,11 +99,11 @@ describe("#228: a malformed escape never throws", () => {
   it.each([
     ["/en/%E0%A4%A", "default"],
     ["/en/%", "default"],
-    ["/en/admin%E0%A4%A", "protected"],
-    ["/api/admin%zz", "protected"],
+    ["/api/data%E0%A4%A", "protected"],
+    ["/api/data%zz", "protected"],
     // The whole-path decode fails, so only the raw form is classified; Next's
-    // router falls back to the raw form too and resolves no admin route.
-    ["/en/%61dmin%E0%A4%A", "default"],
+    // router falls back to the raw form too and resolves no data route.
+    ["/api/%64ata%E0%A4%A", "default"],
   ] as const)("classes %s as %s without throwing", async (path, access) => {
     expect(() => classify(path)).not.toThrow();
     expect(classify(path)).toBe(access);
@@ -149,6 +128,6 @@ describe("#228: public paths stay public; decoding never widens public access", 
   });
 
   it("keeps a raw-protected path protected when its decoded form names a public route", () => {
-    expect(classify("/api/admin%2F..%2Fcron")).toBe("protected");
+    expect(classify("/api/data%2F..%2Fcron")).toBe("protected");
   });
 });

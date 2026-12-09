@@ -1,19 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { NextRequest } from "next/server";
 
 /**
- * Why: #477 — the admin route POST /api/admin/articles/ingest reaches
- * ArticleDatabaseService.ingestArticle, whose URL case extracted, analyzed and
- * inserted with no body check.
+ * Why: #477 — ArticleDatabaseService.ingestArticle's URL case extracted,
+ * analyzed and inserted with no body check. The admin ingest route that also
+ * reached it was removed (ar-Tfi); article-ingestion.service still calls it.
  * What: Drives the db-service URL path with a cookie-banner page (Jina off,
  * `fetch` stubbed, analyzer and repository replaced) and asserts a typed
- * refusal before analysis; then asserts the route maps that refusal to 422.
- * Test: `npx vitest run tests/unit/admin-ingest-body-guard-477.test.ts`. No network, no DB.
+ * refusal before analysis.
+ * Test: `npx vitest run tests/unit/ingest-body-guard-477.test.ts`. No network, no DB.
  */
 
 const analyzeContent = vi.hoisted(() => vi.fn());
 const repoCreate = vi.hoisted(() => vi.fn());
-const routeIngest = vi.hoisted(() => vi.fn());
 
 vi.mock("../../lib/services/jina-reader.service", () => ({
   jinaReaderService: { isAvailable: () => false, fetchArticle: vi.fn() },
@@ -48,12 +46,10 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
-  vi.doUnmock("../../lib/services/article-db-service");
-  vi.doUnmock("../../lib/api-auth");
   vi.resetModules();
 });
 
-describe("admin URL ingest refuses a page with no article body (#477)", () => {
+describe("URL ingest refuses a page with no article body (#477)", () => {
   it.each([true, false])(
     "rejects a cookie-banner page via ArticleDatabaseService (dryRun=%s)",
     async (dryRun) => {
@@ -68,31 +64,4 @@ describe("admin URL ingest refuses a page with no article body (#477)", () => {
       expect(repoCreate).not.toHaveBeenCalled();
     }
   );
-
-  it("returns 422 with error and reason from the admin route", async () => {
-    vi.resetModules();
-    const { ArticleBodyRejectedError } = await import("../../lib/services/article-body-guard");
-    routeIngest.mockRejectedValue(new ArticleBodyRejectedError("empty_body", "0 chars"));
-    vi.doMock("../../lib/api-auth", () => ({ requireAdmin: async () => ({ userId: "admin" }) }));
-    vi.doMock("../../lib/services/article-db-service", () => ({
-      ArticleDatabaseService: class {
-        ingestArticle = routeIngest;
-      },
-    }));
-    const { POST } = await import("../../app/api/admin/articles/ingest/route");
-
-    const response = await POST(
-      new NextRequest("http://localhost/api/admin/articles/ingest", {
-        method: "POST",
-        body: JSON.stringify({ type: "url", input: "https://example.com/x", dryRun: false }),
-        headers: { "content-type": "application/json" },
-      })
-    );
-
-    expect(response.status).toBe(422);
-    expect(await response.json()).toMatchObject({
-      reason: "empty_body",
-      error: expect.stringContaining("empty_body"),
-    });
-  });
 });

@@ -15,8 +15,10 @@ import { runMiddleware } from "./helpers/clerk-middleware-harness";
  * `unstable_doesMiddlewareMatch`, then runs the real middleware handler
  * (Clerk's wrapper is replaced by an identity function; `createRouteMatcher`
  * is Clerk's own) against an anonymous session. Protected paths must call
- * `auth()` and be refused (401 for API, redirect to sign-in for pages). Public
- * paths must pass through without an auth lookup.
+ * `auth()` and be refused with 401. Public paths must pass through without an
+ * auth lookup. ar-Tfi: the admin and dashboard pages and `/api/admin` were
+ * removed; `/api/data` and `/api/ai` are the remaining protected prefixes, and
+ * the removed pages are no longer sent to sign-in.
  * Test: `npx vitest run tests/unit/middleware-route-access.test.ts`.
  */
 
@@ -51,22 +53,29 @@ afterEach(() => {
 
 describe("middleware: config.matcher decides which paths run the middleware", () => {
   it.each([
-    "/api/admin/tools/scoring",
-    "/api/admin/tools/scoring.json",
-    "/api/admin/x.png",
-    "/api/admin",
-    "/API/admin/tools/scoring",
-    "/en/sign-in/factor-one",
-    "/en/admin/news",
-    "/en/dashboard/tools",
     "/api/data/db-status",
+    "/api/data/db-status.json",
+    "/api/data/x.png",
+    "/api/data",
+    "/API/data/db-status",
+    "/en/sign-in/factor-one",
     "/api/ai/analyze-news",
+    "/api/user/preferences",
   ])("runs the middleware for %s", (path) => {
     expect(unstable_doesMiddlewareMatch({ config, url: `http://localhost${path}` })).toBe(true);
   });
 
   // Shows the matcher check can fail: static assets and Next internals skip it.
-  it.each(["/logo.png", "/favicon.ico", "/_next/static/chunks/main.js"])(
+  // ar-Tfi: the static-asset controls of the removed middleware-matcher-protected-trees test.
+  it.each([
+    "/logo.png",
+    "/favicon.ico",
+    "/_next/static/chunks/main.js",
+    "/_next/static/css/app.css",
+    "/crown-of-technology.png",
+    "/tool-icons/cursor.png",
+    "/fonts/inter.woff2",
+  ])(
     "skips the middleware for %s",
     (path) => {
       expect(unstable_doesMiddlewareMatch({ config, url: `http://localhost${path}` })).toBe(false);
@@ -76,17 +85,13 @@ describe("middleware: config.matcher decides which paths run the middleware", ()
 
 describe("middleware: protected routes win over public patterns", () => {
   it.each([
-    ["GET", "/api/admin/tools/scoring"],
-    ["POST", "/api/admin/tools/scoring"],
-    ["PUT", "/api/admin/tools/scoring"],
-    ["POST", "/api/admin/tools/scoring/recalculate"],
-    ["GET", "/api/admin/news"],
-    ["GET", "/api/admin/rankings/versions"],
-    ["GET", "/api/admin/tools/scoring.json"],
-    ["GET", "/api/admin/x.png"],
-    ["GET", "/api/admin"],
-    ["GET", "/API/admin/tools/scoring"],
     ["GET", "/api/data/db-status"],
+    ["POST", "/api/data/articles"],
+    ["PUT", "/api/data/articles"],
+    ["GET", "/api/data/db-status.json"],
+    ["GET", "/api/data/x.png"],
+    ["GET", "/api/data"],
+    ["GET", "/API/data/db-status"],
     ["GET", "/api/data/articles"],
     ["POST", "/api/ai/analyze-news"],
   ])("refuses anonymous %s %s with 401", async (method, path) => {
@@ -96,20 +101,21 @@ describe("middleware: protected routes win over public patterns", () => {
     expect(res.status).toBe(401);
   });
 
-  it.each([
-    "/en/dashboard/tools",
-    "/xx/dashboard/rankings",
-    "/en/dashboard/news-ingestion",
-    "/en/admin/news",
-  ])("redirects anonymous page request %s to sign-in", async (path) => {
-    const res = await run(path);
-    expect(anonymousAuth).toHaveBeenCalledTimes(1);
-    expect(passedThrough(res)).toBe(false);
-    expect(res.status).toBe(307);
-    const location = new URL(res.headers.get("location") ?? "");
-    expect(location.pathname).toMatch(/\/sign-in$/);
-    expect(location.searchParams.get("redirect_url")).toBe(path);
-  });
+});
+
+// ar-Tfi: the site admin is removed. Its old page paths reach Next's router
+// (and 404 there); the middleware no longer sends them to sign-in.
+describe("middleware: removed admin and dashboard pages are not routed to sign-in", () => {
+  it.each(["/en/admin", "/en/admin/news", "/de/admin/state-of-ai", "/en/dashboard", "/en/dashboard/tools"])(
+    "passes anonymous %s through with no sign-in redirect and no auth lookup",
+    async (path) => {
+      const res = await run(path);
+      expect(res.status).toBe(200);
+      expect(res.headers.get("location")).toBeNull();
+      expect(passedThrough(res)).toBe(true);
+      expect(anonymousAuth).not.toHaveBeenCalled();
+    }
+  );
 });
 
 describe("middleware: public pages and APIs stay anonymous", () => {
@@ -162,8 +168,8 @@ describe("middleware: public pages and APIs stay anonymous", () => {
     "/en/insights", // #191: /en/whats-new now 308s, so the live Insights hub stands in
     "/sitemap.xml",
     "/robots.txt",
-    // Middleware lets /api/companies through; its POST handler requires an
-    // admin (tests/unit/auth-hardening.test.ts).
+    // Middleware lets /api/companies through; only its public GET remains
+    // (tests/unit/auth-hardening.test.ts).
     "/api/companies",
     "/api/state-of-ai/current",
   ])(
@@ -177,19 +183,14 @@ describe("middleware: public pages and APIs stay anonymous", () => {
 
 describe("route-access: public patterns are anchored", () => {
   it.each([
-    "/api/admin/tools/scoring",
-    "/api/admin/tools/scoring/recalculate",
-    "/api/admin/news",
-    "/api/admin/rankings",
-    "/en/dashboard/tools",
-    "/xx/dashboard/rankings",
-    "/en/admin/news",
-    "/api/admin/sign-in",
-    "/api/admin",
-    "/api/admin/x.png",
-    "/API/admin/tools/scoring",
     "/api/data/db-status",
+    "/api/data/articles",
+    "/api/data/sign-in",
+    "/api/data",
+    "/api/data/x.png",
+    "/API/data/db-status",
     "/api/ai/analyze-news",
+    "/api/ai/tools",
   ])("no public pattern matches %s", async (path) => {
     const { isPublicRoute, routeAccess } = await import("../../lib/route-access");
     const req = new NextRequest(`http://localhost${path}`);

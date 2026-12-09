@@ -237,7 +237,8 @@ describe("middleware answers every shipped 308 row", () => {
     expect((await run("/de/tools/clawdbot", "POST")).status).toBe(200);
   });
 
-  it.each(["/xx/dashboard/rankings", "/tech/admin", "/%61%70%69/%61%64%6d%69%6e/news"])(
+  // ar-Tfi: the protected admin and dashboard pages are gone; /api/data and /api/ai stay protected.
+  it.each(["/%61%70%69/%64%61%74%61/articles", "/%61%70%69/%61%69/analyze-news", "/%61%70%69/%61%64%6d%69%6e/news"])(
     "keeps the sign-in or 401 answer for protected %s (#228)",
     async (path) => {
       const res = await run(path);

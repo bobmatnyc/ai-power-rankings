@@ -6,9 +6,11 @@ import { describe, expect, it, vi } from "vitest";
  *
  * Why: `/news` reached `app/[lang]` with `news` as the locale, and the #340
  *   layout 404s a non-locale segment; the pattern rule skipped single segments.
- * What: `/news`, `/rankings`, `/tools`, `/admin` resolve to `/en/<section>` in
- *   one hop, through the middleware too, and `/admin` then reaches sign-in.
- *   Reserved, locale, root and unknown single segments still answer null.
+ * What: `/news`, `/rankings`, `/tools` resolve to `/en/<section>` in one hop,
+ *   through the middleware too. Reserved, locale, root and unknown single
+ *   segments still answer null. ar-Tfi: with the site admin removed, `/admin`
+ *   and `/dashboard` are no longer sections, and the middleware no longer
+ *   sends `/en/admin` to sign-in.
  * Test: `npx vitest run tests/unit/url-table-bare-section-417.test.ts`.
  */
 
@@ -36,7 +38,7 @@ async function run(path: string): Promise<Response> {
 
 describe("#417 bare section paths", () => {
   it("resolve to their English page", () => {
-    for (const section of ["news", "rankings", "tools", "admin", "trending", "dashboard"]) {
+    for (const section of ["news", "rankings", "tools", "trending"]) {
       expect(resolveTableRedirect(`/${section}`), section).toBe(`/en/${section}`);
     }
     expect(resolveTableRedirect("/news/")).toBe("/en/news");
@@ -59,14 +61,18 @@ describe("#417 bare section paths", () => {
     expect(res.headers.get("location")).toBe("http://localhost/en/news");
   });
 
-  it("send /admin on to sign-in for a signed-out user", async () => {
-    const moved = await run("/admin");
-    expect(moved.status).toBe(308);
-    expect(moved.headers.get("location")).toBe("http://localhost/en/admin");
+  // ar-Tfi: the site admin is removed, so nothing routes a visitor towards it.
+  it("leave /admin and /dashboard alone, and never send /en/admin or /en/dashboard to sign-in", async () => {
+    expect(resolveTableRedirect("/admin")).toBeNull();
+    expect(resolveTableRedirect("/dashboard")).toBeNull();
+    expect(LOCALIZED_SECTIONS.has("admin")).toBe(false);
+    expect(LOCALIZED_SECTIONS.has("dashboard")).toBe(false);
 
-    const signIn = await run("/en/admin");
-    expect(signIn.status).toBe(307);
-    expect(new URL(signIn.headers.get("location") ?? "").pathname).toBe("/en/sign-in");
+    for (const path of ["/admin", "/en/admin", "/en/admin/news", "/de/dashboard", "/en/dashboard/rankings"]) {
+      const res = await run(path);
+      expect(res.status, path).toBe(200);
+      expect(res.headers.get("location"), path).toBeNull();
+    }
   });
 
   it("leave reserved, locale, root and unknown single segments alone", () => {

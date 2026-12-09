@@ -64,7 +64,6 @@ describe("#524 every direct purge site is classified", () => {
   // Modules (besides the service) that call revalidatePath/revalidateTag themselves, and why each is safe.
   const DIRECT_PURGE_SITES: Record<string, string> = {
     "app/api/revalidate/route.ts": "revalidates RANKINGS_CACHE_TAG on every call (tested above)",
-    "app/api/admin/news/route.ts": "purges /api/whats-new and /api/news only",
     "lib/db/repositories/articles/articles-core.repository.ts": "purges /api/whats-new and /api/news only",
     "lib/services/weekly-digest.service.ts": "purges the whats-new and insights pages only",
   };

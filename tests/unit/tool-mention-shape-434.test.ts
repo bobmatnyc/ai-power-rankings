@@ -1,90 +1,26 @@
 /**
- * #434: admin `saveAsArticle` stores mention objects, and every reader accepts both shapes.
+ * #434: every tool-mention reader accepts both stored shapes.
  *
- * Why: the admin save path stored bare name strings, so its rows had no
- * `raw_tool` (#187, #432). Writing objects needed the readers that assumed
- * strings — the news detail view, the admin edit page, the JSONB lookups — to
- * read objects too, while old string rows keep rendering and matching.
- * What: drives the analyze route's POST (preprocessed, `saveAsArticle: true`)
- * with auth, the articles repository and the catalogue read replaced, and
- * checks the stored `toolMentions`; checks the name readers and the detail
- * view's tool lookup on both shapes; runs `toolMentionMatches` on PGlite
- * against string, `{tool}`, `{name}` and non-matching rows.
+ * Why: older rows store bare name strings; ingestion stores `{ tool, raw_tool }`
+ * objects (#187, #432). The readers that assumed strings — the news detail
+ * view and the JSONB lookups — read objects too, while old string rows keep
+ * rendering and matching. The admin `saveAsArticle` path this file also
+ * covered was removed with the site admin (ar-Tfi).
+ * What: checks the name readers and the detail view's tool lookup on both
+ * shapes; runs `toolMentionMatches` on PGlite against string, `{tool}`,
+ * `{name}` and non-matching rows.
  * Test: `npx vitest run tests/unit/tool-mention-shape-434.test.ts`. No network;
  * PGlite in memory, no real database.
  */
 import { freshPGlite } from "./fixtures/pglite-template";
 import { sql } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
-import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
-const created = vi.hoisted(() => ({ createArticle: vi.fn() }));
-
-vi.mock("../../lib/api-auth", () => ({ requireAdmin: async () => ({ error: null }) }));
-vi.mock("../../lib/db/repositories/articles.repository", () => ({
-  ArticlesRepository: class {
-    createArticle = created.createArticle;
-  },
-}));
-vi.mock("../../lib/news-tool-catalogue", async () => {
-  const { buildToolCatalogue } = await import("../../lib/news-tool-resolver");
-  return {
-    readNewsToolCatalogue: async () =>
-      buildToolCatalogue([
-        { id: "t-github-copilot", slug: "github-copilot", name: "GitHub Copilot", kind: "other", status: "active" },
-        { id: "t-cursor", slug: "cursor", name: "Cursor", kind: "other", status: "active" },
-      ]),
-  };
-});
-
-import { POST } from "../../app/api/admin/news/analyze/route";
 import { resolveMentionedTools } from "../../components/news/news-detail-content";
 import { articles } from "../../lib/db/article-schema";
 import { toolMentionMatches } from "../../lib/db/tool-mention-match";
 import { toolMentionName, toolMentionNames } from "../../lib/tool-mention-shape";
-
-beforeEach(() => {
-  created.createArticle.mockReset();
-  created.createArticle.mockImplementation(async (a: { slug: string; title: string }) => ({ id: "a1", ...a }));
-});
-
-function saveRequest(toolMentions: unknown[]) {
-  return new NextRequest("http://localhost/api/admin/news/analyze", {
-    method: "POST",
-    body: JSON.stringify({
-      type: "preprocessed",
-      saveAsArticle: true,
-      preprocessedData: {
-        title: "Copilot ships agents",
-        summary: "Summary.",
-        source: "The Verge",
-        published_date: "2026-11-01",
-        key_topics: [],
-        importance_score: 6,
-        tool_mentions: toolMentions,
-      },
-    }),
-  });
-}
-
-describe("saveAsArticle stores mention objects with tool and raw_tool (#434)", () => {
-  it("an aliased mention is stored with the mapped name and the raw name, like ingestion", async () => {
-    const res = await POST(
-      saveRequest([
-        { tool: "VS Code Copilot", context: "c", sentiment: 0.4, relevance: 0.9 },
-        { tool: "Unlisted Tool", context: "d", sentiment: 0, relevance: 0.2 },
-      ])
-    );
-    expect(res.status).toBe(200);
-    expect(created.createArticle).toHaveBeenCalledTimes(1);
-    const stored = created.createArticle.mock.calls[0]![0].toolMentions;
-    expect(stored).toEqual([
-      { tool: "GitHub Copilot", raw_tool: "VS Code Copilot", context: "c", sentiment: 0.4, relevance: 0.9 },
-      { tool: "Unlisted Tool", raw_tool: "Unlisted Tool", context: "d", sentiment: 0, relevance: 0.2 },
-    ]);
-  });
-});
 
 describe("toolMentionName / toolMentionNames read both shapes (#434)", () => {
   it.each([
@@ -98,7 +34,7 @@ describe("toolMentionName / toolMentionNames read both shapes (#434)", () => {
     expect(toolMentionName(mention)).toBe(expected);
   });
 
-  it("joins a mixed array for the admin edit field and ignores a non-array", () => {
+  it("joins a mixed array and ignores a non-array", () => {
     expect(toolMentionNames(["Cursor", { tool: "GitHub Copilot", raw_tool: "Copilot" }, {}]).join(", ")).toBe(
       "Cursor, GitHub Copilot"
     );
