@@ -7,7 +7,6 @@ import { and, asc, desc, eq, inArray, or, sql } from "drizzle-orm";
 import { getDb } from "../connection";
 import { type NewTool, type Tool, tools } from "../schema";
 import { BaseRepository, type QueryOptions } from "./base.repository";
-import { licenceAllowsActivationSql } from "./licence-review";
 
 interface ToolData {
   id: string;
@@ -238,13 +237,6 @@ export class ToolsRepository extends BaseRepository<ToolData> {
   }
 
   /**
-   * Update tool
-   */
-  async update(id: string, data: Partial<ToolData>): Promise<ToolData | null> {
-    return this.updateInDb(id, data);
-  }
-
-  /**
    * Delete tool
    */
   async delete(id: string): Promise<boolean> {
@@ -357,7 +349,7 @@ export class ToolsRepository extends BaseRepository<ToolData> {
     const db = getDb();
     if (!db) throw new Error("Database not connected");
 
-    // #290: match the row by its UUID, as `updateInDb` does; `data->>'id'` matched
+    // #290: match the row by its UUID, as `deleteFromDb` does; `data->>'id'` matched
     // nothing for a row with no `data.id`, so that row was never scored.
     const existing = await this.findByIdFromDb(id);
     if (!existing?.db_id) return null;
@@ -505,45 +497,6 @@ export class ToolsRepository extends BaseRepository<ToolData> {
     const firstResult = results[0];
     if (!firstResult) throw new Error("Failed to create tool");
     return this.mapDbToolToData(firstResult);
-  }
-
-  private async updateInDb(id: string, data: Partial<ToolData>): Promise<ToolData | null> {
-    const db = getDb();
-    if (!db) throw new Error("Database not connected");
-
-    const existing = await this.findByIdFromDb(id);
-    if (!existing) return null;
-
-    const { slug, name, category, status, company_id, ...rest } = data;
-    // #288: the read mapping spreads the JSONB over the columns, so a column field
-    // written to the column only would read back stale. Write it to both.
-    const columns = {
-      ...(slug && { slug }),
-      ...(name && { name }),
-      ...(category && { category }),
-      ...(status && { status }),
-    };
-
-    const updateData: Partial<Tool> = {
-      ...columns,
-      ...(company_id && { companyId: company_id }),
-      data: { ...existing, ...rest, ...columns },
-      updatedAt: new Date(),
-    };
-
-    // #288: match the row the lookup found by its UUID; a row with no `data.id`
-    // (the lookup's UUID fallback) matched nothing under `data->>'id'`.
-    // #453: a write of status active matches only a row already active or one whose stored
-    // licence review allows activation, so a pending review set after the read writes nothing.
-    const byId = eq(tools.id, existing.db_id ?? id);
-    const where =
-      status === "active"
-        ? and(byId, sql`(${tools.status} = 'active' OR ${sql.raw(licenceAllowsActivationSql(`"tools"."data"`))})`)
-        : byId;
-    const results = await db.update(tools).set(updateData).where(where).returning();
-
-    const firstResult = results[0];
-    return firstResult ? this.mapDbToolToData(firstResult) : null;
   }
 
   private async deleteFromDb(id: string): Promise<boolean> {

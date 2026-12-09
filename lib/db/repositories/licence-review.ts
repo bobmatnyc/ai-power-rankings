@@ -2,8 +2,8 @@
  * Licence-review activation gate (#453).
  *
  * Why: a model row whose licence still needs the owner's review must not go live. Two paths
- *   can make a row `active` (lifecycle `--set-status`, metrics `--activate`; the admin PUT was
- *   removed with the site admin, ar-Tfi); each
+ *   can make a row `active` (lifecycle `--set-status`, metrics `--activate`; the admin PUT and
+ *   its `ToolsRepository.update` write were removed with the site admin, ar-Tfi); each
  *   asks this module, in the planner and again in its UPDATE, so a row that changed after
  *   planning still cannot activate.
  * What: `licenceActivationRefusal` reads a stored `data.modelSeed` and answers why it may not
