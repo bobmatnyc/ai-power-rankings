@@ -299,6 +299,8 @@ export function SignInButton({ children }: { children: ReactNode }) {
 }
 
 // Mock UserButton component for development (ar-Tfi: the admin link went with the site admin)
+// The prop stays in the signature so callers that pass it still type-check; nothing reads it now.
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
 export function UserButton(_props: { afterSignOutUrl?: string }) {
   const context = useNoAuthContext();
   const [isOpen, setIsOpen] = useState(false);

@@ -67,7 +67,7 @@ const LOCALE_PAGES: Record<string, RouteAccess> = {
 };
 
 /** Under an unknown locale segment no page pattern applies (ar-Tfi: none is protected). */
-function unknownLocaleClass(_suffix: string): RouteAccess {
+function unknownLocaleClass(): RouteAccess {
   return "default";
 }
 
@@ -120,7 +120,7 @@ describe("#226: classification snapshot of every known route", () => {
     }
   }
   for (const suffix of Object.keys(LOCALE_PAGES)) {
-    cases.push([`/xx${suffix}`, unknownLocaleClass(suffix)]);
+    cases.push([`/xx${suffix}`, unknownLocaleClass()]);
   }
   for (const [path, access] of Object.entries(OTHER_ROUTES)) cases.push([path, access]);
 
