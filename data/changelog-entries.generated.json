@@ -99,10 +99,21 @@
     "changeType": "fix"
   },
   {
+    "id": "unreleased-c1841e2a05ce",
+    "version": "Unreleased",
+    "date": "2026-12-09T09:02:05.468Z",
+    "dateSource": "build",
+    "section": "Fixed",
+    "scope": "ingestion",
+    "title": "daily news ingestion no longer trusts a search-provider date on its own, and /api/tools/[slug]/json no longer lists…",
+    "description": "daily news ingestion no longer trusts a search-provider date on its own, and `/api/tools/[slug]/json` no longer lists archived articles. On 2026-12-09 three 2025 OpenAI posts went live dated 2026-12-02 (archived 08:19Z). A search date is now checked against the article page (structured data, meta tags, a same-day `<time>` element, or the Jina `publishedTime`), or the candidate is rejected and counted as `skipped_unverified_date`, with `unverifiedSearchDate` in the run summary. A stale date is rejected in every pass, and a recency candidate whose dates are all stale is rejected. No automated candidate reaches the published-date fallback; the insert uses the gate's clock. The Jina page date is kept in `metadata.pagePublishedTime`, so manual admin ingest is unchanged. The tools JSON route filters to active articles, and `searchByToolName` no longer leaks archived rows through an OR-precedence error (`lib/db/repositories/news.ts`). Scoring thresholds, queries, the prefilter, manual ingest and the schema are unchanged. Tests: `tests/unit/search-date-verification-536.test.ts`, `search-date-pipeline-536`, `jina-page-date-536`, `tool-json-active-articles-536`, `admin-analyze-jina-date-536` (#536)",
+    "changeType": "fix"
+  },
+  {
     "id": "unreleased-d212566c4f8f",
     "version": "Unreleased",
-    "date": "2026-12-08T21:35:16.864Z",
-    "dateSource": "build",
+    "date": "2026-12-08T21:49:25.000Z",
+    "dateSource": "commit",
     "section": "Fixed",
     "scope": "ingestion",
     "title": "daily news discovery drops index pages and off-topic recency results before any LLM call",
@@ -112,8 +123,8 @@
   {
     "id": "unreleased-d179c4c2887a",
     "version": "Unreleased",
-    "date": "2026-12-03T08:39:50.274Z",
-    "dateSource": "build",
+    "date": "2026-12-03T08:49:05.000Z",
+    "dateSource": "commit",
     "section": "Fixed",
     "scope": "ingestion",
     "title": "daily news ingestion no longer publishes an article whose body was a cookie-consent wall",

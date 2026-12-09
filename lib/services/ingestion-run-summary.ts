@@ -53,7 +53,10 @@ export interface IngestionRunCounts {
   droppedIndexPage: number;
   /** #537: recency-pass results naming no tracked tool or AI-coding term, dropped before any LLM call. */
   droppedOffTopic: number;
+  /** Stale at the freshness gate, plus (#536) candidates whose article date refuted the search date at insert. */
   stale: number;
+  /** #536: candidates no article date confirmed (search-dated only, undated window, page unreadable); not inserted. */
+  unverifiedSearchDate: number;
   /** Candidates left after the freshness filter. */
   candidates: number;
   urlDuplicates: number;
@@ -198,6 +201,7 @@ export function emptyRunCounts(): IngestionRunCounts {
     droppedIndexPage: 0, // #537
     droppedOffTopic: 0, // #537
     stale: 0,
+    unverifiedSearchDate: 0, // #536
     candidates: 0,
     urlDuplicates: 0,
     previouslyRejected: 0, // #476

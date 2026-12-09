@@ -27,6 +27,12 @@ import {
 } from "@/lib/article-summary";
 import { jinaReaderService } from "./jina-reader.service";
 import { assertArticleBody } from "./article-body-guard"; // #477
+import {
+  extractPagePublishedDate,
+  PAGE_DATE_UNAVAILABLE,
+  type PageDateSignal,
+  parsePageDate,
+} from "./page-published-date"; // #536
 import { mapToolMentionsToCatalogue, type ToolMappingReport } from "./tool-mention-catalogue"; // #187
 
 // Validation schemas
@@ -118,6 +124,15 @@ type AIAnalysisResult = z.infer<typeof AIAnalysisSchema>;
 
 /** An analysis with the model id and the catalogue mapping report (#187). */
 type AnalyzedArticle = AIAnalysisResult & { model: string; toolMapping: ToolMappingReport };
+/**
+ * #536: `pageDate` is the date the fetched page states; null when it names
+ * none; PAGE_DATE_UNAVAILABLE when Jina gave no date and the raw page fetch failed.
+ */
+type UrlExtraction = {
+  content: string;
+  links: Array<{ href: string; text: string }>;
+  pageDate: PageDateSignal;
+};
 
 /**
  * Content Extraction Service
@@ -127,7 +142,7 @@ export class ContentExtractor {
    * Extract content from URL
    * Uses Jina Reader API with fallback to basic HTML fetch
    */
-  async extractFromUrl(url: string): Promise<{ content: string; links: Array<{ href: string; text: string }> }> {
+  async extractFromUrl(url: string): Promise<UrlExtraction> {
     const result = await this.extractRawFromUrl(url);
     // #477: every URL ingest path (automated run, ArticleIngestionService, admin
     // route via ArticleDatabaseService) reaches here; refuse an empty or banner body.
@@ -135,9 +150,7 @@ export class ContentExtractor {
     return result;
   }
 
-  private async extractRawFromUrl(
-    url: string
-  ): Promise<{ content: string; links: Array<{ href: string; text: string }> }> {
+  private async extractRawFromUrl(url: string): Promise<UrlExtraction> {
     console.log(`[ContentExtractor] Fetching content from URL: ${url}`);
 
     // Try Jina Reader first if available
@@ -153,9 +166,16 @@ export class ContentExtractor {
           });
 
           // Jina returns markdown content without HTML, so no links to extract
+          // #536: Jina's date is its `data.publishedTime`; without one, read the raw page's own date.
+          const jinaDate = result.metadata.pagePublishedTime
+            ? parsePageDate(result.metadata.pagePublishedTime)
+            : null;
           return {
             content: result.content.substring(0, 15000),
             links: [],
+            pageDate: jinaDate
+              ? { value: jinaDate.toISOString(), strength: "structured" }
+              : await this.fetchPageDate(url),
           };
         }
       } catch (error) {
@@ -170,19 +190,7 @@ export class ContentExtractor {
     // Fallback: Basic HTML fetch
     try {
       console.log("[ContentExtractor] Using basic HTML fetch");
-      const response = await fetch(url, {
-        headers: {
-          "User-Agent": "Mozilla/5.0 (compatible; AINewsBot/1.0; +https://ai-power-ranking.com)",
-          Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-        },
-        signal: AbortSignal.timeout(15_000),
-      });
-
-      if (!response.ok) {
-        throw new Error(`Failed to fetch URL: ${response.status} ${response.statusText}`);
-      }
-
-      const html = await response.text();
+      const html = await this.fetchHtml(url); // #536: shared with fetchPageDate
 
       // Extract links BEFORE stripping HTML
       const links = this.extractLinksFromHtml(html);
@@ -194,13 +202,48 @@ export class ContentExtractor {
       // Limit content length for processing
       return {
         content: content.substring(0, 15000),
-        links: links.slice(0, 50) // Limit to 50 most important links
+        links: links.slice(0, 50), // Limit to 50 most important links
+        pageDate: extractPagePublishedDate(html), // #536: checked against the search date at insert
       };
     } catch (error) {
       console.error(`[ContentExtractor] Error fetching URL: ${error}`);
       throw new Error(
         `Failed to extract content from URL: ${error instanceof Error ? error.message : "Unknown error"}`
       );
+    }
+  }
+
+  /** Fetches the raw page HTML; throws on a network error or a non-2xx status. */
+  private async fetchHtml(url: string): Promise<string> {
+    const response = await fetch(url, {
+      headers: {
+        "User-Agent": "Mozilla/5.0 (compatible; AINewsBot/1.0; +https://ai-power-ranking.com)",
+        Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+      },
+      signal: AbortSignal.timeout(15_000),
+    });
+
+    if (!response.ok) {
+      throw new Error(`Failed to fetch URL: ${response.status} ${response.statusText}`);
+    }
+
+    return response.text();
+  }
+
+  /**
+   * #536: the Jina path's page-date read. A failed fetch returns
+   * PAGE_DATE_UNAVAILABLE, never null, so the resolver rejects an automated
+   * candidate instead of trusting its LLM date alone.
+   */
+  private async fetchPageDate(url: string): Promise<PageDateSignal> {
+    try {
+      return extractPagePublishedDate(await this.fetchHtml(url));
+    } catch (error) {
+      console.warn(
+        "[ContentExtractor] Page date fetch failed after Jina read:",
+        error instanceof Error ? error.message : "Unknown error"
+      );
+      return PAGE_DATE_UNAVAILABLE;
     }
   }
 
@@ -1174,6 +1217,7 @@ export class ArticleIngestionService {
       let content: string = "";
       let sourceUrl: string | undefined;
       let extractedLinks: Array<{ href: string; text: string }> = [];
+      let pageDate: PageDateSignal = null; // #536
 
       switch (input.type) {
         case "url":
@@ -1184,6 +1228,7 @@ export class ArticleIngestionService {
           const urlResult = await this.contentExtractor.extractFromUrl(input.input);
           content = urlResult.content;
           extractedLinks = urlResult.links;
+          pageDate = urlResult.pageDate; // #536
           break;
         case "file":
           if (!input.mimeType || !input.fileName || !input.input) {
@@ -1296,6 +1341,7 @@ export class ArticleIngestionService {
               toolMapping: analysis.toolMapping, // #187: lets identifyNewEntities skip unmapped names
               company_mentions: analysis.company_mentions,
               published_date: analysis.published_date,
+              page_published_date: pageDate, // #536: read by the resolver in ArticleDatabaseService
             },
             // Intentionally omit predictedChanges/newTools/newCompanies here.
             // ArticleDatabaseService recomputes them against the FULL tools table

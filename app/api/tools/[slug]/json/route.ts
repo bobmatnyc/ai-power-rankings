@@ -177,7 +177,8 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
         .select()
         .from(articles)
         // #434: string, {tool} and {name} mentions all match.
-        .where(toolMentionMatches(articles.toolMentions, tool.name))
+        // #536: exclude non-active articles (the `status = 'active'` predicate /api/news reads under).
+        .where(and(eq(articles.status, "active"), toolMentionMatches(articles.toolMentions, tool.name)))
         .orderBy(desc(articles.publishedDate))
         .limit(20);
 

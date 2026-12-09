@@ -52,6 +52,8 @@ describe("resolveEffectivePublishedDate (#132)", () => {
    * The case a "fall back to now() whenever the article date is unusable" fix
    * gets wrong. An unparseable model output is a missing signal, not evidence
    * the article is new — a usable provider date still outranks the run clock.
+   * #536: a manual ingest (no discoveredVia); an automated candidate is rejected
+   * instead — see tests/unit/search-date-verification-536.test.ts.
    */
   it("falls to the Tavily date when the LLM date is unparseable, not to now()", () => {
     const searchDate = daysBefore(4);
@@ -59,8 +61,6 @@ describe("resolveEffectivePublishedDate (#132)", () => {
     const resolved = resolveEffectivePublishedDate({
       articleDate: "not a date at all",
       searchDate,
-      discoveredVia: "recency",
-      discoveredAt: NOW,
       nowMs: NOW,
     });
 
@@ -76,11 +76,10 @@ describe("resolveEffectivePublishedDate (#132)", () => {
   it("treats an undefined LLM date as no signal", () => {
     const searchDate = daysBefore(4);
 
+    // #536: manual-ingest shape; see the note on the previous case.
     const resolved = resolveEffectivePublishedDate({
       articleDate: undefined,
       searchDate,
-      discoveredVia: "window",
-      discoveredAt: NOW,
       nowMs: NOW,
     });
 
@@ -91,10 +90,10 @@ describe("resolveEffectivePublishedDate (#132)", () => {
   it("rejects an LLM date more than a day in the future", () => {
     const searchDate = daysBefore(4);
 
+    // #536: manual-ingest shape; see the note on the unparseable-date case.
     const resolved = resolveEffectivePublishedDate({
       articleDate: hoursAfter(72),
       searchDate,
-      discoveredVia: "window",
       nowMs: NOW,
     });
 
@@ -116,10 +115,39 @@ describe("resolveEffectivePublishedDate (#132)", () => {
     expect(resolved.date.toISOString()).toBe(articleDate);
   });
 
-  it("uses the run's discovery time for a recency candidate when both dates are stale", () => {
+  // #536: a stale recency candidate once got the run clock and was inserted as new.
+  it("rejects a recency candidate as stale when both dates are stale", () => {
+    expect(() =>
+      resolveEffectivePublishedDate({
+        articleDate: daysBefore(40),
+        searchDate: daysBefore(30),
+        discoveredVia: "recency",
+        discoveredAt: NOW,
+        nowMs: NOW,
+      })
+    ).toThrow(
+      // #536: the article's own date decides, so it is the one reported.
+      expect.objectContaining({ reason: "stale_article_date", articleDate: daysBefore(40) })
+    );
+  });
+
+  it("rejects a recency candidate as stale when its only date is a stale search date", () => {
+    expect(() =>
+      resolveEffectivePublishedDate({
+        articleDate: undefined,
+        searchDate: daysBefore(30),
+        discoveredVia: "recency",
+        discoveredAt: NOW,
+        nowMs: NOW,
+      })
+    ).toThrow(expect.objectContaining({ reason: "stale_article_date" }));
+  });
+
+  // #536: no date at all is not evidence of staleness; the recency pass's last-24h assertion stands.
+  it("uses the run's discovery time for a recency candidate with no date at all", () => {
     const resolved = resolveEffectivePublishedDate({
-      articleDate: daysBefore(40),
-      searchDate: daysBefore(30),
+      articleDate: undefined,
+      searchDate: undefined,
       discoveredVia: "recency",
       discoveredAt: NOW,
       nowMs: NOW,
@@ -131,44 +159,39 @@ describe("resolveEffectivePublishedDate (#132)", () => {
 
   /**
    * The guard against manufacturing freshness. A window-pass candidate carries
-   * no independent last-24h assertion, so a stale pair falls to the pre-#132
-   * fallback — never to the run clock.
+   * no independent last-24h assertion, so a stale pair never gets the run clock.
+   * #536: nor the fallback; it is rejected as stale.
    */
-  it("falls back rather than using discovery time for a stale window candidate", () => {
-    const searchDate = daysBefore(30);
-
-    const resolved = resolveEffectivePublishedDate({
-      articleDate: daysBefore(40),
-      searchDate,
-      discoveredVia: "window",
-      discoveredAt: NOW,
-      nowMs: NOW,
-    });
-
-    expect(resolved.source).toBe("fallback");
-    expect(resolved.date.toISOString()).toBe(searchDate);
+  it("rejects a stale window candidate rather than using discovery time", () => {
+    expect(() =>
+      resolveEffectivePublishedDate({
+        articleDate: daysBefore(40),
+        searchDate: daysBefore(30),
+        discoveredVia: "window",
+        discoveredAt: NOW,
+        nowMs: NOW,
+      })
+    ).toThrow(expect.objectContaining({ reason: "stale_article_date" }));
   });
 
-  it("falls back for a recency candidate with no usable discovery time", () => {
-    const searchDate = daysBefore(30);
-
-    const resolved = resolveEffectivePublishedDate({
-      articleDate: null,
-      searchDate,
-      discoveredVia: "recency",
-      discoveredAt: "not a date",
-      nowMs: NOW,
-    });
-
-    expect(resolved.source).toBe("fallback");
-    expect(resolved.date.toISOString()).toBe(searchDate);
+  // #536: an automated candidate never reaches the fallback; with no date and no clock it is unverified.
+  it("rejects a dateless recency candidate with no usable discovery time", () => {
+    expect(() =>
+      resolveEffectivePublishedDate({
+        articleDate: null,
+        searchDate: undefined,
+        discoveredVia: "recency",
+        discoveredAt: "not a date",
+        nowMs: NOW,
+      })
+    ).toThrow(expect.objectContaining({ reason: "unverified_search_date" }));
   });
 
-  it("stamps now() through the fallback when no signal exists at all", () => {
+  // #536: the fallback still stamps now() for a manual ingest with no date.
+  it("stamps now() through the fallback for a manual ingest with no date", () => {
     const resolved = resolveEffectivePublishedDate({
       articleDate: undefined,
       searchDate: undefined,
-      discoveredVia: "window",
       nowMs: NOW,
     });
 

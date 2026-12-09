@@ -271,6 +271,7 @@ export const REJECTION_REASON_CODES = Object.freeze([
   "low_avg",
   "low_relevance_and_avg",
   "summary_rejected",
+  "unverified_date", // #536: search date only, the article page named no date
   "ingest_failed",
   "other",
 ]);
@@ -289,6 +290,7 @@ const OUTCOME_REASON_CODES = new Map([
   ["assessment_failed", "assessment_failed"],
   ["quality_rejected_unexpanded", "teaser_unexpanded"],
   ["summary_rejected", "summary_rejected"],
+  ["skipped_unverified_date", "unverified_date"], // #536
   ["ingest_failed", "ingest_failed"],
 ]);
 
