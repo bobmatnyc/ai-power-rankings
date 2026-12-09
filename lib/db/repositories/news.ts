@@ -449,7 +449,9 @@ export class NewsRepository {
           and(
             eq(articles.status, "active"),
             // #434: match string, {tool} and {name} mentions; {tool} objects never matched before.
-            sql`${toolMentionMatches(articles.toolMentions, toolName)} OR ${articles.title} ILIKE ${`%${toolName}%`}`
+            // #536: exclude non-active articles. Parenthesised: `and()` does not wrap its
+            // conditions, so a bare OR here let an archived row in through the title match.
+            sql`(${toolMentionMatches(articles.toolMentions, toolName)} OR ${articles.title} ILIKE ${`%${toolName}%`})`
           )
         )
         .orderBy(desc(articles.publishedDate))
