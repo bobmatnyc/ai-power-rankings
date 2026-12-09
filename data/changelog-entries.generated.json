@@ -101,8 +101,8 @@
   {
     "id": "unreleased-c1841e2a05ce",
     "version": "Unreleased",
-    "date": "2026-12-09T09:02:05.468Z",
-    "dateSource": "build",
+    "date": "2026-12-09T09:26:28.000Z",
+    "dateSource": "commit",
     "section": "Fixed",
     "scope": "ingestion",
     "title": "daily news ingestion no longer trusts a search-provider date on its own, and /api/tools/[slug]/json no longer lists…",
