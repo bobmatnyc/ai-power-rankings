@@ -15,6 +15,7 @@
  */
 
 import { validatePublishedDate } from "@/lib/types/article-analysis";
+import type { PagePublishedDate } from "./page-published-date";
 import type { DiscoveredVia } from "./tavily-search.service";
 
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
@@ -43,12 +44,35 @@ export interface EffectivePublishedDate {
   source: PublishedDateSource;
 }
 
+/**
+ * #536: why an automated candidate's date was refused. `stale_article_date`:
+ * the article's own date is outside the window. `unverified_search_date`: only
+ * the search provider dated the candidate and the article named no date.
+ */
+export type PublishedDateRejectionReason = "stale_article_date" | "unverified_search_date";
+
+/** #536: a typed refusal thrown before insert; nothing has been written. */
+export class PublishedDateRejectedError extends Error {
+  readonly reason: PublishedDateRejectionReason;
+  /** ISO article date for `stale_article_date`; null otherwise. */
+  readonly articleDate: string | null;
+
+  constructor(reason: PublishedDateRejectionReason, articleDate: Date | null, detail: string) {
+    super(`published_date_rejected: ${reason} (${detail})`);
+    this.name = "PublishedDateRejectedError";
+    this.reason = reason;
+    this.articleDate = articleDate ? articleDate.toISOString() : null;
+  }
+}
+
 export interface ResolvePublishedDateInput {
   /** `analysis.published_date` — read by the LLM out of the article text. */
   articleDate?: string | null;
   /** `metadata.publishedDate` — the search provider's self-reported date. */
   searchDate?: string | null;
-  /** Which discovery pass found this candidate. */
+  /** #536: the date the fetched article page states, when the page was HTML or Jina metadata. */
+  pageDate?: PagePublishedDate | null;
+  /** Which discovery pass found this candidate. Set only by the automated pipeline. */
   discoveredVia?: DiscoveredVia;
   /** The run's discovery time, as stamped when the freshness gate ran. */
   discoveredAt?: string | number | Date | null;
@@ -80,6 +104,21 @@ function isUsableDate(ms: number, nowMs: number, windowDays: number): boolean {
   return ageMs <= windowDays * MS_PER_DAY;
 }
 
+/** #536: a real timestamp no more than FUTURE_SKEW_MS ahead of `nowMs`; a later one is a bad extraction. */
+function isPastDate(ms: number, nowMs: number): boolean {
+  return !Number.isNaN(ms) && nowMs - ms >= -FUTURE_SKEW_MS;
+}
+
+/** #536: an article date inside the window wins; outside it the candidate is stale. */
+function articleDateInWindow(ms: number, nowMs: number, windowDays: number): EffectivePublishedDate {
+  if (isUsableDate(ms, nowMs, windowDays)) return { date: new Date(ms), source: "article" };
+  throw new PublishedDateRejectedError(
+    "stale_article_date",
+    new Date(ms),
+    `article date outside ${windowDays}d window`
+  );
+}
+
 /**
  * Why: See this file's header — the pre-#132 `||` made the search provider's
  * date unconditionally authoritative over the article's own text.
@@ -96,7 +135,15 @@ function isUsableDate(ms: number, nowMs: number, windowDays: number): boolean {
  *   4. `fallback` — `validatePublishedDate` over whatever exists, in the
  *      pre-#132 order (search date, then article date). This preserves today's
  *      behavior exactly for a window candidate whose every signal is stale.
- * Test: `resolveEffectivePublishedDate` cases in published-date-resolver.test.ts.
+ * #536: for an automated candidate (`discoveredVia` set) two checks apply.
+ * A `structured` page date runs before rule 1, because a named publication
+ * field outranks the LLM's reading of the text. Rule 2 never returns
+ * `search`: the article must confirm it, by the LLM date, then a
+ * `time_element` page date. A confirming date inside the window wins as
+ * `article`; one outside it throws `stale_article_date`; no article date
+ * throws `unverified_search_date`. A manual ingest is unchanged.
+ * Test: `resolveEffectivePublishedDate` cases in published-date-resolver.test.ts;
+ * `tests/unit/search-date-verification-536.test.ts`.
  */
 export function resolveEffectivePublishedDate(
   input: ResolvePublishedDateInput
@@ -106,9 +153,18 @@ export function resolveEffectivePublishedDate(
     searchDate,
     discoveredVia,
     discoveredAt,
+    pageDate,
     nowMs = Date.now(),
     windowDays = RESOLVER_WINDOW_DAYS,
   } = input;
+  // #536: only the automated pipeline sets discoveredVia; its publishedDate is the search provider's.
+  const automated = discoveredVia !== undefined;
+
+  // #536: a named publication-date field on the page outranks every other signal.
+  if (automated && pageDate?.strength === "structured") {
+    const pageMs = parseMs(pageDate.value);
+    if (isPastDate(pageMs, nowMs)) return articleDateInWindow(pageMs, nowMs, windowDays);
+  }
 
   const articleMs = parseMs(articleDate);
   if (isUsableDate(articleMs, nowMs, windowDays)) {
@@ -117,7 +173,19 @@ export function resolveEffectivePublishedDate(
 
   const searchMs = parseMs(searchDate);
   if (isUsableDate(searchMs, nowMs, windowDays)) {
-    return { date: new Date(searchMs), source: "search" };
+    if (!automated) return { date: new Date(searchMs), source: "search" };
+    // #536: a search date is never trusted alone; the article must date itself.
+    const timeMs = pageDate?.strength === "time_element" ? parseMs(pageDate.value) : Number.NaN;
+    for (const confirmingMs of [articleMs, timeMs]) {
+      if (isPastDate(confirmingMs, nowMs)) {
+        return articleDateInWindow(confirmingMs, nowMs, windowDays);
+      }
+    }
+    throw new PublishedDateRejectedError(
+      "unverified_search_date",
+      null,
+      `search date ${new Date(searchMs).toISOString()} with no article date`
+    );
   }
 
   if (discoveredVia === "recency") {

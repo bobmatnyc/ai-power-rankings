@@ -269,6 +269,8 @@ export class ArticleDatabaseService {
         const effectivePublishedDate = resolveEffectivePublishedDate({
           articleDate: analysis.published_date,
           searchDate: input.metadata?.publishedDate,
+          // #536: the fetched page's own date; confirms or refutes the search date.
+          pageDate: analysis.page_published_date ?? null,
           discoveredVia: input.metadata?.discoveredVia,
           discoveredAt: input.metadata?.discoveredAt,
           // #132: undefined for a manual ingest, where the resolver falls back

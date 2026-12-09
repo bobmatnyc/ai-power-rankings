@@ -44,7 +44,7 @@ import {
   type DiscoveredVia,
   type TavilySearchResult,
 } from "./tavily-search.service";
-import type { PublishedDateSource } from "./published-date-resolver";
+import { PublishedDateRejectedError, type PublishedDateSource } from "./published-date-resolver";
 import {
   ArticleQualityService,
   type QualityAssessment,
@@ -308,6 +308,8 @@ export type CandidateOutcomeKind =
   | "skipped_off_topic"
   // #180: the generated summary failed validation twice; `reason` names the failed checks.
   | "summary_rejected"
+  // #536: only the search provider dated it and the article page named no date; not inserted.
+  | "skipped_unverified_date"
   | "ingest_failed"
   | "ingested";
 
@@ -1846,6 +1848,25 @@ export class AutomatedIngestionService {
           }
           // #477: the re-extracted body is empty or boilerplate. A candidate-level
           // extraction failure, not a run error; nothing was inserted.
+          // #536: the article's own date refuted or failed to confirm the search date.
+          // Nothing was inserted. A stale article date counts as stale, as at the gate.
+          if (error instanceof PublishedDateRejectedError) {
+            loggers.api.warn("[AutomatedIngestion] Published date rejected", {
+              url: article.url,
+              reason: error.reason,
+              articleDate: error.articleDate,
+            });
+            articlesSkipped++;
+            if (error.reason === "stale_article_date") {
+              articlesSkippedStale++;
+              runCounts.stale++;
+              recordOutcome(article, "skipped_stale", error.message);
+            } else {
+              runCounts.unverifiedSearchDate++;
+              recordOutcome(article, "skipped_unverified_date", error.message);
+            }
+            continue;
+          }
           if (error instanceof ArticleBodyRejectedError) {
             loggers.api.warn("[AutomatedIngestion] Article body rejected", {
               url: article.url,

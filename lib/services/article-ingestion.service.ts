@@ -27,6 +27,11 @@ import {
 } from "@/lib/article-summary";
 import { jinaReaderService } from "./jina-reader.service";
 import { assertArticleBody } from "./article-body-guard"; // #477
+import {
+  extractPagePublishedDate,
+  type PagePublishedDate,
+  parsePageDate,
+} from "./page-published-date"; // #536
 import { mapToolMentionsToCatalogue, type ToolMappingReport } from "./tool-mention-catalogue"; // #187
 
 // Validation schemas
@@ -118,6 +123,12 @@ type AIAnalysisResult = z.infer<typeof AIAnalysisSchema>;
 
 /** An analysis with the model id and the catalogue mapping report (#187). */
 type AnalyzedArticle = AIAnalysisResult & { model: string; toolMapping: ToolMappingReport };
+/** #536: `pageDate` is the date the fetched page states; null when it names none. */
+type UrlExtraction = {
+  content: string;
+  links: Array<{ href: string; text: string }>;
+  pageDate: PagePublishedDate | null;
+};
 
 /**
  * Content Extraction Service
@@ -127,7 +138,7 @@ export class ContentExtractor {
    * Extract content from URL
    * Uses Jina Reader API with fallback to basic HTML fetch
    */
-  async extractFromUrl(url: string): Promise<{ content: string; links: Array<{ href: string; text: string }> }> {
+  async extractFromUrl(url: string): Promise<UrlExtraction> {
     const result = await this.extractRawFromUrl(url);
     // #477: every URL ingest path (automated run, ArticleIngestionService, admin
     // route via ArticleDatabaseService) reaches here; refuse an empty or banner body.
@@ -135,9 +146,7 @@ export class ContentExtractor {
     return result;
   }
 
-  private async extractRawFromUrl(
-    url: string
-  ): Promise<{ content: string; links: Array<{ href: string; text: string }> }> {
+  private async extractRawFromUrl(url: string): Promise<UrlExtraction> {
     console.log(`[ContentExtractor] Fetching content from URL: ${url}`);
 
     // Try Jina Reader first if available
@@ -153,9 +162,14 @@ export class ContentExtractor {
           });
 
           // Jina returns markdown content without HTML, so no links to extract
+          // #536: Jina's metadata date is the page's published_time field.
+          const jinaDate = result.metadata.publishedDate
+            ? parsePageDate(result.metadata.publishedDate)
+            : null;
           return {
             content: result.content.substring(0, 15000),
             links: [],
+            pageDate: jinaDate ? { value: jinaDate.toISOString(), strength: "structured" } : null,
           };
         }
       } catch (error) {
@@ -194,7 +208,8 @@ export class ContentExtractor {
       // Limit content length for processing
       return {
         content: content.substring(0, 15000),
-        links: links.slice(0, 50) // Limit to 50 most important links
+        links: links.slice(0, 50), // Limit to 50 most important links
+        pageDate: extractPagePublishedDate(html), // #536: checked against the search date at insert
       };
     } catch (error) {
       console.error(`[ContentExtractor] Error fetching URL: ${error}`);
@@ -1174,6 +1189,7 @@ export class ArticleIngestionService {
       let content: string = "";
       let sourceUrl: string | undefined;
       let extractedLinks: Array<{ href: string; text: string }> = [];
+      let pageDate: PagePublishedDate | null = null; // #536
 
       switch (input.type) {
         case "url":
@@ -1184,6 +1200,7 @@ export class ArticleIngestionService {
           const urlResult = await this.contentExtractor.extractFromUrl(input.input);
           content = urlResult.content;
           extractedLinks = urlResult.links;
+          pageDate = urlResult.pageDate; // #536
           break;
         case "file":
           if (!input.mimeType || !input.fileName || !input.input) {
@@ -1296,6 +1313,7 @@ export class ArticleIngestionService {
               toolMapping: analysis.toolMapping, // #187: lets identifyNewEntities skip unmapped names
               company_mentions: analysis.company_mentions,
               published_date: analysis.published_date,
+              page_published_date: pageDate, // #536: read by the resolver in ArticleDatabaseService
             },
             // Intentionally omit predictedChanges/newTools/newCompanies here.
             // ArticleDatabaseService recomputes them against the FULL tools table

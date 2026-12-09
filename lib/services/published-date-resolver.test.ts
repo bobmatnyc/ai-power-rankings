@@ -52,6 +52,8 @@ describe("resolveEffectivePublishedDate (#132)", () => {
    * The case a "fall back to now() whenever the article date is unusable" fix
    * gets wrong. An unparseable model output is a missing signal, not evidence
    * the article is new — a usable provider date still outranks the run clock.
+   * #536: a manual ingest (no discoveredVia); an automated candidate is rejected
+   * instead — see tests/unit/search-date-verification-536.test.ts.
    */
   it("falls to the Tavily date when the LLM date is unparseable, not to now()", () => {
     const searchDate = daysBefore(4);
@@ -59,8 +61,6 @@ describe("resolveEffectivePublishedDate (#132)", () => {
     const resolved = resolveEffectivePublishedDate({
       articleDate: "not a date at all",
       searchDate,
-      discoveredVia: "recency",
-      discoveredAt: NOW,
       nowMs: NOW,
     });
 
@@ -76,11 +76,10 @@ describe("resolveEffectivePublishedDate (#132)", () => {
   it("treats an undefined LLM date as no signal", () => {
     const searchDate = daysBefore(4);
 
+    // #536: manual-ingest shape; see the note on the previous case.
     const resolved = resolveEffectivePublishedDate({
       articleDate: undefined,
       searchDate,
-      discoveredVia: "window",
-      discoveredAt: NOW,
       nowMs: NOW,
     });
 
@@ -91,10 +90,10 @@ describe("resolveEffectivePublishedDate (#132)", () => {
   it("rejects an LLM date more than a day in the future", () => {
     const searchDate = daysBefore(4);
 
+    // #536: manual-ingest shape; see the note on the unparseable-date case.
     const resolved = resolveEffectivePublishedDate({
       articleDate: hoursAfter(72),
       searchDate,
-      discoveredVia: "window",
       nowMs: NOW,
     });
 
