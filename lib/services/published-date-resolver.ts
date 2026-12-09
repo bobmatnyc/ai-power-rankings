@@ -46,7 +46,8 @@ export interface EffectivePublishedDate {
 
 /**
  * #536: why an automated candidate's date was refused. `stale_article_date`:
- * the article's own date is outside the window. `unverified_search_date`: only
+ * the article's own date is outside the window, or (recency pass) every date
+ * the candidate has is; `articleDate` is then the newest of them. `unverified_search_date`: only
  * the search provider dated the candidate and the article named no date.
  */
 export type PublishedDateRejectionReason = "stale_article_date" | "unverified_search_date";
@@ -141,7 +142,9 @@ function articleDateInWindow(ms: number, nowMs: number, windowDays: number): Eff
  * `search`: the article must confirm it, by the LLM date, then a
  * `time_element` page date. A confirming date inside the window wins as
  * `article`; one outside it throws `stale_article_date`; no article date
- * throws `unverified_search_date`. A manual ingest is unchanged.
+ * throws `unverified_search_date`. Rule 3 applies only to a recency candidate
+ * with no date: one whose every date is stale throws `stale_article_date`.
+ * A manual ingest is unchanged.
  * Test: `resolveEffectivePublishedDate` cases in published-date-resolver.test.ts;
  * `tests/unit/search-date-verification-536.test.ts`.
  */
@@ -189,6 +192,16 @@ export function resolveEffectivePublishedDate(
   }
 
   if (discoveredVia === "recency") {
+    // #536: a recency candidate whose every date is stale is stale, not new; only a dateless one gets the run clock.
+    const timeMs = pageDate?.strength === "time_element" ? parseMs(pageDate.value) : Number.NaN;
+    const pastDates = [articleMs, searchMs, timeMs].filter((ms) => isPastDate(ms, nowMs));
+    if (pastDates.length > 0 && !pastDates.some((ms) => isUsableDate(ms, nowMs, windowDays))) {
+      throw new PublishedDateRejectedError(
+        "stale_article_date",
+        new Date(Math.max(...pastDates)),
+        `recency candidate, every date outside ${windowDays}d window`
+      );
+    }
     const discoveredMs = parseMs(discoveredAt);
     if (!Number.isNaN(discoveredMs)) {
       return { date: new Date(discoveredMs), source: "discovery" };

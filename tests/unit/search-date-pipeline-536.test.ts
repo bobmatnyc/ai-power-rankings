@@ -53,14 +53,14 @@ import { loggers } from "../../lib/logger";
 const URL_GPT5 = "https://openai.com/index/introducing-gpt-5-for-developers/";
 const HOUR_MS = 60 * 60 * 1000;
 
-function candidate(discoveredVia: "recency" | "window") {
+function candidate(discoveredVia: "recency" | "window", searchAgeDays = 7) {
   return {
     title: "Introducing GPT-5 for developers",
     url: URL_GPT5,
     description: "Discovery fixture.",
     source: "openai.com",
     // A fresh search-provider date, as Tavily reported for the 2026-12-09 run.
-    publishedDate: new Date(Date.now() - 7 * 24 * HOUR_MS).toISOString(),
+    publishedDate: new Date(Date.now() - searchAgeDays * 24 * HOUR_MS).toISOString(),
     content: "GPT-5 is our best model yet for coding and agentic tasks in the API. ".repeat(12),
     score: 0.9,
     discoveredVia,
@@ -85,12 +85,16 @@ function ingestWithArticleDate(articleDate: string | undefined) {
   });
 }
 
-function newService(discoveredVia: "recency" | "window", ingestArticle: ReturnType<typeof vi.fn>) {
+function newService(
+  discoveredVia: "recency" | "window",
+  ingestArticle: ReturnType<typeof vi.fn>,
+  searchAgeDays = 7
+) {
   const service = new AutomatedIngestionService();
   const internal = service as unknown as Record<string, unknown>;
   internal._tavilySearchService = {
     isConfigured: () => true,
-    searchAINews: vi.fn().mockResolvedValue([candidate(discoveredVia)]),
+    searchAINews: vi.fn().mockResolvedValue([candidate(discoveredVia, searchAgeDays)]),
   };
   internal._braveSearchService = { isAvailable: () => false, searchAINews: vi.fn() };
   internal._articleQualityService = { batchAssess: vi.fn().mockResolvedValue([]) };
@@ -120,6 +124,19 @@ beforeEach(() => {
 describe("automated ingestion - search date verification (#536)", () => {
   it("skips a recency candidate as stale when its article date is from 2025", async () => {
     const service = newService("recency", ingestWithArticleDate("2025-08-07"));
+
+    const result = await service.runDailyDiscovery({ skipQualityCheck: true, maxArticles: 5 });
+
+    expect(result.articlesIngested).toBe(0);
+    expect(result.articlesSkippedStale).toBe(1);
+    expect(outcomes().map((o) => o.outcome)).toEqual(["skipped_stale"]);
+    expect(runSummary().stale).toBe(1);
+    expect(result.errors).toEqual([]);
+  });
+
+  // A stale recency candidate must not be inserted on the run's discovery time.
+  it("skips a recency candidate as stale when its search and article dates are both stale", async () => {
+    const service = newService("recency", ingestWithArticleDate("2025-08-07"), 30);
 
     const result = await service.runDailyDiscovery({ skipQualityCheck: true, maxArticles: 5 });
 

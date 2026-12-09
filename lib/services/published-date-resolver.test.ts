@@ -115,10 +115,38 @@ describe("resolveEffectivePublishedDate (#132)", () => {
     expect(resolved.date.toISOString()).toBe(articleDate);
   });
 
-  it("uses the run's discovery time for a recency candidate when both dates are stale", () => {
+  // #536: a stale recency candidate once got the run clock and was inserted as new.
+  it("rejects a recency candidate as stale when both dates are stale", () => {
+    expect(() =>
+      resolveEffectivePublishedDate({
+        articleDate: daysBefore(40),
+        searchDate: daysBefore(30),
+        discoveredVia: "recency",
+        discoveredAt: NOW,
+        nowMs: NOW,
+      })
+    ).toThrow(
+      expect.objectContaining({ reason: "stale_article_date", articleDate: daysBefore(30) })
+    );
+  });
+
+  it("rejects a recency candidate as stale when its only date is a stale search date", () => {
+    expect(() =>
+      resolveEffectivePublishedDate({
+        articleDate: undefined,
+        searchDate: daysBefore(30),
+        discoveredVia: "recency",
+        discoveredAt: NOW,
+        nowMs: NOW,
+      })
+    ).toThrow(expect.objectContaining({ reason: "stale_article_date" }));
+  });
+
+  // #536: no date at all is not evidence of staleness; the recency pass's last-24h assertion stands.
+  it("uses the run's discovery time for a recency candidate with no date at all", () => {
     const resolved = resolveEffectivePublishedDate({
-      articleDate: daysBefore(40),
-      searchDate: daysBefore(30),
+      articleDate: undefined,
+      searchDate: undefined,
       discoveredVia: "recency",
       discoveredAt: NOW,
       nowMs: NOW,
@@ -148,19 +176,18 @@ describe("resolveEffectivePublishedDate (#132)", () => {
     expect(resolved.date.toISOString()).toBe(searchDate);
   });
 
+  // #536: dateless; a stale date on a recency candidate now rejects it (cases above).
   it("falls back for a recency candidate with no usable discovery time", () => {
-    const searchDate = daysBefore(30);
-
     const resolved = resolveEffectivePublishedDate({
       articleDate: null,
-      searchDate,
+      searchDate: undefined,
       discoveredVia: "recency",
       discoveredAt: "not a date",
       nowMs: NOW,
     });
 
     expect(resolved.source).toBe("fallback");
-    expect(resolved.date.toISOString()).toBe(searchDate);
+    expect(Number.isNaN(resolved.date.getTime())).toBe(false);
   });
 
   it("stamps now() through the fallback when no signal exists at all", () => {
