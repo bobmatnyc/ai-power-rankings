@@ -19,13 +19,10 @@ const LOCALE = `:locale(${locales.join("|")})`;
 
 /**
  * Paths that require a signed-in user. Checked before the public list.
- * `/api/data` and `/api/ai` are admin-only; their handlers also call
- * `requireAdmin()`, and no public page calls them.
+ * `/api/data` and `/api/ai` have no handlers since the site admin was removed
+ * (ar-Tfi); they stay protected so a handler added there later is not public.
  */
 export const PROTECTED_ROUTE_PATTERNS = [
-  "/:locale/admin(.*)",
-  "/:locale/dashboard(.*)",
-  "/api/admin(.*)",
   "/api/data(.*)",
   "/api/ai(.*)",
 ];
@@ -148,8 +145,6 @@ export function routeAccess(req: NextRequest): RouteAccess {
 export const CLERK_PAGE_PATTERNS = [
   "/sign-in(.*)",
   "/sign-up(.*)",
-  "/:locale/admin(.*)",
-  "/:locale/dashboard(.*)",
   "/:locale/sign-in(.*)",
   "/:locale/sign-up(.*)",
   "/:locale/clerk-debug(.*)",
@@ -165,10 +160,10 @@ const isClerkPage = createRouteMatcher(CLERK_PAGE_PATTERNS);
  *   `x-clerk-auth-status` and could not be served from the edge cache. Clerk's
  *   server `auth()` only works on a request that went through the middleware.
  * What: True for every API path (`/api/*`, `/trpc/*`; route handlers call
- *   `auth()` and `requireAdmin()`), every `PROTECTED_ROUTE_PATTERNS` path,
+ *   `auth()` and `requireAuth()`), every `PROTECTED_ROUTE_PATTERNS` path,
  *   and every `CLERK_PAGE_PATTERNS` page. It checks the raw path and up to
  *   three successive decodes of it (more than `routeAccess()`'s one) and
- *   answers true when any form matches, so an encoded admin-looking path
+ *   answers true when any form matches, so an encoded protected path
  *   still runs Clerk: decoding can only add Clerk, never remove it.
  *   Everything else, the public pages, skips Clerk.
  * Test: `tests/unit/middleware-clerk-scope-368.test.ts`.

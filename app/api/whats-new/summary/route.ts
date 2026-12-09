@@ -1,11 +1,10 @@
 /**
  * API Route: What's New Monthly Summary
  * GET: Read a stored summary (public; never generates)
- * POST: Force regeneration (admin only)
+ * Regeneration runs from /api/cron/monthly-summary and scripts/generate-state-of-ai.ts.
  */
 
 import { type NextRequest, NextResponse } from "next/server";
-import { requireAdmin } from "@/lib/api-auth";
 import { cachedJsonResponse } from "@/lib/api-cache";
 import {
   WhatsNewSummaryService,
@@ -24,8 +23,9 @@ export const maxDuration = 300;
  *
  * Why: This route is public, and generating a summary spends LLM credits, so
  * an anonymous request must never start generation. Generation happens only
- * through the admin POST below and the CRON_SECRET-gated 1st-of-month cron
- * (`/api/cron/monthly-summary`), which writes the closed month (#182).
+ * through the CRON_SECRET-gated 1st-of-month cron (`/api/cron/monthly-summary`),
+ * which writes the closed month (#182), and `scripts/generate-state-of-ai.ts`;
+ * the admin POST was removed with the site admin (ar-Tfi).
  * What: Returns the stored summary for `?period=YYYY-MM`, or 404 when none is
  * stored. Without a period it returns the current month's stored summary,
  * else the most recent stored one, else 404. #182: the current month has no
@@ -105,63 +105,6 @@ export async function GET(request: NextRequest) {
       {
         error: "Internal server error",
         message: "An error occurred while reading the summary. Please try again later.",
-      },
-      { status: 500 }
-    );
-  }
-}
-
-/**
- * POST /api/whats-new/summary
- *
- * Why: Forces an LLM regeneration of the monthly summary, so it is admin-only.
- * It used to accept any signed-in user, and only when NODE_ENV was production.
- * What: `requireAdmin()` runs before the body is read (401 anonymous, 403
- * non-admin); an admin's request regenerates the summary for `body.period`.
- * Test: `tests/unit/auth-hardening.test.ts`.
- */
-export async function POST(request: NextRequest) {
-  const authResult = await requireAdmin();
-  if (authResult.error) {
-    return authResult.error;
-  }
-
-  try {
-    const body = await request.json();
-    const period = body.period || undefined; // YYYY-MM format
-
-    loggers.api.info("Manual regeneration triggered", {
-      period: period || "current",
-      userId: authResult.userId,
-    });
-
-    const summaryService = new WhatsNewSummaryService();
-    // #182: a forced regeneration appends a version; earlier ones stay readable.
-    const result = await summaryService.generateMonthlySummary(period, true, authResult.userId ?? "admin");
-
-    return NextResponse.json({
-      success: true,
-      summary: {
-        period: result.summary.period,
-        version: result.summary.version,
-        content: result.summary.content,
-        generatedAt: result.summary.generatedAt,
-        metadata: result.summary.metadata,
-      },
-      generationTimeMs: result.generationTimeMs,
-      _timestamp: new Date().toISOString(),
-    });
-  } catch (error) {
-    loggers.api.error("Manual regeneration failed", {
-      error: error instanceof Error ? error.message : "Unknown error",
-      stack: error instanceof Error ? error.stack : undefined,
-    });
-
-    return NextResponse.json(
-      {
-        error: "Regeneration failed",
-        message: "Failed to regenerate summary. Please try again later.",
-        details: error instanceof Error ? error.message : "Unknown error",
       },
       { status: 500 }
     );

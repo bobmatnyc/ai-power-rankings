@@ -248,9 +248,9 @@ test.describe('ClerkProvider Context Fix Verification', () => {
     console.log('🧪 TEST D: Authenticated Route Access');
     console.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n');
 
-    // Try to access authenticated route (should redirect to sign-in)
-    console.log('📍 Attempting to access authenticated route: /en/admin');
-    await page.goto(`${BASE_URL}/en/admin`, { waitUntil: 'networkidle' });
+    // ar-Tfi: /en/admin was removed with the site admin; /en/sign-in is the (authenticated) group route left.
+    console.log('📍 Attempting to access authenticated route: /en/sign-in');
+    await page.goto(`${BASE_URL}/en/sign-in`, { waitUntil: 'networkidle' });
     await page.waitForLoadState('domcontentloaded');
     await page.waitForTimeout(2000);
 

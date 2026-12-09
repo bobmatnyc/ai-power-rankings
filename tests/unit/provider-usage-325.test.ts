@@ -220,7 +220,6 @@ describe("every OpenRouter call site records usage", () => {
 
     // The known call sites; a new one must be added here and instrumented.
     expect(callers).toEqual([
-      "app/api/admin/news/analyze/route.ts",
       "lib/services/article-ingestion.service.ts",
       "lib/services/openrouter.service.ts",
       "lib/services/weekly-digest.service.ts",

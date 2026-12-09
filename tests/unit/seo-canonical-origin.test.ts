@@ -314,14 +314,7 @@ const ENGLISH_ONLY_PAGES = [
 
 const SINGLE_PATH_PAGES = [...LOCALIZED_PAGES, ...ENGLISH_ONLY_PAGES];
 
-// #156: dashboard pages built by lib/seo/utils, as [module dir under
-// app/[lang], served route path without the locale].
-const DASHBOARD_PAGES = [
-  ["(authenticated)/dashboard", "/dashboard"],
-  ["(authenticated)/dashboard/tools", "/dashboard/tools"],
-  ["(authenticated)/dashboard/dashboard", "/dashboard/dashboard"],
-  ["(authenticated)/dashboard/rankings", "/dashboard/rankings"],
-] as const;
+// ar-Tfi: the #156 (authenticated)/dashboard pages went with the site admin.
 
 describe("SEO origin on a Vercel deployment (#153)", () => {
   it("root layout metadataBase and site-wide JSON-LD use the production origin", async () => {
@@ -433,25 +426,6 @@ describe("SEO origin on a Vercel deployment (#153)", () => {
     expectProductionUrls(metadata, "whats-new index");
     expectEnglishOnly(metadata, "/whats-new/2026-07", "whats-new index");
   });
-
-  it.each(DASHBOARD_PAGES)(
-    "%s metadata is noindex, self-canonical under its locale, with no hreflang (#156)",
-    async (dir, route) => {
-      const mod = await import(/* @vite-ignore */ `../../app/[lang]/${dir}/page.tsx`);
-      // A static `metadata` export cannot know the locale; read it anyway so a
-      // regression fails on the URLs rather than on a missing export.
-      const metadata = mod.generateMetadata
-        ? await mod.generateMetadata(params({ lang: "zh" }))
-        : mod.metadata;
-      expectProductionUrls(metadata, dir);
-      const canonical = `${ORIGIN}/zh${route}`;
-      expect(metadata.alternates?.canonical, `${dir} canonical`).toBe(canonical);
-      // A noindex page offers no translations to index, so it lists none.
-      expect(metadata.alternates?.languages, `${dir} hreflang`).toBeUndefined();
-      expect(metadata.robots?.index, `${dir} robots.index`).toBe(false);
-      expect(String(metadata.openGraph?.url), `${dir} og:url`).toBe(canonical);
-    }
-  );
 
   it("lib/seo/schema JSON-LD builders use the production origin", async () => {
     const schema = await import("../../lib/seo/schema");

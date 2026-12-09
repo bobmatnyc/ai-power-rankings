@@ -12,7 +12,8 @@ import { locales } from "../../i18n/config";
  * What: Classifies every page route under `app/[lang]/` for every configured
  * locale (plus an unknown `xx` segment), the bare root routes and each API
  * prefix, and compares the result with a fixed table. Only `/<locale>/unauthorized`
- * differs from the classification before #226.
+ * differs from the classification before #226. ar-Tfi: the admin and dashboard
+ * pages and `/api/admin` were removed, so their paths class `default` now.
  * Test: `npx vitest run tests/unit/route-access-unauthorized-226.test.ts`.
  */
 
@@ -23,25 +24,14 @@ function classify(path: string): RouteAccess {
 /** Class of each page suffix under a configured locale segment. */
 const LOCALE_PAGES: Record<string, RouteAccess> = {
   "": "default",
-  "/admin": "protected",
-  "/admin/auth/signin": "protected",
-  "/admin/automated-ingestion": "protected",
-  "/admin/news": "protected",
-  "/admin/news/edit/1": "protected",
-  "/admin/news/new": "protected",
-  "/admin/state-of-ai": "protected",
-  "/admin/whats-new-summary": "protected",
+  // ar-Tfi: removed pages; no pattern names them any more.
+  "/admin": "default",
+  "/admin/news": "default",
+  "/admin/news/edit/1": "default",
   "/clerk-debug": "default",
-  "/dashboard": "protected",
-  "/dashboard/auth/error": "protected",
-  "/dashboard/auth/signin": "protected",
-  "/dashboard/cache": "protected",
-  "/dashboard/dashboard": "protected",
-  "/dashboard/news-ingestion": "protected",
-  "/dashboard/rankings": "protected",
-  "/dashboard/rankings/2026-10/changes": "protected",
-  "/dashboard/tools": "protected",
-  "/dashboard/tools/x": "protected",
+  "/dashboard": "default",
+  "/dashboard/rankings": "default",
+  "/dashboard/tools/x": "default",
   "/sign-in": "public",
   "/sign-in/factor-one": "public",
   "/sign-up": "public",
@@ -76,9 +66,9 @@ const LOCALE_PAGES: Record<string, RouteAccess> = {
   "/whats-new/recent": "default",
 };
 
-/** Under an unknown locale segment only the locale-free protected patterns apply. */
-function unknownLocaleClass(suffix: string): RouteAccess {
-  return suffix.startsWith("/admin") || suffix.startsWith("/dashboard") ? "protected" : "default";
+/** Under an unknown locale segment no page pattern applies (ar-Tfi: none is protected). */
+function unknownLocaleClass(): RouteAccess {
+  return "default";
 }
 
 const OTHER_ROUTES: Record<string, RouteAccess> = {
@@ -89,9 +79,10 @@ const OTHER_ROUTES: Record<string, RouteAccess> = {
   "/unauthorized": "default",
   "/sitemap.xml": "default",
   "/robots.txt": "default",
-  "/api/admin": "protected",
-  "/api/admin/x": "protected",
-  "/API/admin/x": "protected",
+  // ar-Tfi: /api/admin was removed; /api/data and /api/ai stay protected.
+  "/api/admin": "default",
+  "/api/admin/x": "default",
+  "/API/data/x": "protected",
   "/api/data/x": "protected",
   "/api/ai/x": "protected",
   "/api/public/x": "public",
@@ -112,11 +103,11 @@ describe("#226: /<locale>/unauthorized is public", () => {
   });
 });
 
-describe("#226: admin and dashboard routes stay protected", () => {
-  it.each(["/en/admin", "/en/admin/news", "/en/admin/news/edit/1", "/en/dashboard", "/en/dashboard/tools"])(
-    "classes %s as protected",
+describe("ar-Tfi: removed admin and dashboard routes are no longer protected", () => {
+  it.each(["/en/admin", "/en/admin/news", "/en/admin/news/edit/1", "/en/dashboard", "/en/dashboard/tools", "/api/admin/x"])(
+    "classes %s as default",
     (path) => {
-      expect(classify(path)).toBe("protected");
+      expect(classify(path)).toBe("default");
     }
   );
 });
@@ -129,7 +120,7 @@ describe("#226: classification snapshot of every known route", () => {
     }
   }
   for (const suffix of Object.keys(LOCALE_PAGES)) {
-    cases.push([`/xx${suffix}`, unknownLocaleClass(suffix)]);
+    cases.push([`/xx${suffix}`, unknownLocaleClass()]);
   }
   for (const [path, access] of Object.entries(OTHER_ROUTES)) cases.push([path, access]);
 

@@ -39,12 +39,6 @@ const DEFAULT_CACHE_CONFIG: Record<string, CacheConfig> = {
     sMaxAge: 7200, // 2 hours CDN
     staleWhileRevalidate: 86400,
   },
-
-  // Admin endpoints - no public caching
-  "/api/admin": {
-    private: true,
-    mustRevalidate: true,
-  },
 };
 
 export function setCacheHeaders(

@@ -52,17 +52,13 @@ check_content "app/[lang]/page.tsx" "export const revalidate = 300" "ISR on home
 check_content "app/[lang]/whats-new/page.tsx" "revalidate: 1800" "ISR on what's new page"
 echo ""
 
+# ar-Tfi: the admin article routes were removed; the daily-news cron is the article writer left.
 echo "🔄 Checking Cache Invalidation Imports..."
-check_content "app/api/admin/articles/[id]/route.ts" "invalidateArticleCache" "Article endpoint imports"
-check_content "app/api/admin/articles/[id]/recalculate/route.ts" "invalidateArticleCache" "Recalculate endpoint imports"
-check_content "app/api/admin/articles/ingest/route.ts" "invalidateArticleCache" "Ingest endpoint imports"
+check_content "app/api/cron/daily-news/route.ts" "invalidateArticleCache" "Daily-news cron imports"
 echo ""
 
 echo "🎯 Checking Cache Invalidation Calls..."
-check_content "app/api/admin/articles/[id]/route.ts" "invalidateArticleCache()" "Article PATCH invalidation"
-check_content "app/api/admin/articles/[id]/route.ts" "invalidateArticleCache()" "Article DELETE invalidation"
-check_content "app/api/admin/articles/[id]/recalculate/route.ts" "!dryRun" "Recalculate dry-run check"
-check_content "app/api/admin/articles/ingest/route.ts" "invalidateArticleCache()" "Ingest invalidation"
+check_content "app/api/cron/daily-news/route.ts" "invalidateArticleCache()" "Daily-news cron invalidation"
 echo ""
 
 echo "🏷️  Checking Cache Service Exports..."

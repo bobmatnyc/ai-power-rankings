@@ -388,20 +388,15 @@ test.describe('UAT: Navigation and Links', () => {
   });
 });
 
-test.describe('UAT: Admin Dashboard (if accessible)', () => {
+test.describe('UAT: Site admin removed (ar-Tfi)', () => {
 
-  test('Admin route requires authentication', async ({ page }) => {
-    await page.goto('/en/admin');
+  test('Admin route answers 404 and does not redirect to sign-in', async ({ page }) => {
+    const response = await page.goto('/en/admin');
     await waitForNetworkIdle(page);
 
-    const url = page.url();
-
-    // Should either redirect to login or show access denied
-    const isLoginPage = url.includes('sign-in') || url.includes('login');
-    const hasAccessDenied = await page.locator('text=/access denied|unauthorized|forbidden/i').count() > 0;
-
-    expect(isLoginPage || hasAccessDenied).toBeTruthy();
-    await captureEvidence(page, 'admin-auth-check');
+    expect(response?.status()).toBe(404);
+    expect(page.url()).not.toContain('sign-in');
+    await captureEvidence(page, 'admin-removed-check');
   });
 });
 

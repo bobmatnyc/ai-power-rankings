@@ -39,7 +39,6 @@ const NOT_A_CLASS: Record<string, string> = {
   "border-radius": "CSS property in e-mail and OG inline styles",
   "border-top": "CSS property in e-mail inline styles",
   "text-align": "CSS property in lib/performance/css-optimizer.ts",
-  "text-based": "prose in an admin label",
   "text-generation": "prose in the OG image route",
 };
 

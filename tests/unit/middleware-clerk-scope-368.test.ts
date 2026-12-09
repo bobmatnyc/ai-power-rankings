@@ -11,8 +11,9 @@ import { clerkTestAuth, runMiddleware } from "./helpers/clerk-middleware-harness
  * #368: Clerk's middleware runs only where auth is used.
  *
  * Why: Clerk on every path made every public page a per-user response, so the
- *   edge cached none of them. Auth still has to run for admin, dashboard, the
- *   `(authenticated)` group and every API route, whose `auth()` calls need it.
+ *   edge cached none of them. Auth still has to run for the `(authenticated)`
+ *   group and every API route, whose `auth()` calls need it. ar-Tfi: the admin
+ *   and dashboard pages were removed, so their old paths skip Clerk now.
  * What: A table of paths, each through the real `config.matcher`, the real
  *   `needsClerk()` and the real middleware with a counted Clerk wrapper: a
  *   Clerk path must reach the wrapper and keep its old answer (sign-in
@@ -59,25 +60,24 @@ afterEach(() => {
 
 /** [path, runs Clerk, expected anonymous status (`next` = passes through)] */
 const TABLE: Array<[string, boolean, number | "next"]> = [
-  ["/api/admin/x", true, 401],
-  ["/api/admin/rankings/set-current", true, 401],
+  ["/api/admin/x", true, "next"], // ar-Tfi: removed; every API path still runs Clerk
   ["/api/data/db-status", true, 401],
   ["/api/ai/analyze-news", true, 401],
   ["/api/user/preferences", true, "next"], // its handler answers 401 itself
-  ["/api/companies", true, "next"], // POST calls requireAdmin()
-  ["/api/whats-new/summary", true, "next"], // POST calls requireAdmin()
+  ["/api/companies", true, "next"], // ar-Tfi: only the public GET remains
+  ["/api/whats-new/summary", true, "next"], // ar-Tfi: only the public GET remains
   ["/api/rankings", true, "next"],
-  ["/en/admin", true, 307],
-  ["/en/admin/news/edit/42", true, 307],
-  ["/de/dashboard/tools", true, 307],
+  ["/en/admin", false, "next"], // ar-Tfi: removed page, no Clerk, no sign-in redirect
+  ["/en/admin/news/edit/42", false, "next"],
+  ["/de/dashboard/tools", false, "next"],
   ["/en/sign-in", true, "next"],
   ["/en/sign-in/factor-one", true, "next"],
   ["/en/sign-up", true, "next"],
   ["/sign-in", true, "next"],
   ["/en/clerk-debug", true, "next"],
   ["/en/unauthorized", true, "next"],
-  ["/en/%61dmin", true, 307], // #228: once-decoded admin
-  ["/en/%2561dmin", true, "next"], // double-encoded: Clerk runs, nothing to protect
+  ["/api/%64ata/x", true, 401], // #228: once-decoded protected API path
+  ["/en/%2563lerk-debug", true, "next"], // double-encoded Clerk page: decoding only adds Clerk
   ["/", false, 307], // #487: the root redirect moved from app/page.tsx to middleware
   ["/en", false, "next"],
   ["/de", false, "next"],
@@ -113,8 +113,8 @@ describe("#368: which matched paths run Clerk", () => {
     }
   });
 
-  it("a signed-in request to a protected page passes through Clerk", async () => {
-    const res = await runMiddleware(async () => ({ userId: "user_1", sessionId: "sess_1" }), request("/en/admin"));
+  it("a signed-in request to a protected path passes through Clerk", async () => {
+    const res = await runMiddleware(async () => ({ userId: "user_1", sessionId: "sess_1" }), request("/api/data/db-status"));
     expect(clerkCalls.count).toBe(1);
     expect(res.headers.get("x-middleware-next")).toBe("1");
   });

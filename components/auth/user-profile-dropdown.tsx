@@ -1,6 +1,6 @@
 "use client";
 
-import { Bell, ChevronDown, LogOut, Settings, Shield, User } from "lucide-react";
+import { Bell, ChevronDown, LogOut, Settings, User } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type React from "react";
@@ -35,9 +35,6 @@ export function UserProfileDropdown({ user, signOut, afterSignOutUrl }: UserProf
 
   // Extract language from pathname
   const lang = pathname.split("/")[1] || "en";
-
-  // Check if user is admin
-  const isAdmin = user?.publicMetadata?.isAdmin === true;
 
   // Load subscription state from localStorage on mount
   useEffect(() => {
@@ -139,31 +136,18 @@ export function UserProfileDropdown({ user, signOut, afterSignOutUrl }: UserProf
           </div>
 
           <div className="p-2">
-            {/* Conditional rendering based on admin status */}
-            {isAdmin ? (
-              // Admin user - show admin login option
-              <Link
-                href={`/${lang}/admin`}
-                className="flex items-center gap-3 px-3 py-2 text-sm rounded-md hover:bg-accent transition-colors"
-                onClick={() => setIsOpen(false)}
-              >
-                <Shield className="h-4 w-4" />
-                <span>Admin Dashboard</span>
-              </Link>
-            ) : (
-              // Non-admin user - show subscribe checkbox
-              <label className="flex items-center gap-3 px-3 py-2 text-sm rounded-md hover:bg-accent transition-colors cursor-pointer">
-                {/* #190: control edge token, not a palette grey. */}
-                <input
-                  type="checkbox"
-                  checked={isSubscribed}
-                  onChange={handleSubscriptionToggle}
-                  className="h-4 w-4 rounded border-ds-border-strong text-primary focus:ring-primary focus:ring-offset-0"
-                />
-                <Bell className="h-4 w-4" />
-                <span className="flex-1">Subscribe for Updates</span>
-              </label>
-            )}
+            {/* ar-Tfi: every signed-in user gets the subscribe checkbox; the admin link is gone. */}
+            <label className="flex items-center gap-3 px-3 py-2 text-sm rounded-md hover:bg-accent transition-colors cursor-pointer">
+              {/* #190: control edge token, not a palette grey. */}
+              <input
+                type="checkbox"
+                checked={isSubscribed}
+                onChange={handleSubscriptionToggle}
+                className="h-4 w-4 rounded border-ds-border-strong text-primary focus:ring-primary focus:ring-offset-0"
+              />
+              <Bell className="h-4 w-4" />
+              <span className="flex-1">Subscribe for Updates</span>
+            </label>
 
             <div className="my-1 border-t" />
 

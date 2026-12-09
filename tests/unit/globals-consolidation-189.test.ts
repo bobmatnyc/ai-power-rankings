@@ -195,56 +195,8 @@ const RATCHET_ALLOWLIST: ReadonlyArray<{
     reason: "Df8: the card's box-shadow rgba values, and #111827 / #374151 headings that only surface and border tokens hold.",
   },
   // #193: app/[lang]/not-found.tsx left this list; it now uses the design-system Card and tokens.
-  // #190 Df8: the 55 E2a colours with no exact token (migration-190e2a.md
-  // "Not migrated"), exempted per file and capped at the measured count.
-  {
-    path: /^components\/admin\/generation-stats\.tsx$/,
-    colourCap: 24,
-    reason:
-      "Df8: the stat tiles' 50-step fills and 900-step values, the red-800/700 error and gray-700 to gray-900 text have no token in either mode.",
-  },
-  {
-    path: /^components\/admin\/rankings-viewer\.tsx$/,
-    colourCap: 14,
-    reason:
-      "Df8: 100/800 badges in both modes (the tag tokens switch in dark) and the top-3 rows' yellow-50/200/300, which no token holds.",
-  },
-  {
-    path: /^components\/admin\/unified-admin-dashboard\.tsx$/,
-    colourCap: 6,
-    reason:
-      "Df8: gray-700, blue-700, yellow-700 and green-800 text in both modes, and the db-status edge's inline #10b981 / #6b7280, which only a text token holds.",
-  },
-  {
-    path: /^components\/admin\/news-ingestion-tool\.tsx$/,
-    colourCap: 4,
-    reason: "Df8: green-800 / red-800 alert text in both modes and the yellow-50/200 warning, which no token holds.",
-  },
-  {
-    path: /^components\/admin\/admin-dashboard\.tsx$/,
-    colourCap: 2,
-    reason: "Df8: the disabled tiles' bg-gray-500; only a text token and a gradient stop hold #6b7280.",
-  },
-  {
-    path: /^components\/admin\/character-counter\.tsx$/,
-    colourCap: 2,
-    reason: "Df8: text-orange-600 / dark:text-orange-400; --ds-accent-cat-orange-strong is orange-600 in both modes.",
-  },
-  {
-    path: /^components\/admin\/article-management\.tsx$/,
-    colourCap: 1,
-    reason: "Df8: hover:text-red-700 in both modes; --ds-danger is red-700 in light only.",
-  },
-  {
-    path: /^components\/admin\/tools-manager\.tsx$/,
-    colourCap: 1,
-    reason: "Df8: text-red-800 alert text in both modes, which no token holds.",
-  },
-  {
-    path: /^components\/seo\/seo-dashboard\.tsx$/,
-    colourCap: 1,
-    reason: "Df8: text-red-700 in both modes; --ds-danger is red-700 in light only.",
-  },
+  // ar-Tfi: the #190 Df8 E2a entries (admin components and the SEO dashboard)
+  // and the E2b-2 admin and dashboard page entries went with the site admin.
   // #190 E2b-1 (architect, 2026-10-23): permanent, the same class as D2.
   {
     path: /^(?:app\/\[lang\]\/\(authenticated\)\/layout\.tsx|components\/auth\/clerk-provider-client\.tsx)$/,
@@ -257,7 +209,7 @@ const RATCHET_ALLOWLIST: ReadonlyArray<{
   // "Not migrated"), exempted per file and capped at the measured count.
   {
     path: /^components\/auth\/no-auth-provider\.tsx$/,
-    colourCap: 5,
+    colourCap: 4, // ar-Tfi: 5 -> 4, the admin link's text-gray-700 went with the site admin
     reason:
       "Df8: text-gray-700 (only a border token holds #374151) and the dev avatar's bg-gray-300 / hover:bg-gray-400 (only text tokens hold them).",
   },
@@ -279,7 +231,7 @@ const RATCHET_ALLOWLIST: ReadonlyArray<{
       "Df8: hover:bg-gray-100 dark:hover:bg-gray-800; no token is gray-100 in light and gray-800 in dark, and a pair is never half migrated.",
   },
   {
-    path: /^components\/auth\/user-button-with-admin\.tsx$/,
+    path: /^components\/auth\/user-button-with-subscribe\.tsx$/,
     colourCap: 1,
     reason: "Df8: the subscription item's onMouseEnter rgba(0, 0, 0, 0.03); no token holds that value.",
   },
@@ -297,40 +249,6 @@ const RATCHET_ALLOWLIST: ReadonlyArray<{
     colourCap: 19,
     reason:
       "Df8: light/dark pairs no token holds in both modes (red-100 / red-900 at 20 %, gray-900 / white, gray-600 / gray-400, gray-500 / gray-500, gray-200 / gray-700, gray-300 / gray-600, gray-50 / gray-800) and hover:bg-blue-700 (--ds-accent-hover is blue-700 in light only).",
-  },
-  {
-    path: /^app\/\[lang\]\/\(authenticated\)\/dashboard\/rankings\/\[period\]\/changes\/ranking-changes-summary\.tsx$/,
-    colourCap: 6,
-    reason: "Df8: green, red and blue 100/800 movement badges in both modes; the tag tokens switch to 900 and 300 in dark.",
-  },
-  {
-    path: /^app\/\[lang\]\/\(authenticated\)\/dashboard\/auth\/error\/page\.tsx$/,
-    colourCap: 5,
-    reason:
-      "Df8: bg-red-100, text-gray-900 and text-gray-800 (no text token holds them), hover:bg-blue-700 (--ds-accent-hover is light only) and hover:bg-gray-300 (only a text token holds it).",
-  },
-  {
-    path: /^app\/\[lang\]\/\(authenticated\)\/dashboard\/tools\/\[slug\]\/dashboard-tool-detail\.tsx$/,
-    colourCap: 4,
-    reason: "Df8: green and red 100/800 position badges in both modes; the tag tokens switch to 900 and 300 in dark.",
-  },
-  {
-    path: /^app\/\[lang\]\/\(authenticated\)\/admin\/whats-new-summary\/whats-new-summary-client\.tsx$/,
-    colourCap: 4,
-    reason:
-      "Df8: text-green-800 (only a gradient token holds it), bg-blue-50 (--ds-accent-subtle is blue-900 in dark) and text-blue-800 (--ds-text-tag-blue is blue-300 in dark).",
-  },
-  {
-    path: /^app\/\[lang\]\/\(authenticated\)\/admin\/automated-ingestion\/automated-ingestion-client\.tsx$/,
-    colourCap: 2,
-    reason:
-      "Df8: the success alert's text-green-800 dark:text-green-200; --ds-text-callout-success-title is green-700 / green-300, and a pair is never half migrated.",
-  },
-  {
-    path: /^app\/\[lang\]\/\(authenticated\)\/admin\/state-of-ai\/state-of-ai-client\.tsx$/,
-    colourCap: 2,
-    reason:
-      "Df8: the success alert's text-green-800 dark:text-green-200; --ds-text-callout-success-title is green-700 / green-300, and a pair is never half migrated.",
   },
 ];
 

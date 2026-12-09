@@ -43,7 +43,7 @@ describe("Autonomous Agents card accent (#190 C2)", () => {
   it("leaves the error uses of destructive in place", () => {
     expect(read("components", "ui", "alert.tsx")).toContain("text-destructive");
     expect(read("components", "error-boundary.tsx")).toContain("text-destructive");
-    expect(read("components", "ui", "confirm-dialog.tsx")).toContain("bg-destructive");
+    // ar-Tfi: components/ui/confirm-dialog.tsx went with the site admin, its only user.
   });
 
   it.each(["light", "dark"] as const)("meets AA for link and badge text, %s mode", (mode) => {
