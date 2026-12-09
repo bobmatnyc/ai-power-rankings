@@ -91,8 +91,11 @@ const BODY_SUBJECT =
   String.raw`(?:article(?:'s)? (?:body|text|content)|full (?:text|article)|source (?:article|text)|original article|page content|extracted (?:text|content|page))`;
 const CONSENT_UI = String.raw`(?:cookie|consent)[- ](?:consent |preferences? )?(?:banner|dialog|dialogue|notice|wall|pop-?up|panel|prompt)`;
 
-/** #521: statements an analyzer writes when it saw no article body. */
-const DEGRADED_OUTPUT_PATTERNS: ReadonlyArray<readonly [string, RegExp]> = [
+/**
+ * #521: statements an analyzer writes when it saw no article body. Exported so
+ * the live-site check's mirror (scripts/lib/live-site-checks.mjs) is tested for drift.
+ */
+export const DEGRADED_OUTPUT_PATTERNS: ReadonlyArray<readonly [string, RegExp]> = [
   [
     "body_unavailable",
     new RegExp(
