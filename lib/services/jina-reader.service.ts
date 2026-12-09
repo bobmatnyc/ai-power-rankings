@@ -41,6 +41,8 @@ export interface JinaReaderMetadata {
   title?: string;
   author?: string;
   publishedDate?: string;
+  /** #536: Jina's page date; read only by ContentExtractor so the admin route keeps its date. */
+  pagePublishedTime?: string;
   source?: string;
   description?: string;
   url?: string;
@@ -247,8 +249,16 @@ export class JinaReaderService {
       metadata.author = String(meta.author || meta.byline).trim();
     }
 
+    if (meta.publishedDate || meta.published_time || meta.date_published) {
+      const dateStr = String(
+        meta.publishedDate || meta.published_time || meta.date_published
+      );
+      metadata.publishedDate = this.normalizeDate(dateStr);
+    }
+
     // #536: r.jina.ai's JSON reply puts the date at `data.publishedTime`, and `data.metadata`
     // holds the page's meta tags (recorded 2026-12-09); the older keys never matched it.
+    // A separate field: `publishedDate` feeds the admin route's saved date and stays as before.
     const publishedValue =
       data.data?.publishedTime ||
       data.publishedTime ||
@@ -257,7 +267,7 @@ export class JinaReaderService {
       meta.published_time ||
       meta.date_published;
     if (publishedValue) {
-      metadata.publishedDate = this.normalizeDate(String(publishedValue));
+      metadata.pagePublishedTime = this.normalizeDate(String(publishedValue));
     }
 
     if (meta.description || meta.excerpt) {

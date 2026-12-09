@@ -167,8 +167,8 @@ export class ContentExtractor {
 
           // Jina returns markdown content without HTML, so no links to extract
           // #536: Jina's date is its `data.publishedTime`; without one, read the raw page's own date.
-          const jinaDate = result.metadata.publishedDate
-            ? parsePageDate(result.metadata.publishedDate)
+          const jinaDate = result.metadata.pagePublishedTime
+            ? parsePageDate(result.metadata.pagePublishedTime)
             : null;
           return {
             content: result.content.substring(0, 15000),
