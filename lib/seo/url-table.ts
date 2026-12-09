@@ -71,7 +71,6 @@ export const RESERVED_FIRST_SEGMENTS: ReadonlySet<string> = new Set([
  */
 export const LOCALIZED_SECTIONS: ReadonlySet<string> = new Set([
   "about",
-  "admin",
   "best-ai-app-builders",
   "best-ai-code-editors",
   "best-ai-coding-tools",
@@ -83,7 +82,6 @@ export const LOCALIZED_SECTIONS: ReadonlySet<string> = new Set([
   "best-testing-tools",
   "clerk-debug",
   "contact",
-  "dashboard",
   "insights",
   "methodology",
   "news",

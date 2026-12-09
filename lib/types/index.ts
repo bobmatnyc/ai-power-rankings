@@ -139,7 +139,6 @@ export {
 } from "./branded";
 // ==================== Path Types ====================
 export type {
-  AdminRoute,
   // API path types
   APIPath,
   APIVersion,
@@ -191,7 +190,6 @@ export type {
   VersionedAPIPath,
 } from "./paths";
 export {
-  adminPath,
   apiPath,
   companyPath,
   extractLocale,
