@@ -39,10 +39,21 @@
       "metrics": { "npm": { "downloads_last_month": { "value": 5000000, "source": "npm", "as_of": "2026-11-01" } } } }
   ],
   "ledger": [
-    { "collected_date": "2026-11-01", "collector": "github", "attempted": 9, "recorded": 1, "flagged": 0, "not_found": 8, "failed": 0, "skipped_timeout": 0 },
-    { "collected_date": "2026-11-01", "collector": "pypi", "attempted": 9, "recorded": 0, "flagged": 0, "not_found": 5, "failed": 0, "skipped_timeout": 4 },
-    { "collected_date": "2026-11-01", "collector": "npm", "attempted": 5, "recorded": 3, "flagged": 1, "not_found": 2, "failed": 0, "skipped_timeout": 0 },
-    { "collected_date": "2026-11-01", "collector": "npm", "attempted": 4, "recorded": 0, "flagged": 0, "not_found": 4, "failed": 0, "skipped_timeout": 0 },
-    { "collected_date": "2026-11-01", "collector": "vscode", "attempted": 9, "recorded": 2, "flagged": 0, "not_found": 7, "failed": 0, "skipped_timeout": 0 }
+    { "collected_date": "2026-11-01", "period": "2026-11", "collector": "github", "shard": 0, "status": "ok", "attempted": 9, "recorded": 1, "flagged": 0, "not_found": 8, "failed": 0, "skipped_timeout": 0 },
+    { "collected_date": "2026-11-01", "period": "2026-11", "collector": "github", "shard": 1, "status": "ok", "attempted": 0, "recorded": 0, "flagged": 0, "not_found": 0, "failed": 0, "skipped_timeout": 0 },
+    { "collected_date": "2026-11-01", "period": "2026-11", "collector": "github", "shard": 2, "status": "ok", "attempted": 0, "recorded": 0, "flagged": 0, "not_found": 0, "failed": 0, "skipped_timeout": 0 },
+    { "collected_date": "2026-11-01", "period": "2026-11", "collector": "github", "shard": 3, "status": "ok", "attempted": 0, "recorded": 0, "flagged": 0, "not_found": 0, "failed": 0, "skipped_timeout": 0 },
+    { "collected_date": "2026-11-01", "period": "2026-11", "collector": "github", "shard": 4, "status": "ok", "attempted": 0, "recorded": 0, "flagged": 0, "not_found": 0, "failed": 0, "skipped_timeout": 0 },
+    { "collected_date": "2026-11-01", "period": "2026-11", "collector": "github", "shard": 5, "status": "ok", "attempted": 0, "recorded": 0, "flagged": 0, "not_found": 0, "failed": 0, "skipped_timeout": 0 },
+    { "collected_date": "2026-11-01", "period": "2026-11", "collector": "pypi", "shard": 0, "status": "ok", "attempted": 9, "recorded": 0, "flagged": 0, "not_found": 5, "failed": 0, "skipped_timeout": 4 },
+    { "collected_date": "2026-11-01", "period": "2026-11", "collector": "pypi", "shard": 1, "status": "ok", "attempted": 0, "recorded": 0, "flagged": 0, "not_found": 0, "failed": 0, "skipped_timeout": 0 },
+    { "collected_date": "2026-11-01", "period": "2026-11", "collector": "npm", "shard": 0, "status": "ok", "attempted": 5, "recorded": 3, "flagged": 1, "not_found": 2, "failed": 0, "skipped_timeout": 0 },
+    { "collected_date": "2026-11-01", "period": "2026-11", "collector": "npm", "shard": 1, "status": "ok", "attempted": 4, "recorded": 0, "flagged": 0, "not_found": 4, "failed": 0, "skipped_timeout": 0 },
+    { "collected_date": "2026-11-01", "period": "2026-11", "collector": "npm", "shard": 2, "status": "ok", "attempted": 0, "recorded": 0, "flagged": 0, "not_found": 0, "failed": 0, "skipped_timeout": 0 },
+    { "collected_date": "2026-11-01", "period": "2026-11", "collector": "npm", "shard": 3, "status": "ok", "attempted": 0, "recorded": 0, "flagged": 0, "not_found": 0, "failed": 0, "skipped_timeout": 0 },
+    { "collected_date": "2026-11-01", "period": "2026-11", "collector": "vscode", "shard": 0, "status": "ok", "attempted": 9, "recorded": 2, "flagged": 0, "not_found": 7, "failed": 0, "skipped_timeout": 0 },
+    { "collected_date": "2026-11-01", "period": "2026-11", "collector": "vscode", "shard": 1, "status": "ok", "attempted": 0, "recorded": 0, "flagged": 0, "not_found": 0, "failed": 0, "skipped_timeout": 0 },
+    { "collected_date": "2026-11-01", "period": "2026-11", "collector": "vscode", "shard": 2, "status": "ok", "attempted": 0, "recorded": 0, "flagged": 0, "not_found": 0, "failed": 0, "skipped_timeout": 0 },
+    { "collected_date": "2026-11-01", "period": "2026-11", "collector": "vscode", "shard": 3, "status": "ok", "attempted": 0, "recorded": 0, "flagged": 0, "not_found": 0, "failed": 0, "skipped_timeout": 0 }
   ]
 }

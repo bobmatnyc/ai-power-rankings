@@ -85,7 +85,13 @@ export interface PeriodCompare {
   clock: string;
   profileSet: string;
   algorithmVersion: string;
-  freshness: { status: string; latestCollectedDate: string | null; reason: string | null };
+  /** #536: `shards` is the guard's per-shard ledger read for the period; null when it did not run. */
+  freshness: {
+    status: string;
+    latestCollectedDate: string | null;
+    reason: string | null;
+    shards: { expected: number; ok: number } | null;
+  };
   pointInTime: { applied: boolean; snapshotTools: number; fallbackTools: number; skippedLeaves: number };
   /** Ledger totals per part for the newest collection day at or before the period. */
   ledger: { collectedDate: string | null; parts: Record<CollectorPart, Omit<LedgerTotals, "collector">> };
@@ -272,6 +278,10 @@ export async function comparePeriod({ persistence, period, now, scoring }: Compa
         status: on.metricsFreshness.status,
         latestCollectedDate: on.metricsFreshness.latestCollectedDate,
         reason: on.metricsFreshness.reason,
+        // #536: counts only; the shard names stay in `reason`, which names no tool.
+        shards: on.metricsFreshness.shards
+          ? { expected: on.metricsFreshness.shards.expected, ok: on.metricsFreshness.shards.ok }
+          : null,
       },
       pointInTime: {
         applied: pit?.applied ?? false,
@@ -299,6 +309,8 @@ export function renderCompareSummary(periods: readonly PeriodCompare[]): string 
       `Clock ${p.clock}; profile set ${p.profileSet}; algorithm ${p.algorithmVersion}; dry-run, nothing written.`,
       "",
       `- Freshness: ${p.freshness.status}; newest collected_date ${p.freshness.latestCollectedDate ?? "none"}` +
+        // #536: the shard read, so a compare run can show 16/16 shards ok for the period.
+        `; ledger shards ${p.freshness.shards ? `${p.freshness.shards.ok}/${p.freshness.shards.expected} ok` : "not read"}` +
         (p.freshness.reason ? ` (${p.freshness.reason})` : ""),
       `- Point-in-time: applied=${p.pointInTime.applied}; from history ${p.pointInTime.snapshotTools}; ` +
         `fallbackTools ${p.pointInTime.fallbackTools}; skippedLeaves ${p.pointInTime.skippedLeaves}`,

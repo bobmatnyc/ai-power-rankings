@@ -11,10 +11,13 @@
  *   history (scored live) and every flagged leaf it skipped (live value kept), so no
  *   fallback is silent and no leaf is replaced by a non-number. `assessMetricsFreshness`
  *   turns the newest `collected_date` at or before the period into fresh / stale.
+ *   `assessLedgerShards` (#536) turns the period's collection-ledger rows into a per-shard read.
  *   `freshnessModeFromEnv` maps the cron's opt-in env value to the blocking mode (#95 step 7).
  * Test: `tests/unit/point-in-time-metrics-95.test.ts`
  */
 
+// #536: the shard counts the coverage check's ledger lines use, so both checks expect the same shards.
+import { COLLECTOR_PARTS, SHARD_COUNTS } from "../metrics-collectors/registry";
 // #95: the coverage check's part list, so both checks agree on what a part is.
 import { CHECKED_PARTS } from "./check-report";
 
@@ -225,6 +228,59 @@ export interface MetricsFreshness {
   reason: string | null;
   /** #95: per expected part, its newest `collected_date` and whether that falls in the period; absent when not assessed. */
   parts?: Record<string, { latestCollectedDate: string; fresh: boolean }>;
+  /** #536: the period's collection-ledger read per shard; absent when not assessed. */
+  shards?: LedgerShardRead;
+}
+
+/** #536: one `metrics_collection_runs` row of the period, as the freshness guard reads it. */
+export interface LedgerShardRow {
+  collector: string;
+  shard: number;
+  status: string;
+}
+
+/** #536: expected shards (`SHARD_COUNTS`), how many have an `ok` ledger row, and each one that has none. */
+export interface LedgerShardRead {
+  expected: number;
+  ok: number;
+  /** e.g. `github shard 3/6 (failed)`, `npm shard 0/4 (no ledger row)`. */
+  notOk: string[];
+}
+
+/**
+ * PURE (#536): per expected shard, whether the period's ledger holds an `ok` run for it.
+ *
+ * Why: a part reads fresh when any of its shards wrote rows, so one failed shard's tools
+ *   were scored from last month's rows with no warning until the next day's coverage check.
+ * What: expected shards are `COLLECTOR_PARTS` x `0..SHARD_COUNTS[part]-1`, the coverage check's
+ *   list; a checked part outside COLLECTOR_PARTS writes no ledger row and is not one. A shard is ok when any of its
+ *   rows has status `ok` (a re-run later in the period counts). Otherwise it is named with its
+ *   row statuses, or `no ledger row`. Rows of other collectors or shards are ignored. Throws on
+ *   a row whose shard is not an integer, so the caller records `unknown`.
+ * Test: `tests/unit/shard-freshness-536.test.ts`
+ */
+export function assessLedgerShards(rows: readonly LedgerShardRow[]): LedgerShardRead {
+  const statuses = new Map<string, string[]>();
+  for (const row of rows) {
+    const shard = Number(row.shard);
+    // #536: fail towards unknown, never count a row we cannot place.
+    if (row.shard === null || !Number.isInteger(shard)) throw new Error(`ledger row for ${row.collector} has an unreadable shard`);
+    const key = `${row.collector}/${shard}`;
+    statuses.set(key, [...(statuses.get(key) ?? []), String(row.status)]);
+  }
+  let expected = 0;
+  let ok = 0;
+  const notOk: string[] = [];
+  for (const part of COLLECTOR_PARTS) {
+    const of = SHARD_COUNTS[part];
+    for (let shard = 0; shard < of; shard++) {
+      expected++;
+      const seen = statuses.get(`${part}/${shard}`) ?? [];
+      if (seen.includes("ok")) ok++;
+      else notOk.push(`${part} shard ${shard}/${of} (${seen.length > 0 ? seen.join(", ") : "no ledger row"})`);
+    }
+  }
+  return { expected, ok, notOk };
 }
 
 const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -253,13 +309,15 @@ export function latestCollectedDateByPart(history: ReadonlyMap<string, MetricsHi
 
 /**
  * PURE: fresh when the newest history snapshot at or before `period` was collected in
- * `period` itself and (#95) every expected part in `partDates` was too; stale when the
- * newest snapshot is older, when there is none, or when any part is behind (a partial collection).
+ * `period` itself and (#95) every expected part in `partDates` was too and (#536) every
+ * expected shard in `shards` has an `ok` ledger run; stale when the newest snapshot is older,
+ * when there is none, when any part is behind (a partial collection), or when a shard is not ok.
  */
 export function assessMetricsFreshness(
   period: string,
   latestCollectedDate: string | null,
-  partDates?: Readonly<Record<string, string>>
+  partDates?: Readonly<Record<string, string>>,
+  shards?: LedgerShardRead
 ): MetricsFreshness {
   // #95: report every expected part, so the run log and the cron body show which part is behind.
   const parts = partDates
@@ -267,7 +325,7 @@ export function assessMetricsFreshness(
         Object.entries(partDates).map(([part, date]) => [part, { latestCollectedDate: date, fresh: date.slice(0, 7) === period }])
       )
     : undefined;
-  const base = { mode: "flag" as const, period, latestCollectedDate, ...(parts ? { parts } : {}) };
+  const base = { mode: "flag" as const, period, latestCollectedDate, ...(parts ? { parts } : {}), ...(shards ? { shards } : {}) };
   if (latestCollectedDate === null) {
     return { ...base, status: "stale", reason: "no tool_metrics_history snapshot at or before the period" };
   }
@@ -276,9 +334,15 @@ export function assessMetricsFreshness(
   }
   // #95: the newest row is in the period, but a part that did not collect is still scored from older rows.
   const behind = Object.entries(parts ?? {}).filter(([, part]) => !part.fresh);
+  const reasons: string[] = [];
   if (behind.length > 0) {
     const named = behind.map(([part, { latestCollectedDate: date }]) => `${part} (${date})`).join(", ");
-    return { ...base, status: "stale", reason: `partial collection: parts behind period ${period}: ${named}` };
+    reasons.push(`partial collection: parts behind period ${period}: ${named}`);
   }
+  // #536: a part reads fresh when one of its shards wrote rows; a shard with no ok run is still stale.
+  if (shards && shards.notOk.length > 0) {
+    reasons.push(`collection ledger: ${shards.ok}/${shards.expected} shards ok in period ${period}; not ok: ${shards.notOk.join(", ")}`);
+  }
+  if (reasons.length > 0) return { ...base, status: "stale", reason: reasons.join("; ") };
   return { ...base, status: "fresh", reason: null };
 }

@@ -26,6 +26,7 @@ import {
   type RankingSourceTool,
   regenerateRankings,
 } from "../../lib/services/ranking-generation.service";
+import { healthyLedger } from "./helpers/collection-ledger";
 
 const now = () => new Date("2027-01-01T09:00:00Z");
 const PERIOD = "2027-01";
@@ -78,6 +79,8 @@ function fakePort(historyRows: MetricsHistoryRow[], history?: Map<string, Metric
       port.freshnessCalls++;
       return latest;
     },
+    // #536: every shard ok, so these cases exercise the per-part check alone.
+    loadCollectionLedger: async () => healthyLedger(),
   };
   return port;
 }
