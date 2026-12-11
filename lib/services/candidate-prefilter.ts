@@ -141,8 +141,9 @@ function urlRule(url: string): IndexPageRule | null {
   if (rest.length === 1 && SECTION_WORDS.has(rest[0])) return "listing_path";
   // #537: a member post or feed item on LinkedIn, host-anchored so `/posts/<slug>` elsewhere is kept.
   if (hostIs(host, "linkedin.com") && LINKEDIN_SOCIAL_SEGMENTS.has(segments[0])) return "social_post";
-  // #537: a single segment with nothing after it on a news host is a section front.
-  if (rest.length === 1 && [...NEWS_SECTION_HOSTS].some((d) => hostIs(host, d))) return "section_front";
+  // #537: a single segment with nothing after it on a news host is a section front. Counts the
+  // full path, not `rest`: a two-letter category (`/ai/<slug>`) is not a locale there.
+  if (segments.length === 1 && [...NEWS_SECTION_HOSTS].some((d) => hostIs(host, d))) return "section_front";
   // #537: a host's slugless index root (`openai.com/index/`), never `openai.com/index/<slug>`.
   for (const [domain, roots] of HOST_ROOT_SEGMENTS) {
     if (rest.length === 1 && hostIs(host, domain) && roots.has(rest[0])) return "slugless_root";

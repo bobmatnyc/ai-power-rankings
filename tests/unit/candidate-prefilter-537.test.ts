@@ -423,6 +423,8 @@ describe("URL path rules for social, section-front and slugless-root pages (#537
     ["https://www.linkedin.com/feed/update/urn:li:activity:7271234567890/", "social_post"],
     ["https://www.theregister.com/software/", "section_front"],
     ["https://www.theregister.com/ai_ml", "section_front"],
+    // A lone two-letter segment reads as a locale root; still dropped.
+    ["https://venturebeat.com/ai/", "homepage"],
     ["https://vercel.com/changelog", "slugless_root"],
     ["https://vercel.com/changelog/", "slugless_root"],
     ["https://github.com/acme/agent-cli/releases", "slugless_root"],
@@ -444,6 +446,10 @@ describe("URL path rules for social, section-front and slugless-root pages (#537
     // A section front only with nothing after the segment.
     "https://www.theregister.com/2026/12/10/some_story/",
     "https://www.theregister.com/software/ai_ml/some_story/",
+    // A two-letter category is not a locale: `/ai/<slug>` is an article.
+    "https://venturebeat.com/ai/anthropic-launches-claude-code-review",
+    "https://venturebeat.com/ai/anthropic-launches-claude-code-review/",
+    "https://techcrunch.com/ai/anthropic-launches-claude-code-review",
     // Slugless roots only at the end of the path.
     "https://vercel.com/changelog/some-feature",
     "https://openai.com/index/some-model-release/",
