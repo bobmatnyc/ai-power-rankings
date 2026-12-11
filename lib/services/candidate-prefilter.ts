@@ -20,7 +20,16 @@
 import { isAmbiguousToolName, searchTermsFor } from "./discovery-queries";
 
 /** Why `indexPageRule` classed a result as a listing page, not an article. */
-export type IndexPageRule = "homepage" | "listing_path" | "paged_listing" | "archive_title" | "section_title";
+export type IndexPageRule =
+  | "homepage"
+  | "listing_path"
+  | "paged_listing"
+  | "archive_title"
+  | "section_title"
+  // #537: run 7794534b scored a LinkedIn post, a news section front and a slugless changelog root.
+  | "social_post"
+  | "section_front"
+  | "slugless_root";
 
 /** The fields the rules read. Every field is optional: a missing one never matches. */
 export interface PrefilterCandidate {
@@ -53,7 +62,40 @@ const SECTION_WORDS: ReadonlySet<string> = new Set([
   "latest",
   "latest news",
   "all posts",
+  // #537: release-log roots; also matched as the last path segment (SLUGLESS_ROOT_WORDS).
+  "changelog",
+  "releases",
+  "whats-new",
 ]);
+
+/**
+ * #537: a path ending in one of these is the root of a release log
+ * (`/changelog`, `/acme/cli/releases`), never an entry under it. Lowercase.
+ */
+const SLUGLESS_ROOT_WORDS: ReadonlySet<string> = new Set(["changelog", "releases", "whats-new"]);
+
+/** #537: per-host single segments that are an index root (`openai.com/index/`). */
+const HOST_ROOT_SEGMENTS: ReadonlyMap<string, ReadonlySet<string>> = new Map([["openai.com", new Set(["index"])]]);
+
+/**
+ * #537: news hosts whose articles always sit two or more segments deep
+ * (`/2026/12/10/slug/`, `/ai/slug`), so a single-segment path is a section front.
+ */
+const NEWS_SECTION_HOSTS: ReadonlySet<string> = new Set([
+  "theregister.com",
+  "techcrunch.com",
+  "theverge.com",
+  "venturebeat.com",
+  "arstechnica.com",
+]);
+
+/** #537: LinkedIn paths that hold a member post or feed item, not news. */
+const LINKEDIN_SOCIAL_SEGMENTS: ReadonlySet<string> = new Set(["posts", "pulse", "feed"]);
+
+/** True when `host` is `domain` or a subdomain of it. */
+function hostIs(host: string, domain: string): boolean {
+  return host === domain || host.endsWith(`.${domain}`);
+}
 
 /** Path segments that open a taxonomy listing (`/tag/ai/`, `/category/x/`). */
 const LISTING_SEGMENTS: ReadonlySet<string> = new Set([
@@ -90,9 +132,22 @@ function urlRule(url: string): IndexPageRule | null {
     if (LISTING_SEGMENTS.has(segments[i])) return "listing_path";
     if (segments[i] === "page" && /^\d+$/.test(segments[i + 1] ?? "")) return "listing_path";
   }
+  // #537: a release-log root at the path end (`/changelog`, `/acme/cli/releases/`), checked before
+  // SECTION_WORDS so the drop names its own reason; `/changelog/some-feature` does not end in one.
+  const host = parsed.hostname.toLowerCase();
+  if (SLUGLESS_ROOT_WORDS.has(segments[segments.length - 1])) return "slugless_root";
   // A section front page: `/engineering`, `/en/blog`, `/research/`.
   const rest = LOCALE_SEGMENT.test(segments[0]) ? segments.slice(1) : segments;
   if (rest.length === 1 && SECTION_WORDS.has(rest[0])) return "listing_path";
+  // #537: a member post or feed item on LinkedIn, host-anchored so `/posts/<slug>` elsewhere is kept.
+  if (hostIs(host, "linkedin.com") && LINKEDIN_SOCIAL_SEGMENTS.has(segments[0])) return "social_post";
+  // #537: a single segment with nothing after it on a news host is a section front. Counts the
+  // full path, not `rest`: a two-letter category (`/ai/<slug>`) is not a locale there.
+  if (segments.length === 1 && [...NEWS_SECTION_HOSTS].some((d) => hostIs(host, d))) return "section_front";
+  // #537: a host's slugless index root (`openai.com/index/`), never `openai.com/index/<slug>`.
+  for (const [domain, roots] of HOST_ROOT_SEGMENTS) {
+    if (rest.length === 1 && hostIs(host, domain) && roots.has(rest[0])) return "slugless_root";
+  }
   return null;
 }
 
@@ -115,7 +170,8 @@ function titleRule(title: string): IndexPageRule | null {
  * Why: #537 — "Research Archives - The JetBrains Blog", "Engineering" and
  * "Home \ Anthropic" were each fetched and scored as articles.
  * What: Returns the rule that marks the result as a homepage, taxonomy or
- * paged listing, archive or section front page, or null for an article. URL
+ * paged listing, archive or section front page, LinkedIn post, news section
+ * front or slugless release-log root (#537), or null for an article. URL
  * rules run first, then title rules. Never throws.
  * Test: `indexPageRule` cases in tests/unit/candidate-prefilter-537.test.ts.
  */

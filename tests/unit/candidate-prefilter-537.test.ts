@@ -374,4 +374,90 @@ describe("daily run with the prefilter (#537)", () => {
     const summary = warn.mock.calls.find((c) => c[0] === RUN_SUMMARY_MSG)?.[1] as Record<string, unknown>;
     expect(summary.droppedOffTopic).toBe(0);
   });
+
+  it("records social, section-front and slugless-root drops as index pages, and scores the article", async () => {
+    const at = (url: string, title: string) => ({ ...result("x", title, ON_TOPIC), url });
+    fakeTavily({
+      recency: [],
+      primary: [
+        at("https://www.linkedin.com/posts/jane-doe_ai-coding-agents-activity-7271234567890-AbCd/", "Jane Doe on LinkedIn"),
+        at("https://www.theregister.com/software/", "Software"),
+        at("https://vercel.com/changelog", "Changelog - Vercel"),
+        at("https://vercel.com/changelog/some-feature", "Vercel ships a coding agent SDK"),
+      ],
+    });
+    const warn = vi.spyOn(loggers.api, "warn");
+    const { service, batchAssess } = newService();
+
+    const run = await service.runDailyDiscovery({ days: 14 });
+
+    const scored = batchAssess.mock.calls.flatMap((c) => c[0].map((a) => a.url));
+    expect(scored).toEqual(["https://vercel.com/changelog/some-feature"]);
+    const outcomes = run.candidateOutcomes.map((o) => [o.url, o.outcome, o.reason]);
+    expect(outcomes).toEqual(
+      expect.arrayContaining([
+        [
+          "https://www.linkedin.com/posts/jane-doe_ai-coding-agents-activity-7271234567890-AbCd/",
+          "skipped_index_page",
+          "social_post",
+        ],
+        ["https://www.theregister.com/software/", "skipped_index_page", "section_front"],
+        ["https://vercel.com/changelog", "skipped_index_page", "slugless_root"],
+      ])
+    );
+    const summary = warn.mock.calls.find((c) => c[0] === RUN_SUMMARY_MSG)?.[1] as Record<string, unknown>;
+    expect(summary.droppedIndexPage).toBe(3);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// #537 follow-up (run 7794534b): social, section-front and slugless-root URLs
+// reached the scorer. Each rule is anchored to the end of the path, so an
+// article under the same root stays.
+// ---------------------------------------------------------------------------
+
+describe("URL path rules for social, section-front and slugless-root pages (#537)", () => {
+  it.each([
+    ["https://www.linkedin.com/posts/jane-doe_ai-coding-agents-activity-7271234567890-AbCd/", "social_post"],
+    ["https://www.linkedin.com/pulse/why-ai-coding-agents-matter-jane-doe/", "social_post"],
+    ["https://www.linkedin.com/feed/update/urn:li:activity:7271234567890/", "social_post"],
+    ["https://www.theregister.com/software/", "section_front"],
+    ["https://www.theregister.com/ai_ml", "section_front"],
+    // A lone two-letter segment reads as a locale root; still dropped.
+    ["https://venturebeat.com/ai/", "homepage"],
+    ["https://vercel.com/changelog", "slugless_root"],
+    ["https://vercel.com/changelog/", "slugless_root"],
+    ["https://github.com/acme/agent-cli/releases", "slugless_root"],
+    ["https://docs.example.com/product/whats-new/", "slugless_root"],
+    ["https://openai.com/index/", "slugless_root"],
+    // Already a single-segment SECTION_WORDS path before this change.
+    ["https://openai.com/news/", "listing_path"],
+  ])("drops %s with rule %s", (url, rule) => {
+    expect(indexPageRule({ url })).toBe(rule);
+    const { kept, dropped } = prefilterCandidates([{ url, discoveredVia: "window" as const }], TOOL_NAMES);
+    expect(kept).toHaveLength(0);
+    expect(dropped.map((d) => [d.outcome, d.reason])).toEqual([["skipped_index_page", rule]]);
+  });
+
+  it.each([
+    // The LinkedIn rule is host-anchored: the same path on another host is an article.
+    "https://example.com/posts/how-we-ship-coding-agents",
+    "https://notlinkedin.com/posts/jane-doe_ai-coding-agents/",
+    // A section front only with nothing after the segment.
+    "https://www.theregister.com/2026/12/10/some_story/",
+    "https://www.theregister.com/software/ai_ml/some_story/",
+    // A two-letter category is not a locale: `/ai/<slug>` is an article.
+    "https://venturebeat.com/ai/anthropic-launches-claude-code-review",
+    "https://venturebeat.com/ai/anthropic-launches-claude-code-review/",
+    "https://techcrunch.com/ai/anthropic-launches-claude-code-review",
+    // Slugless roots only at the end of the path.
+    "https://vercel.com/changelog/some-feature",
+    "https://openai.com/index/some-model-release/",
+    "https://openai.com/index/some-model-release",
+    "https://example.com/blog/the-changelog-we-wanted",
+  ])("keeps the article %s", (url) => {
+    expect(indexPageRule({ url })).toBeNull();
+    const candidate = { url, title: "Cursor 3.0 ships background agents", discoveredVia: "window" as const };
+    expect(prefilterCandidates([candidate], TOOL_NAMES).kept).toHaveLength(1);
+  });
 });
