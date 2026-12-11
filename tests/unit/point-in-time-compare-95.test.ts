@@ -113,7 +113,8 @@ describe("executeCompare over the fixture (#95)", () => {
     const report = JSON.parse(content);
     const [p] = report.periods;
 
-    expect(p.freshness).toEqual({ status: "fresh", latestCollectedDate: "2026-11-01", reason: null });
+    // #536: the fixture's ledger has an ok run for each of the 16 expected shards.
+    expect(p.freshness).toEqual({ status: "fresh", latestCollectedDate: "2026-11-01", reason: null, shards: { expected: 16, ok: 16 } });
     // dune (harness) and november-model have no history; bravo's flagged leaf is skipped.
     expect(p.pointInTime).toEqual({ applied: true, snapshotTools: 6, fallbackTools: 2, skippedLeaves: 1 });
     expect(p.ledger.parts.npm).toEqual({ attempted: 9, recorded: 3, flagged: 1, not_found: 6, failed: 0, skipped_timeout: 0 });

@@ -25,10 +25,12 @@ vi.mock("next/cache", () => ({
 const history = vi.hoisted(() => ({
   rows: vi.fn(async (): Promise<unknown[]> => []),
   latest: vi.fn(async (): Promise<string | null> => null),
+  ledger: vi.fn(async (): Promise<unknown[]> => []),
 }));
 vi.mock("../../lib/metrics-history/read", () => ({
   selectMetricsHistoryRows: history.rows,
   selectLatestCollectedDate: history.latest,
+  selectCollectionLedger: history.ledger,
 }));
 
 const publish = vi.hoisted(() => ({ calls: [] as unknown[] }));
@@ -51,6 +53,7 @@ import {
   type FakeToolRow,
   rankingRow,
 } from "../../lib/services/__fixtures__/fake-rankings-db";
+import { healthyLedger } from "./helpers/collection-ledger";
 
 const WEBHOOK = "https://alerts.example.test/hook";
 const stamp = new Date("2026-01-01T00:00:00Z");
@@ -110,6 +113,8 @@ beforeEach(() => {
   publish.calls = [];
   history.rows.mockReset().mockResolvedValue([]);
   history.latest.mockReset().mockResolvedValue(null);
+  // #536: every shard ok, so these cases exercise the date check alone.
+  history.ledger.mockReset().mockResolvedValue(healthyLedger());
   vi.stubEnv("CRON_SECRET", "s");
   vi.stubEnv("ALERT_WEBHOOK_URL", WEBHOOK);
   vi.stubEnv("RANKINGS_REQUIRE_FRESH_METRICS", undefined);

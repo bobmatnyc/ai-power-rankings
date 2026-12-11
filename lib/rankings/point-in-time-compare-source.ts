@@ -20,7 +20,12 @@
 
 import { neon } from "@neondatabase/serverless";
 
-import { foldHistoryRows, type MetricsHistoryRow, type MetricsHistorySnapshot } from "@/lib/metrics-history/point-in-time";
+import {
+  foldHistoryRows,
+  type LedgerShardRow,
+  type MetricsHistoryRow,
+  type MetricsHistorySnapshot,
+} from "@/lib/metrics-history/point-in-time";
 import { type DbRow, type ReadOnlyRunner, runReadOnly } from "@/lib/ranking-compare-db-source";
 import type { StoredRankingList } from "@/lib/rankings/lists";
 import type { RankingPersistencePort, RankingSourceTool } from "@/lib/services/ranking-generation.service";
@@ -44,6 +49,9 @@ export const PIT_LEDGER_QUERY =
   "SUM(flagged)::int AS flagged, SUM(not_found)::int AS not_found, SUM(failed)::int AS failed, " +
   "SUM(skipped_timeout)::int AS skipped_timeout FROM metrics_collection_runs WHERE collected_date = $1::date " +
   "GROUP BY collector ORDER BY collector";
+/** #536: same predicate as `selectCollectionLedger()` in `lib/metrics-history/read.ts`. */
+export const PIT_LEDGER_SHARDS_QUERY =
+  "SELECT collector, shard, status FROM metrics_collection_runs WHERE period = $1";
 
 export const PIT_COMPARE_QUERIES = [
   PIT_ACTIVE_TOOLS_QUERY,
@@ -51,6 +59,7 @@ export const PIT_COMPARE_QUERIES = [
   PIT_HISTORY_ROWS_QUERY,
   PIT_LATEST_COLLECTED_QUERY,
   PIT_LEDGER_QUERY,
+  PIT_LEDGER_SHARDS_QUERY,
 ] as const;
 
 /** The probe sent first in every transaction; it must answer `on`. */
@@ -129,6 +138,7 @@ export interface ComparePersistence extends RankingPersistencePort {
   loadMetricsHistoryForPeriod(period: string): Promise<Map<string, MetricsHistorySnapshot>>;
   loadLatestMetricsCollectedDate(period: string): Promise<string | null>;
   loadLedgerTotals(collectedDate: string): Promise<LedgerTotals[]>;
+  loadCollectionLedger(period: string): Promise<LedgerShardRow[]>;
 }
 
 function memo<K, V>(load: (key: K) => Promise<V>): (key: K) => Promise<V> {
@@ -195,6 +205,13 @@ export function createReadOnlyComparePersistence(runner: ReadOnlyRunner): Compar
     }));
   });
 
+  // #536: the freshness guard's per-shard read, through the same verified read-only runner.
+  const ledgerShards = memo(async (period: string): Promise<LedgerShardRow[]> => {
+    const rows = await runReadOnly(runner, PIT_LEDGER_SHARDS_QUERY, [period]);
+    // The shard passes through unconverted: assessLedgerShards() rejects a non-integer, so a null is never shard 0.
+    return rows.map((row) => ({ collector: String(row["collector"]), shard: row["shard"] as number, status: String(row["status"]) }));
+  });
+
   const refuse = (method: string) => async (): Promise<never> => {
     throw new ReadOnlyCompareWriteError(method);
   };
@@ -205,6 +222,7 @@ export function createReadOnlyComparePersistence(runner: ReadOnlyRunner): Compar
     loadMetricsHistoryForPeriod: history,
     loadLatestMetricsCollectedDate: latest,
     loadLedgerTotals: ledger,
+    loadCollectionLedger: ledgerShards,
     saveSnapshot: refuse("saveSnapshot"),
     saveListSnapshots: refuse("saveListSnapshots"),
     saveDraft: refuse("saveDraft"),
