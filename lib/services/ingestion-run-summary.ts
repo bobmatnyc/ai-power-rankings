@@ -70,6 +70,10 @@ export interface IngestionRunCounts {
   /** Candidates dropped before assessment, including blocked domains. */
   fetchFailed: number;
   blockedDomain: number;
+  /** #538: teaser snippets replaced by extracted full text before assessment. */
+  teaserExpanded: number;
+  /** #538: teaser fetches that failed or returned no usable text; the snippet was scored. */
+  teaserFallback: number;
   /** Candidates that went through the quality LLM step. */
   assessed: number;
   assessmentFailed: number;
@@ -210,6 +214,8 @@ export function emptyRunCounts(): IngestionRunCounts {
     fetched: 0,
     fetchFailed: 0,
     blockedDomain: 0,
+    teaserExpanded: 0, // #538
+    teaserFallback: 0, // #538
     assessed: 0,
     assessmentFailed: 0,
     rejected: 0,

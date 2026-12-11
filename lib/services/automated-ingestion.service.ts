@@ -338,6 +338,11 @@ export interface CandidateOutcome {
   relevanceScore?: number;
   effectiveDate?: string;
   publishedDateSource?: PublishedDateSource;
+  // #538: set on every outcome of a candidate that reached the quality assessor; absent otherwise.
+  /** Length of the content handed to the assessor (its prompt keeps the first 4000 chars). */
+  contentChars?: number;
+  /** True when extracted full text replaced the search snippet before assessment. */
+  expanded?: boolean;
 }
 
 /** #179: bound on a persisted candidate title. */
@@ -1111,6 +1116,8 @@ export class AutomatedIngestionService {
     // #132: per-candidate dispositions, so a zero-yield run can be read back
     // as "no fresh candidate existed" vs "one existed and failed to insert".
     const candidateOutcomes: CandidateOutcome[] = [];
+    // #538: per assessed URL, the content length the assessor saw and whether it was expanded text.
+    const assessedContentByUrl = new Map<string, { contentChars: number; expanded: boolean }>();
     // #167: provider billing errors seen anywhere in this run; any one fails it.
     const billingFailures = new ProviderBillingFailures();
     // #367: the content-fetch failure line, added to `errors` in `finally`.
@@ -1269,6 +1276,7 @@ export class AutomatedIngestionService {
               }
             : {}),
           ...(item.title ? { title: item.title.substring(0, OUTCOME_TITLE_MAX_CHARS) } : {}),
+          ...assessedContentByUrl.get(item.url), // #538: assessed candidates only
           ...extra,
         });
       };
@@ -1579,6 +1587,8 @@ export class AutomatedIngestionService {
       extractionStats.teaserFallback = teaserResult.fallback; // #476: recorded, never dropped
       teaserExpandedCount = extractionStats.teaserExpanded; // #476: persisted in `finally`
       teaserFallbackCount = extractionStats.teaserFallback;
+      runCounts.teaserExpanded = extractionStats.teaserExpanded; // #538: on the Run summary line
+      runCounts.teaserFallback = extractionStats.teaserFallback; // #538
 
       // #172: fetch-stage counts for the run summary.
       runCounts.fetched = articlesWithContent.length;
@@ -1651,6 +1661,16 @@ export class AutomatedIngestionService {
           url: a.url,
           publishedAt: a.publishedDate ? new Date(a.publishedDate) : undefined,
         }));
+
+        // #538: record what each assessed candidate was scored on; a teaser is
+        // expanded only when expandTeasers replaced its content (cleared from unexpandedUrls).
+        const teaserUrls = new Set(teaserEntries.map((entry) => entry.url));
+        for (const a of articlesWithContent) {
+          assessedContentByUrl.set(a.url, {
+            contentChars: a.content.length,
+            expanded: teaserUrls.has(a.url) && !unexpandedUrls.has(a.url),
+          });
+        }
 
         loggers.api.info("[AutomatedIngestion] Assessing article quality...", {
           articleCount: articlesToAssess.length,
