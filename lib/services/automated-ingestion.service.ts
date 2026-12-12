@@ -1630,7 +1630,8 @@ export class AutomatedIngestionService {
             // catches above, which now actually observe the provider error.
             this.autoBlockDomainIfNeeded(article.url, errorMsg, error); // #367
 
-            failedFetches.push({ url: article.url, reason: errorMsg.substring(0, 100) });
+            // #552: the reason reaches error_log (jsonb); a plain substring can leave a lone surrogate.
+            failedFetches.push({ url: article.url, reason: cutWithoutLoneSurrogate(errorMsg, 100) });
             recordOutcome(article, "extraction_failed", errorMsg); // #132
             // Continue to next article - don't let one failure stop the batch
           }
