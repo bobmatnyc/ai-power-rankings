@@ -55,7 +55,8 @@ import { jinaReaderService } from "./jina-reader.service";
 import { tavilyExtractService } from "./tavily-extract.service";
 import { isDomainBlocked, addBlockedDomain } from "./blocked-domains.config";
 import { ProviderBillingFailures } from "./provider-billing-errors";
-import { cutWithoutLoneSurrogate } from "./surrogate-safe-cut"; // #552
+// #552; #554: toWellFormedDeep is the one well-formed pass before the run-row write.
+import { cutWithoutLoneSurrogate, toWellFormedDeep } from "./surrogate-safe-cut";
 import { isProviderApiError, providerApiStatusOf } from "./provider-api-error"; // #367
 import { runWithUsageRun } from "./provider-usage"; // #325
 import {
@@ -2779,9 +2780,9 @@ export class AutomatedIngestionService {
       if (updates.candidateOutcomes !== undefined) {
         try {
           // #476: persistedRunCounts rides along as the list's leading entry.
-          updateData.candidateOutcomes = serializeCandidateOutcomes(
-            updates.candidateOutcomes,
-            updates.persistedRunCounts
+          // #554: jsonb rejects a lone surrogate from any source, cut or not.
+          updateData.candidateOutcomes = toWellFormedDeep(
+            serializeCandidateOutcomes(updates.candidateOutcomes, updates.persistedRunCounts)
           );
         } catch (serializationError) {
           loggers.api.warn(
@@ -2803,7 +2804,8 @@ export class AutomatedIngestionService {
         updateData.estimatedCostUsd = updates.estimatedCostUsd.toFixed(4);
       }
       if (updates.errors !== undefined && updates.errors.length > 0) {
-        updateData.errorLog = updates.errors;
+        // #554: an uncut provider error.message can carry a lone surrogate.
+        updateData.errorLog = toWellFormedDeep(updates.errors);
       }
       if (updates.ingestedArticleIds !== undefined) {
         updateData.ingestedArticleIds = updates.ingestedArticleIds;
