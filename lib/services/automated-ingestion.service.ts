@@ -359,6 +359,19 @@ export const OUTCOME_QUALITY_REASON_MAX_CHARS = 2000;
 export const OUTCOME_SNIPPET_MAX_CHARS = 280;
 
 /**
+ * Why: #537 — Postgres jsonb rejects a lone UTF-16 surrogate, so a cut that
+ * halves an emoji would fail the whole candidate_outcomes write.
+ * What: `text` cut to at most `max` UTF-16 code units; when the cut would end
+ * on a high surrogate, that unit is dropped too, so the result is one shorter.
+ * Test: `cutWithoutLoneSurrogate` and emoji cases in automated-ingestion.candidate-outcomes.test.ts.
+ */
+export function cutWithoutLoneSurrogate(text: string, max: number): string {
+  const cut = text.substring(0, max);
+  const last = cut.charCodeAt(cut.length - 1);
+  return last >= 0xd800 && last <= 0xdbff ? cut.substring(0, cut.length - 1) : cut;
+}
+
+/**
  * Why: #537 — an off-topic drop could not be audited without the text the
  * matcher read.
  * What: The search snippet (`description`, else `content`) with whitespace
@@ -370,7 +383,8 @@ export function outcomeSnippet(item: { description?: unknown; content?: unknown 
   for (const text of [item.description, item.content]) {
     if (typeof text !== "string") continue;
     const clean = text.replace(/\s+/g, " ").trim();
-    if (clean.length > 0) return clean.substring(0, OUTCOME_SNIPPET_MAX_CHARS);
+    // #537: a plain substring can halve an emoji; jsonb rejects the lone surrogate.
+    if (clean.length > 0) return cutWithoutLoneSurrogate(clean, OUTCOME_SNIPPET_MAX_CHARS);
   }
   return undefined;
 }
@@ -1312,7 +1326,8 @@ export class AutomatedIngestionService {
                 ),
               }
             : {}),
-          ...(item.title ? { title: item.title.substring(0, OUTCOME_TITLE_MAX_CHARS) } : {}),
+          // #537: same surrogate-safe cut as the snippet; jsonb rejects a lone surrogate.
+          ...(item.title ? { title: cutWithoutLoneSurrogate(item.title, OUTCOME_TITLE_MAX_CHARS) } : {}),
           ...discoveryByUrl.get(item.url), // #537: pass and bounded snippet
           ...assessedContentByUrl.get(item.url), // #538: assessed candidates only
           ...extra,

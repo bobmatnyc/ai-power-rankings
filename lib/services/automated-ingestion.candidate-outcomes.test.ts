@@ -111,7 +111,9 @@ import {
   AutomatedIngestionService,
   CANDIDATE_OUTCOME_LIMIT,
   OUTCOME_SNIPPET_MAX_CHARS,
+  OUTCOME_TITLE_MAX_CHARS,
   collectRejectedUrls,
+  cutWithoutLoneSurrogate,
   isUndefinedNewRunColumnError,
   outcomeSnippet,
   serializeCandidateOutcomes,
@@ -625,6 +627,78 @@ describe("candidate outcome pass and snippet (#537)", () => {
     [{ description: 42, content: null }, undefined],
   ])("outcomeSnippet(%j) is bounded or absent", (item, expected) => {
     expect(outcomeSnippet(item)).toBe(expected);
+  });
+
+  // #537: an emoji is two UTF-16 units; a cut between them leaves a lone surrogate jsonb rejects.
+  const ROCKET = String.fromCodePoint(0x1f680);
+
+  it("never ends a snippet on half of an emoji straddling the bound", () => {
+    const description = "x".repeat(OUTCOME_SNIPPET_MAX_CHARS - 1) + ROCKET + " tail";
+    expect(description.charCodeAt(OUTCOME_SNIPPET_MAX_CHARS - 1)).toBe(ROCKET.charCodeAt(0));
+    const snippet = outcomeSnippet({ description }) ?? "";
+    expect(snippet.isWellFormed()).toBe(true);
+    expect(snippet).toBe("x".repeat(OUTCOME_SNIPPET_MAX_CHARS - 1));
+    expect(snippet.length).toBeLessThanOrEqual(OUTCOME_SNIPPET_MAX_CHARS);
+  });
+
+  it.each([
+    ["an emoji inside the bound", "ab" + ROCKET + "cd", 4, "ab" + ROCKET],
+    ["an emoji straddling the bound", "abc" + ROCKET, 4, "abc"],
+    ["no surrogate", "abcdef", 4, "abcd"],
+    ["shorter than the bound", "ab", 4, "ab"],
+  ])("cutWithoutLoneSurrogate keeps whole code points: %s", (_label, text, max, expected) => {
+    const cut = cutWithoutLoneSurrogate(text, max);
+    expect(cut).toBe(expected);
+    expect(cut.length).toBeLessThanOrEqual(max);
+    expect(cut.isWellFormed()).toBe(true);
+  });
+
+  it("never persists a title ending on half of an emoji straddling the bound", async () => {
+    resetDbFixture();
+    const service = new AutomatedIngestionService();
+    const ingestArticle = vi.fn().mockResolvedValue({ id: "article-1", rankingChangesApplied: 0 });
+    const title = "x".repeat(OUTCOME_TITLE_MAX_CHARS - 1) + ROCKET + " coding agent";
+    injectServices(
+      service,
+      [searchResult(title, "https://example.com/emoji-title", daysAgo(1), "window")],
+      ingestArticle
+    );
+
+    await service.runDailyDiscovery({ skipQualityCheck: true, maxArticles: 5 });
+
+    const [entry] = persistedCandidates();
+    expect(entry.title?.isWellFormed()).toBe(true);
+    expect(entry.title).toBe("x".repeat(OUTCOME_TITLE_MAX_CHARS - 1));
+  });
+
+  it("credits a URL two passes returned to the first pass, with its snippet", async () => {
+    resetDbFixture();
+    const service = new AutomatedIngestionService();
+    const ingestArticle = vi.fn().mockResolvedValue({ id: "article-1", rankingChangesApplied: 0 });
+    const url = "https://example.com/both-passes";
+    const fromRecency = {
+      ...searchResult("Coding agent ships", url, daysAgo(1), "recency"),
+      description: "Recency snippet.",
+    };
+    const fromPrimary = {
+      ...searchResult("Coding agent ships", url, daysAgo(1), "window"),
+      description: "Primary snippet.",
+    };
+    injectServices(service, [], ingestArticle);
+    (service as unknown as { _tavilySearchService: { searchAINews: unknown } })._tavilySearchService.searchAINews =
+      vi.fn(async (opts: { onPass?: DiscoveryPassListener }) => {
+        opts.onPass?.("recency", 1, { results: [fromRecency] });
+        opts.onPass?.("primary", 1, { results: [fromPrimary] });
+        return [fromRecency, fromPrimary];
+      });
+
+    await service.runDailyDiscovery({ skipQualityCheck: true, maxArticles: 5 });
+
+    const entries = persistedCandidates().filter((e) => e.url === url);
+    expect(entries.length).toBeGreaterThan(0);
+    for (const entry of entries) {
+      expect(entry).toMatchObject({ discoveryPass: "recency", snippet: "Recency snippet." });
+    }
   });
 
   it("reads an old row without discoveryPass or snippet", () => {
