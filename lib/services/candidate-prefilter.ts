@@ -186,9 +186,11 @@ export function indexPageRule(candidate: Pick<PrefilterCandidate, "url" | "title
  * vocabulary: "AI", "agent" and "model" alone match the off-topic news too.
  * #537: software development, SWE-bench, agentic, vibe coding and app builder
  * added after review found tool news that named none of the others.
+ * #537: bare "Codex" and "open-weight(s)" added after the 14-day replay dropped
+ * two ingested articles (a Codex item and an open-weights model release).
  */
 const CODING_TERMS =
-  /\b(?:cod(?:e|es|er|ers|ing|ebase|ebases)|programm(?:ing|er|ers)|developers?|devtools?|dev tools?|software engineer(?:s|ing)?|software development|SWE-bench|agentic|vibe[- ]cod(?:e|ing)|app builders?|IDEs?|CLI|SDKs?|compilers?|debugg(?:er|ers|ing)|refactor(?:s|ing)?|pull requests?|repos|repositor(?:y|ies)|GitHub|GitLab|copilots?)\b/i;
+  /\b(?:cod(?:e|es|er|ers|ing|ebase|ebases)|codex|open[- ]weights?|programm(?:ing|er|ers)|developers?|devtools?|dev tools?|software engineer(?:s|ing)?|software development|SWE-bench|agentic|vibe[- ]cod(?:e|ing)|app builders?|IDEs?|CLI|SDKs?|compilers?|debugg(?:er|ers|ing)|refactor(?:s|ing)?|pull requests?|repos|repositor(?:y|ies)|GitHub|GitLab|copilots?)\b/i;
 
 function escapeRegExp(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");

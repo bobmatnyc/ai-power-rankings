@@ -29,6 +29,7 @@ import {
   formatDiscoveryPassLine,
   type DiscoveryPassCounts,
   type DiscoveryPassListener,
+  type DiscoveryPassName, // #537: recorded on each candidate outcome
 } from "./discovery-pass-counts"; // #476: per-pass counts, logged and persisted
 // #516: per-pass stage counts for the Run summary and run_counts; fails open.
 import { DiscoveryPassFunnel, type DiscoveryPassStatsByPass } from "./discovery-pass-funnel";
@@ -343,12 +344,50 @@ export interface CandidateOutcome {
   contentChars?: number;
   /** True when extracted full text replaced the search snippet before assessment. */
   expanded?: boolean;
+  // #537: optional so rows written before these fields existed still parse.
+  /** The query pass that returned the URL (recency, primary, vendor, supplementary, brave); absent when unknown. */
+  discoveryPass?: DiscoveryPassName;
+  /** The search snippet, whitespace collapsed, cut to OUTCOME_SNIPPET_MAX_CHARS; absent when empty. */
+  snippet?: string;
 }
 
 /** #179: bound on a persisted candidate title. */
 export const OUTCOME_TITLE_MAX_CHARS = 300;
 /** #179: bound on a `quality_rejected` reason; far above any realistic LLM rationale. */
 export const OUTCOME_QUALITY_REASON_MAX_CHARS = 2000;
+/** #537: bound on a persisted search snippet; enough to judge an off-topic drop, 100 entries stay small. */
+export const OUTCOME_SNIPPET_MAX_CHARS = 280;
+
+/**
+ * Why: #537 — Postgres jsonb rejects a lone UTF-16 surrogate, so a cut that
+ * halves an emoji would fail the whole candidate_outcomes write.
+ * What: `text` cut to at most `max` UTF-16 code units; when the cut would end
+ * on a high surrogate, that unit is dropped too, so the result is one shorter.
+ * Test: `cutWithoutLoneSurrogate` and emoji cases in automated-ingestion.candidate-outcomes.test.ts.
+ */
+export function cutWithoutLoneSurrogate(text: string, max: number): string {
+  const cut = text.substring(0, max);
+  const last = cut.charCodeAt(cut.length - 1);
+  return last >= 0xd800 && last <= 0xdbff ? cut.substring(0, cut.length - 1) : cut;
+}
+
+/**
+ * Why: #537 — an off-topic drop could not be audited without the text the
+ * matcher read.
+ * What: The search snippet (`description`, else `content`) with whitespace
+ * collapsed and cut to OUTCOME_SNIPPET_MAX_CHARS, or undefined when neither is
+ * a non-empty string.
+ * Test: `outcomeSnippet` cases in automated-ingestion.candidate-outcomes.test.ts.
+ */
+export function outcomeSnippet(item: { description?: unknown; content?: unknown }): string | undefined {
+  for (const text of [item.description, item.content]) {
+    if (typeof text !== "string") continue;
+    const clean = text.replace(/\s+/g, " ").trim();
+    // #537: a plain substring can halve an emoji; jsonb rejects the lone surrogate.
+    if (clean.length > 0) return cutWithoutLoneSurrogate(clean, OUTCOME_SNIPPET_MAX_CHARS);
+  }
+  return undefined;
+}
 
 /**
  * Cap on persisted outcome entries. A run discovers on the order of 20
@@ -1118,6 +1157,8 @@ export class AutomatedIngestionService {
     const candidateOutcomes: CandidateOutcome[] = [];
     // #538: per assessed URL, the content length the assessor saw and whether it was expanded text.
     const assessedContentByUrl = new Map<string, { contentChars: number; expanded: boolean }>();
+    // #537: per discovered URL, its pass and search snippet, fixed before any stage rewrites content.
+    const discoveryByUrl = new Map<string, { discoveryPass?: DiscoveryPassName; snippet?: string }>();
     // #167: provider billing errors seen anywhere in this run; any one fails it.
     const billingFailures = new ProviderBillingFailures();
     // #367: the content-fetch failure line, added to `errors` in `finally`.
@@ -1184,6 +1225,16 @@ export class AutomatedIngestionService {
       // #476: unwrap google.com/url?... redirects to the publisher URL before fetch and dedup.
       for (const result of searchResults) result.url = resolvePublisherUrl(result.url);
       passFunnel.attribute(searchResults); // #516: after the rewrite, so later stages match by URL
+      // #537: first object per URL wins, as in the funnel; empty fields are omitted.
+      for (const result of searchResults) {
+        if (typeof result.url !== "string" || discoveryByUrl.has(result.url)) continue;
+        const discoveryPass = passFunnel.passOf(result.url);
+        const snippet = outcomeSnippet(result);
+        discoveryByUrl.set(result.url, {
+          ...(discoveryPass ? { discoveryPass } : {}),
+          ...(snippet ? { snippet } : {}),
+        });
+      }
 
       articlesDiscovered = searchResults.length;
       runCounts.discovered = articlesDiscovered; // #172
@@ -1275,7 +1326,9 @@ export class AutomatedIngestionService {
                 ),
               }
             : {}),
-          ...(item.title ? { title: item.title.substring(0, OUTCOME_TITLE_MAX_CHARS) } : {}),
+          // #537: same surrogate-safe cut as the snippet; jsonb rejects a lone surrogate.
+          ...(item.title ? { title: cutWithoutLoneSurrogate(item.title, OUTCOME_TITLE_MAX_CHARS) } : {}),
+          ...discoveryByUrl.get(item.url), // #537: pass and bounded snippet
           ...assessedContentByUrl.get(item.url), // #538: assessed candidates only
           ...extra,
         });
