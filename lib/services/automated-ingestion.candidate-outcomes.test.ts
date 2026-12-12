@@ -110,7 +110,10 @@ vi.mock("../db/connection", () => {
 import {
   AutomatedIngestionService,
   CANDIDATE_OUTCOME_LIMIT,
+  OUTCOME_SNIPPET_MAX_CHARS,
+  collectRejectedUrls,
   isUndefinedNewRunColumnError,
+  outcomeSnippet,
   serializeCandidateOutcomes,
   type CandidateOutcome,
 } from "./automated-ingestion.service";
@@ -120,6 +123,7 @@ import type { ArticleQualityService } from "./article-quality.service";
 import type { ArticleIngestionService } from "./article-ingestion.service";
 import { SummaryRejectedError } from "../article-summary";
 import { ArticleBodyRejectedError } from "./article-body-guard"; // #477
+import type { DiscoveryPassListener } from "./discovery-pass-counts"; // #537
 
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
 
@@ -554,3 +558,91 @@ function persistedCandidates(): CandidateOutcome[] {
     (entry) => entry.outcome !== "run_counts"
   ) as CandidateOutcome[];
 }
+
+// #537: each outcome records the query pass that returned its URL and a bounded snippet.
+describe("candidate outcome pass and snippet (#537)", () => {
+  it("records the pass the funnel credited and the search snippet", async () => {
+    resetDbFixture();
+    const service = new AutomatedIngestionService();
+    const ingestArticle = vi.fn().mockResolvedValue({ id: "article-1", rankingChangesApplied: 0 });
+    const recency = {
+      ...searchResult("Coding agent ships", "https://example.com/recency", daysAgo(1), "recency"),
+      description: "  Coding agent\n ships   a terminal mode.  ",
+    };
+    const primary = searchResult("Editor adds review", "https://example.com/primary", daysAgo(1), "window");
+    const vendor = searchResult("Vendor release notes", "https://example.com/vendor", daysAgo(90), "window");
+    injectServices(service, [], ingestArticle);
+    (service as unknown as { _tavilySearchService: { searchAINews: unknown } })._tavilySearchService.searchAINews =
+      vi.fn(async (opts: { onPass?: DiscoveryPassListener }) => {
+        opts.onPass?.("recency", 1, { results: [recency] });
+        opts.onPass?.("primary", 1, { results: [primary] });
+        opts.onPass?.("vendor", 1, { results: [vendor] });
+        return [recency, primary, vendor];
+      });
+
+    await service.runDailyDiscovery({ skipQualityCheck: true, maxArticles: 5 });
+
+    const byUrl = new Map(persistedCandidates().map((e) => [e.url, e]));
+    expect(byUrl.get("https://example.com/recency")).toMatchObject({
+      discoveredVia: "recency",
+      discoveryPass: "recency",
+      snippet: "Coding agent ships a terminal mode.",
+    });
+    expect(byUrl.get("https://example.com/primary")).toMatchObject({
+      discoveredVia: "window",
+      discoveryPass: "primary",
+      snippet: "A discovery fixture.",
+    });
+    expect(byUrl.get("https://example.com/vendor")).toMatchObject({
+      outcome: "skipped_stale",
+      discoveryPass: "vendor",
+    });
+  });
+
+  it("omits discoveryPass when no pass reported the URL", async () => {
+    resetDbFixture();
+    const service = new AutomatedIngestionService();
+    const ingestArticle = vi.fn().mockResolvedValue({ id: "article-1", rankingChangesApplied: 0 });
+    injectServices(
+      service,
+      [searchResult("Coding agent ships", "https://example.com/fresh", daysAgo(1), "window")],
+      ingestArticle
+    );
+
+    await service.runDailyDiscovery({ skipQualityCheck: true, maxArticles: 5 });
+
+    const [entry] = persistedCandidates();
+    expect(entry.discoveryPass).toBeUndefined();
+    expect("discoveryPass" in entry).toBe(false);
+    expect(entry.snippet).toBe("A discovery fixture.");
+  });
+
+  it.each([
+    [{ description: "x".repeat(1000) }, "x".repeat(OUTCOME_SNIPPET_MAX_CHARS)],
+    [{ description: "", content: "  from\tcontent " }, "from content"],
+    [{ description: "   ", content: undefined }, undefined],
+    [{}, undefined],
+    [{ description: 42, content: null }, undefined],
+  ])("outcomeSnippet(%j) is bounded or absent", (item, expected) => {
+    expect(outcomeSnippet(item)).toBe(expected);
+  });
+
+  it("reads an old row without discoveryPass or snippet", () => {
+    // A row persisted before #537: none of the new fields.
+    const oldRow = {
+      url: "https://example.com/old",
+      discoveredVia: "window",
+      sourceDate: null,
+      provisionalDate: null,
+      outcome: "quality_rejected",
+      reason: "off topic",
+    };
+    const run = { createdAt: new Date().toISOString(), candidateOutcomes: [oldRow] };
+    expect(() => collectRejectedUrls([run], Date.now())).not.toThrow();
+    expect(collectRejectedUrls([run], Date.now())).toEqual(new Set(["https://example.com/old"]));
+    const entry = oldRow as CandidateOutcome;
+    expect(entry.discoveryPass ?? "unknown").toBe("unknown");
+    expect(entry.snippet?.length ?? 0).toBe(0);
+    expect(() => serializeCandidateOutcomes([entry])).not.toThrow();
+  });
+});

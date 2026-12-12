@@ -146,6 +146,24 @@ describe("replay of the recency titles (#537 AC1)", () => {
     ).toBe(true);
   });
 
+  // #537: the 14-day replay wrongly dropped two ingested articles, a bare "Codex"
+  // item and an open-weights model release. Synthetic titles of the same shape.
+  it.each([
+    "OpenAI brings Codex to ChatGPT Business plans",
+    "Codex gets a cloud sandbox",
+    "Amazon releases Ergo, an open-weights model for agents",
+    "Amazon's Ergo is an open-weight model",
+    "Ergo ships with open weights under Apache 2.0",
+  ])("keeps a recency title naming bare Codex or open weights: %s", (title) => {
+    expect(verdict(title)).toBe("kept");
+  });
+
+  it("still drops every 12-08 and 12-05 off-topic title after the Codex and open-weight terms", () => {
+    const offTopic = [...RECENCY_1208, ...RECENCY_1205].filter((r) => r.expected === "drop");
+    expect(offTopic).toHaveLength(17);
+    for (const r of offTopic) expect(verdict(r.title), r.title).toBe("dropped");
+  });
+
   it("does not keep general news on a common-word tool name", () => {
     // Synthetic: "Continue", "Factory" and "Warp" are tracked names and ordinary words,
     // here neither first in the title nor followed by a release verb.

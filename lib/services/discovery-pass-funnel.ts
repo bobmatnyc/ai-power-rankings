@@ -142,6 +142,16 @@ export class DiscoveryPassFunnel {
     });
   }
 
+  /**
+   * #537: the pass `attribute()` credited this URL to, for the candidate_outcomes
+   * entry. Undefined when no pass claimed it, before `attribute()`, or after a failure.
+   */
+  passOf(url: string): DiscoveryPassName | undefined {
+    if (this.failed) return undefined;
+    const pass = this.passOfUrl.get(url);
+    return pass === undefined || pass === "unattributed" ? undefined : pass;
+  }
+
   /** A JSON copy of the counts for the run row, or undefined when none exist or counting failed. */
   snapshot(): DiscoveryPassStatsByPass | undefined {
     let copy: DiscoveryPassStatsByPass | undefined;

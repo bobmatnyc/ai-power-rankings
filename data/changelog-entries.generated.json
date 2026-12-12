@@ -99,6 +99,17 @@
     "changeType": "fix"
   },
   {
+    "id": "unreleased-0682645cce06",
+    "version": "Unreleased",
+    "date": "2026-12-12T04:19:23.000Z",
+    "dateSource": "commit",
+    "section": "Fixed",
+    "scope": "ingestion",
+    "title": "the recency-pass coding-scope rule keeps a title naming bare Codex or an open-weight (open-weight, open-weights, open…",
+    "description": "the recency-pass coding-scope rule keeps a title naming bare `Codex` or an open-weight (`open-weight`, `open-weights`, `open weights`) model; the 14-day replay dropped two ingested articles of that shape. The 12-05 and 12-08 off-topic titles still drop. Each `candidate_outcomes` entry now records `discoveryPass` (the query pass the per-pass funnel credited: recency, primary, vendor, supplementary or brave) and `snippet` (the search snippet, whitespace collapsed, at most `OUTCOME_SNIPPET_MAX_CHARS` = 280 characters). Both are optional; rows written before them read as before. The off-topic rule still reads only recency-only results; thresholds, scorer prompt and model are unchanged. No schema change (`candidate_outcomes` is jsonb). Tests: `tests/unit/candidate-prefilter-537.test.ts`, `lib/services/automated-ingestion.candidate-outcomes.test.ts` (#537)",
+    "changeType": "fix"
+  },
+  {
     "id": "unreleased-c1841e2a05ce",
     "version": "Unreleased",
     "date": "2026-12-09T09:26:28.000Z",
