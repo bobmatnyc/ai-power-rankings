@@ -5,7 +5,7 @@
  *   The seeds carried licence but no parameter counts, so the size column stayed empty.
  * What: reads every committed seed through `readModelSeeds("all")` and checks each open-weight
  *   row: a positive `parameters_b` with an https source, `active_parameters_b` (when stated) no
- *   larger than the total, and a licence on the `kimi` family row. Rows whose Hugging Face card
+ *   larger than the total, and no licence fact on the `kimi` family row. Rows whose Hugging Face card
  *   and config state no size are listed in `UNRESOLVED`; the seed leaves the fact out for them,
  *   never an estimate.
  * Test: `npx vitest run tests/unit/open-weight-sizes-184.test.ts`. No database, no network.
@@ -56,9 +56,10 @@ describe("#184 open-weight seed sizes", () => {
     }
   });
 
-  it("gives the kimi family row a licence fact from the Kimi card", () => {
+  it("states no licence fact on the kimi family row", () => {
+    // #184: production holds the licence, and the loader never overwrites.
     const kimi = OPEN.find((row) => row.slug === "kimi");
-    expect(kimi?.facts.licence?.value).toBeTruthy();
-    expect(kimi?.facts.licence?.sourceUrl).toMatch(/^https:\/\/huggingface\.co\/moonshotai\//);
+    expect(kimi).toBeDefined();
+    expect(kimi?.facts.licence).toBeUndefined();
   });
 });
