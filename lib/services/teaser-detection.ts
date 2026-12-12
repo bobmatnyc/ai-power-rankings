@@ -9,6 +9,9 @@
  * Test: `tests/unit/teaser-detection-476.test.ts`.
  */
 
+// #555: isDegradedBody reuses the #477 guard; that module is dependency-free too.
+import { ArticleBodyRejectedError, assertArticleBody } from "./article-body-guard";
+
 /** #476: a snippet at or below this length is a teaser (Tavily cuts `description` at 500). */
 export const TEASER_MAX_CHARS = 500;
 
@@ -36,23 +39,44 @@ const NAV_LINE_SHARE = 0.7;
 /** #476: below this many lines a share is noise, not a menu. */
 const NAV_MIN_LINES = 6;
 
+// #555: a menu entry on vendor sites (openai.com) ends in this screen-reader suffix.
+const NEW_WINDOW_SUFFIX = /\(opens in a new window\)\.?/gi;
+// #555: unit boundaries — a newline, an inline " * " bullet (collapsed snippets),
+// or the new-window suffix, which closes one menu entry.
+const NAV_UNIT_BOUNDARY = /\n|\s\*\s|\(opens in a new window\)\.?/i;
+
+/** #555: the visible words of a menu unit: link text kept, URL, bullet and lead punctuation dropped. */
+function menuWords(unit: string): string {
+  return unit
+    .replace(NEW_WINDOW_SUFFIX, " ")
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/^[\s*\-•.·|]+/, "")
+    .trim();
+}
+
 /**
  * Why: #476 — nav-menu extractions (Yahoo, publisher headers) are long enough
- * to pass the length check yet carry no article prose.
- * What: True when most non-empty lines are a few words or a bare markdown link.
+ * to pass the length check yet carry no article prose. #555 — openai.com menu
+ * lines ("* [News](url)(opens in a new window)") run to ~7 tokens, and a
+ * collapsed snippet has no newlines, so the line rule missed them.
+ * What: Splits on newlines, inline " * " bullets and the "(opens in a new
+ * window)" suffix; true when at least NAV_LINE_SHARE of NAV_MIN_LINES+ units
+ * are a bare markdown link or, with link URLs and bullets removed, a few words.
+ * Test: `tests/unit/teaser-detection-476.test.ts`.
  */
 export function isNavBoilerplate(content: string): boolean {
-  const lines = content
-    .split("\n")
-    .map((line) => line.trim())
-    .filter((line) => line.length > 0);
-  if (lines.length < NAV_MIN_LINES) return false;
-  const navLike = lines.filter(
-    (line) =>
-      /^[-*]?\s*\[[^\]]*\]\([^)]*\)\s*$/.test(line) ||
-      line.split(/\s+/).length <= NAV_LINE_MAX_WORDS
+  const units = content
+    .split(NAV_UNIT_BOUNDARY) // #555: was split("\n")
+    .map((unit) => unit.trim())
+    .filter((unit) => menuWords(unit).length > 0);
+  if (units.length < NAV_MIN_LINES) return false;
+  const navLike = units.filter(
+    (unit) =>
+      /^[-*]?\s*\[[^\]]*\]\([^)]*\)\s*$/.test(unit) ||
+      // #555: count visible words, not raw tokens, so a link URL is not counted.
+      menuWords(unit).split(/\s+/).length <= NAV_LINE_MAX_WORDS
   ).length;
-  return navLike / lines.length >= NAV_LINE_SHARE;
+  return navLike / units.length >= NAV_LINE_SHARE;
 }
 
 /**
@@ -70,6 +94,23 @@ export function needsFullText(content: string): boolean {
   const head = text.substring(0, 300);
   if (ERROR_PAGE_MARKERS.some((marker) => marker.test(head))) return true;
   return isNavBoilerplate(text);
+}
+
+/**
+ * Why: #555 — the direct-fetch branch (snippet of 100 chars or less) scored
+ * whatever the extractor returned, nav menus and consent walls included.
+ * What: True when needsFullText flags `content` or the #477 body guard rejects it.
+ * Test: `tests/unit/ingestion-teaser-extraction-476.test.ts`.
+ */
+export function isDegradedBody(content: string): boolean {
+  if (needsFullText(content)) return true;
+  try {
+    assertArticleBody(content);
+    return false;
+  } catch (error) {
+    if (error instanceof ArticleBodyRejectedError) return true;
+    throw error;
+  }
 }
 
 /**

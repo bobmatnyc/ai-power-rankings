@@ -99,6 +99,17 @@
     "changeType": "fix"
   },
   {
+    "id": "unreleased-03d0e459528e",
+    "version": "Unreleased",
+    "date": "2026-12-12T19:28:36.981Z",
+    "dateSource": "build",
+    "section": "Fixed",
+    "scope": "ingestion",
+    "title": "vendor launch pages whose extracted text is mostly navigation now get a full-text fetch before quality scoring",
+    "description": "vendor launch pages whose extracted text is mostly navigation now get a full-text fetch before quality scoring. On 2026-12-12 the openai.com GPT-6.3 Astra post was scored on a 937-character menu body (`expanded: false`) and rejected at 6.67. `isNavBoilerplate` now also splits on inline ` * ` bullets and on the `(opens in a new window)` suffix, and counts a unit's visible words with link URLs and bullets removed; a prose article with one or two such links is still not flagged. A candidate whose snippet is 100 characters or less, and so is fetched directly, now goes through the same teaser queue when the fetched body is degraded (`needsFullText` or the #477 body guard), so it gets one more fetch under the same `maxPerRun` cap. Each assessed `candidate_outcomes` entry gains an optional `expansion` field: `not_flagged`, `expanded`, `failed` or `not_attempted` (flagged but over the cap or time budget); rows written before it read as before. Thresholds, scorer prompt, model and queries are unchanged. No schema change (`candidate_outcomes` is jsonb). Tests: `tests/unit/teaser-detection-476.test.ts`, `tests/unit/ingestion-teaser-extraction-476.test.ts` (#555)",
+    "changeType": "fix"
+  },
+  {
     "id": "unreleased-0682645cce06",
     "version": "Unreleased",
     "date": "2026-12-12T04:19:23.000Z",

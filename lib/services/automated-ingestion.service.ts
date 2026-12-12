@@ -346,12 +346,22 @@ export interface CandidateOutcome {
   contentChars?: number;
   /** True when extracted full text replaced the search snippet before assessment. */
   expanded?: boolean;
+  // #555: optional so rows written before it still parse.
+  /** Why the assessed text was or was not expanded; tells "never flagged" from "attempted and failed". */
+  expansion?: ExpansionStatus;
   // #537: optional so rows written before these fields existed still parse.
   /** The query pass that returned the URL (recency, primary, vendor, supplementary, brave); absent when unknown. */
   discoveryPass?: DiscoveryPassName;
   /** The search snippet, whitespace collapsed, cut to OUTCOME_SNIPPET_MAX_CHARS; absent when empty. */
   snippet?: string;
 }
+
+/**
+ * #555: per assessed candidate — `not_flagged`: its text was never judged thin;
+ * `expanded`: a full-text fetch replaced it; `failed`: a fetch ran and the text
+ * was kept; `not_attempted`: flagged, but the per-run cap or time budget skipped it.
+ */
+export type ExpansionStatus = "not_flagged" | "expanded" | "failed" | "not_attempted";
 
 /** #179: bound on a persisted candidate title. */
 export const OUTCOME_TITLE_MAX_CHARS = 300;
@@ -396,7 +406,8 @@ export const REJECTED_URL_LOOKBACK_DAYS = 30;
 
 // #476: teaser rule (length OR truncation/boilerplate markers) lives in teaser-detection.ts.
 export { TEASER_MAX_CHARS } from "./teaser-detection";
-import { needsFullText, resolvePublisherUrl, unresolvableHostRule } from "./teaser-detection";
+// #555: isDegradedBody gates the direct-fetch retry.
+import { isDegradedBody, needsFullText, resolvePublisherUrl, unresolvableHostRule } from "./teaser-detection";
 // #476: stores RFC 2822 provider dates as ISO-8601.
 import { normalizeSourceDate } from "./source-date.mjs";
 
@@ -826,7 +837,8 @@ export class AutomatedIngestionService {
   private async expandTeasers(
     entries: Array<{ url: string; content: string }>,
     runStartMs: number,
-    unexpandedUrls?: Set<string>
+    unexpandedUrls?: Set<string>,
+    attemptedUrls?: Set<string> // #555: URLs whose fetch started, for `expansion`
   ): Promise<{ expanded: number; fallback: number }> {
     const budget = this.teaserBudget;
     const queue = entries.slice(0, budget.maxPerRun);
@@ -839,6 +851,7 @@ export class AutomatedIngestionService {
       for (let entry = queue.shift(); entry; entry = queue.shift()) {
         if (Date.now() - runStartMs >= budget.stopAfterRunMs) return;
         const teaser = entry.content;
+        attemptedUrls?.add(entry.url); // #555
         entry.content = await this.expandTeaser(entry.url, teaser, budget.perTeaserTimeoutMs);
         if (entry.content !== teaser) {
           expanded++;
@@ -1148,7 +1161,10 @@ export class AutomatedIngestionService {
     // as "no fresh candidate existed" vs "one existed and failed to insert".
     const candidateOutcomes: CandidateOutcome[] = [];
     // #538: per assessed URL, the content length the assessor saw and whether it was expanded text.
-    const assessedContentByUrl = new Map<string, { contentChars: number; expanded: boolean }>();
+    const assessedContentByUrl = new Map<
+      string,
+      { contentChars: number; expanded: boolean; expansion: ExpansionStatus } // #555: expansion
+    >();
     // #537: per discovered URL, its pass and search snippet, fixed before any stage rewrites content.
     const discoveryByUrl = new Map<string, { discoveryPass?: DiscoveryPassName; snippet?: string }>();
     // #167: provider billing errors seen anywhere in this run; any one fails it.
@@ -1543,6 +1559,8 @@ export class AutomatedIngestionService {
       const teaserEntries: SearchResultWithContent[] = [];
       // #476: URLs whose full-text fetch was attempted and failed.
       const unexpandedUrls = new Set<string>();
+      // #555: URLs whose full-text fetch started (cap and time budget not hit).
+      const attemptedUrls = new Set<string>();
 
       const fetchCandidates = newArticles.slice(0, maxArticles * 2);
       for (const article of fetchCandidates) {
@@ -1594,7 +1612,7 @@ export class AutomatedIngestionService {
               billingFailures
             );
             if (content) {
-              articlesWithContent.push({
+              const entry: SearchResultWithContent = {
                 url: article.url,
                 title: article.title,
                 description: article.description,
@@ -1602,7 +1620,11 @@ export class AutomatedIngestionService {
                 publishedDate: article.publishedDate,
                 content,
                 discoveredVia: discoveredViaOf(article), // #132
-              });
+              };
+              articlesWithContent.push(entry);
+              // #555: a degraded fetched body (nav menu, teaser, boilerplate) gets
+              // one more fetch through the teaser queue, under the same per-run cap.
+              if (isDegradedBody(content)) teaserEntries.push(entry);
             } else {
               // Content extraction returned null - all methods failed gracefully
               failedFetches.push({ url: article.url, reason: "all_extraction_methods_failed" });
@@ -1631,7 +1653,7 @@ export class AutomatedIngestionService {
       }
 
       // #476: bounded teaser expansion; over budget keeps the snippet.
-      const teaserResult = await this.expandTeasers(teaserEntries, startTime, unexpandedUrls);
+      const teaserResult = await this.expandTeasers(teaserEntries, startTime, unexpandedUrls, attemptedUrls); // #555
       extractionStats.teaserExpanded = teaserResult.expanded;
       extractionStats.teaserFallback = teaserResult.fallback; // #476: recorded, never dropped
       teaserExpandedCount = extractionStats.teaserExpanded; // #476: persisted in `finally`
@@ -1715,9 +1737,18 @@ export class AutomatedIngestionService {
         // expanded only when expandTeasers replaced its content (cleared from unexpandedUrls).
         const teaserUrls = new Set(teaserEntries.map((entry) => entry.url));
         for (const a of articlesWithContent) {
+          const expanded = teaserUrls.has(a.url) && !unexpandedUrls.has(a.url);
           assessedContentByUrl.set(a.url, {
             contentChars: a.content.length,
-            expanded: teaserUrls.has(a.url) && !unexpandedUrls.has(a.url),
+            expanded,
+            // #555: skipped (never flagged or over budget) vs attempted and failed.
+            expansion: !teaserUrls.has(a.url)
+              ? "not_flagged"
+              : expanded
+                ? "expanded"
+                : attemptedUrls.has(a.url)
+                  ? "failed"
+                  : "not_attempted",
           });
         }
 
