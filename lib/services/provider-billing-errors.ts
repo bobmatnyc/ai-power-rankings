@@ -13,6 +13,8 @@
  * same texts back out of `error_log`. Change both together.
  */
 
+import { cutWithoutLoneSurrogate } from "./surrogate-safe-cut"; // #552
+
 // OpenRouter's credit-exhaustion wordings: the 2026-07-25 "insufficient credits" text
 // and the 2026-10-12 "requires more credits, or fewer max_tokens ... can only afford N".
 const CREDITS_PATTERN = /insufficient credits?|requires more credits|can only afford/i;
@@ -81,7 +83,8 @@ export class ProviderBillingFailures {
 
   note(provider: string, message: string, providerStatus?: number): void {
     if (this.byProvider.has(provider)) return;
-    const excerpt = message.substring(0, REASON_EXCERPT_CHARS);
+    // #552: the reason reaches error_log (jsonb); a plain substring can leave a lone surrogate.
+    const excerpt = cutWithoutLoneSurrogate(message, REASON_EXCERPT_CHARS);
     const condition = providerBillingCondition(message);
     if (condition) {
       this.byProvider.set(provider, `Provider billing error [${provider}]: ${condition} — ${excerpt}`);
