@@ -1308,7 +1308,8 @@ export class AutomatedIngestionService {
         if (candidateOutcomes.length >= CANDIDATE_OUTCOME_LIMIT) return;
         const provisionalMs = provisionalPublishedDateMs(item, nowMs, freshnessWindowDays);
         candidateOutcomes.push({
-          url: item.url.substring(0, 300),
+          // #550: surrogate-safe cut; jsonb rejects a lone surrogate. Must match wasRejected's key.
+          url: cutWithoutLoneSurrogate(item.url, 300),
           discoveredVia: discoveredViaOf(item),
           sourceDate: normalizeSourceDate(item.publishedDate), // #476: ISO when it parses, else raw
           provisionalDate: Number.isNaN(provisionalMs)
@@ -1318,8 +1319,9 @@ export class AutomatedIngestionService {
           // #179: a quality rejection's rationale is the whole point of the record.
           ...(reason
             ? {
-                reason: reason.substring(
-                  0,
+                // #550: a plain substring can halve an emoji; jsonb rejects the lone surrogate.
+                reason: cutWithoutLoneSurrogate(
+                  reason,
                   outcome === "quality_rejected" || outcome === "quality_rejected_unexpanded"
                     ? OUTCOME_QUALITY_REASON_MAX_CHARS
                     : 120
@@ -1459,7 +1461,8 @@ export class AutomatedIngestionService {
       // #476: a URL the LLM rejected in a recent run is not re-assessed.
       const rejectedUrls = await this.getRecentlyRejectedUrls(nowMs);
       const wasRejected = (r: { url: string }): boolean =>
-        rejectedUrls.has(r.url.substring(0, 300));
+        // #550: same cut as recordOutcome's url, so a stored key still matches.
+        rejectedUrls.has(cutWithoutLoneSurrogate(r.url, 300));
       const notPreviouslyRejected = articlesWithoutUrlDuplicates.filter((r) => !wasRejected(r));
       for (const skipped of articlesWithoutUrlDuplicates.filter(wasRejected)) {
         recordOutcome(
