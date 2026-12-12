@@ -69,6 +69,9 @@
       "facts": {
         "current_version": { "value": "Kimi-K3", "source_url": "https://huggingface.co/moonshotai/Kimi-K3" },
         "hf_repo": { "value": "moonshotai/Kimi-K3", "source_url": "https://huggingface.co/moonshotai/Kimi-K3" },
+        "licence": { "value": "kimi-k3", "source_url": "https://huggingface.co/moonshotai/Kimi-K3" },
+        "parameters_b": { "value": 2800, "source_url": "https://huggingface.co/moonshotai/Kimi-K3" },
+        "active_parameters_b": { "value": 104, "source_url": "https://huggingface.co/moonshotai/Kimi-K3" },
         "release_date": { "value": "2026-09-02", "source_url": "https://huggingface.co/moonshotai/Kimi-K3" }
       }
     },
