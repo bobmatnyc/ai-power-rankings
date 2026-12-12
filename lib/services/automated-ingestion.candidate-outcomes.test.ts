@@ -110,6 +110,7 @@ vi.mock("../db/connection", () => {
 import {
   AutomatedIngestionService,
   CANDIDATE_OUTCOME_LIMIT,
+  OUTCOME_QUALITY_REASON_MAX_CHARS,
   OUTCOME_SNIPPET_MAX_CHARS,
   OUTCOME_TITLE_MAX_CHARS,
   collectRejectedUrls,
@@ -718,5 +719,89 @@ describe("candidate outcome pass and snippet (#537)", () => {
     expect(entry.discoveryPass ?? "unknown").toBe("unknown");
     expect(entry.snippet?.length ?? 0).toBe(0);
     expect(() => serializeCandidateOutcomes([entry])).not.toThrow();
+  });
+});
+
+// #550: the reason and url cuts were plain substrings; an emoji straddling the
+// bound left a lone high surrogate, which jsonb rejects on the run row write.
+describe("candidate outcome reason and url cuts keep whole code points (#550)", () => {
+  const ROCKET = String.fromCodePoint(0x1f680);
+  /** The non-quality reason bound in recordOutcome. */
+  const OTHER_REASON_MAX_CHARS = 120;
+  /** The url bound in recordOutcome. */
+  const OUTCOME_URL_MAX_CHARS = 300;
+
+  beforeEach(() => {
+    resetDbFixture();
+  });
+
+  it("never persists a quality-rejection reason ending on half of an emoji at the 2000 bound", async () => {
+    const service = new AutomatedIngestionService();
+    const ingestArticle = vi.fn();
+    injectServices(
+      service,
+      [searchResult("Vendor teases a coding agent", "https://example.com/r2000", daysAgo(1), "window")],
+      ingestArticle
+    );
+    const reasoning = "x".repeat(OUTCOME_QUALITY_REASON_MAX_CHARS - 1) + ROCKET + " tail";
+    expect(reasoning.charCodeAt(OUTCOME_QUALITY_REASON_MAX_CHARS - 1)).toBe(ROCKET.charCodeAt(0));
+    (
+      service as unknown as { _articleQualityService: { batchAssess: ReturnType<typeof vi.fn> } }
+    )._articleQualityService.batchAssess = vi.fn().mockResolvedValue([
+      {
+        qualityScore: 4,
+        relevanceScore: 3,
+        credibilityScore: 5,
+        reasoning,
+        suggestedCategories: [],
+        shouldIngest: false,
+        estimatedCost: 0,
+      },
+    ]);
+
+    await service.runDailyDiscovery({ maxArticles: 5 });
+
+    const [entry] = persistedCandidates();
+    expect(entry.outcome).toBe("quality_rejected");
+    expect(entry.reason?.isWellFormed()).toBe(true);
+    expect(entry.reason).toBe("x".repeat(OUTCOME_QUALITY_REASON_MAX_CHARS - 1));
+  });
+
+  it("never persists an ingest-failure reason ending on half of an emoji at the 120 bound", async () => {
+    const service = new AutomatedIngestionService();
+    const message = "x".repeat(OTHER_REASON_MAX_CHARS - 1) + ROCKET + " tail";
+    expect(message.charCodeAt(OTHER_REASON_MAX_CHARS - 1)).toBe(ROCKET.charCodeAt(0));
+    const ingestArticle = vi.fn().mockRejectedValue(new Error(message));
+    injectServices(
+      service,
+      [searchResult("Agentic coding assistant ships terminal mode", "https://example.com/r120", daysAgo(1), "window")],
+      ingestArticle
+    );
+
+    await service.runDailyDiscovery({ skipQualityCheck: true, maxArticles: 5 });
+
+    const [entry] = persistedCandidates();
+    expect(entry.outcome).toBe("ingest_failed");
+    expect(entry.reason?.isWellFormed()).toBe(true);
+    expect(entry.reason).toBe("x".repeat(OTHER_REASON_MAX_CHARS - 1));
+  });
+
+  it("never persists a url ending on half of an emoji at the 300 bound", async () => {
+    const service = new AutomatedIngestionService();
+    const ingestArticle = vi.fn().mockResolvedValue({ id: "article-1", rankingChangesApplied: 0 });
+    const prefix = "https://example.com/post-";
+    const url = prefix + "x".repeat(OUTCOME_URL_MAX_CHARS - 1 - prefix.length) + ROCKET + "-tail";
+    expect(url.charCodeAt(OUTCOME_URL_MAX_CHARS - 1)).toBe(ROCKET.charCodeAt(0));
+    injectServices(
+      service,
+      [searchResult("Agentic coding assistant ships terminal mode", url, daysAgo(1), "window")],
+      ingestArticle
+    );
+
+    await service.runDailyDiscovery({ skipQualityCheck: true, maxArticles: 5 });
+
+    const [entry] = persistedCandidates();
+    expect(entry.url.isWellFormed()).toBe(true);
+    expect(entry.url).toBe(url.substring(0, OUTCOME_URL_MAX_CHARS - 1));
   });
 });
