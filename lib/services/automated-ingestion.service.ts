@@ -55,6 +55,7 @@ import { jinaReaderService } from "./jina-reader.service";
 import { tavilyExtractService } from "./tavily-extract.service";
 import { isDomainBlocked, addBlockedDomain } from "./blocked-domains.config";
 import { ProviderBillingFailures } from "./provider-billing-errors";
+import { cutWithoutLoneSurrogate } from "./surrogate-safe-cut"; // #552
 import { isProviderApiError, providerApiStatusOf } from "./provider-api-error"; // #367
 import { runWithUsageRun } from "./provider-usage"; // #325
 import {
@@ -358,18 +359,8 @@ export const OUTCOME_QUALITY_REASON_MAX_CHARS = 2000;
 /** #537: bound on a persisted search snippet; enough to judge an off-topic drop, 100 entries stay small. */
 export const OUTCOME_SNIPPET_MAX_CHARS = 280;
 
-/**
- * Why: #537 — Postgres jsonb rejects a lone UTF-16 surrogate, so a cut that
- * halves an emoji would fail the whole candidate_outcomes write.
- * What: `text` cut to at most `max` UTF-16 code units; when the cut would end
- * on a high surrogate, that unit is dropped too, so the result is one shorter.
- * Test: `cutWithoutLoneSurrogate` and emoji cases in automated-ingestion.candidate-outcomes.test.ts.
- */
-export function cutWithoutLoneSurrogate(text: string, max: number): string {
-  const cut = text.substring(0, max);
-  const last = cut.charCodeAt(cut.length - 1);
-  return last >= 0xd800 && last <= 0xdbff ? cut.substring(0, cut.length - 1) : cut;
-}
+// #552: moved to its own module so provider-billing-errors can use it without an import cycle.
+export { cutWithoutLoneSurrogate };
 
 /**
  * Why: #537 — an off-topic drop could not be audited without the text the

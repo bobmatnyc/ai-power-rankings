@@ -86,3 +86,17 @@ describe("ProviderBillingFailures auth reasons (#367)", () => {
     expect(failures.reasons()[0]).toMatch(/^Provider auth error \[tavily\]: HTTP 401 Unauthorized — Tavily API error/);
   });
 });
+
+describe("ProviderBillingFailures excerpt cut (#552)", () => {
+  it("never ends a reason in a lone surrogate when an emoji straddles the excerpt cut", () => {
+    // #552: the reason reaches error_log (jsonb). "Jina.ai API error (402)" is 23
+    // units; 176 more put the emoji at units 199-200 of the 200-unit excerpt.
+    const head = "Jina.ai API error (402)" + "x".repeat(176);
+    const failures = new ProviderBillingFailures();
+    failures.note("jina", `${head}\u{1F600} tail`);
+
+    const [reason] = failures.reasons();
+    expect(reason?.isWellFormed(), JSON.stringify(reason)).toBe(true);
+    expect(reason?.endsWith(` — ${head}`)).toBe(true);
+  });
+});
