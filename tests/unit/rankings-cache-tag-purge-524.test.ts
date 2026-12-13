@@ -65,7 +65,7 @@ describe("#524 every direct purge site is classified", () => {
   const DIRECT_PURGE_SITES: Record<string, string> = {
     "app/api/revalidate/route.ts": "revalidates RANKINGS_CACHE_TAG on every call (tested above)",
     "lib/db/repositories/articles/articles-core.repository.ts": "purges /api/whats-new and /api/news only",
-    "lib/services/weekly-digest.service.ts": "purges the whats-new and insights pages only",
+    "lib/services/weekly-digest.service.ts": "purges the whats-new and insights pages and the weekly-digests tag only (#499)",
   };
 
   it("lists exactly the modules that purge outside the invalidation service", () => {
