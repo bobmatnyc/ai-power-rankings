@@ -35,6 +35,18 @@ export const DEGRADED_OUTPUT_PATTERNS = [
       "i"
     ),
   ],
+  // #521: "No article text was available", "unable to retrieve the article
+  // content", "the article body was empty", and a title's "(Body Not Captured)".
+  [
+    "body_not_retrieved",
+    new RegExp(
+      String.raw`\bno ${BODY_SUBJECT}\b[^.;:]{0,30}?\b(?:available|provided|captured|retrieved|extracted|accessible|returned|included)\b` +
+        String.raw`|\b(?:unable|failed|could not|couldn't|cannot|can't) (?:to )?(?:access|retrieve|extract|capture|load|read|fetch|obtain)\b[^.;:]{0,15}?\b${BODY_SUBJECT}\b` +
+        String.raw`|\b${BODY_SUBJECT}\b[^.;:]{0,20}?\b(?:is|was|were|appears|came back) (?:empty|blank)\b` +
+        String.raw`|\(\s*(?:body|text|content) (?:not (?:captured|available|retrieved|extracted)|unavailable|missing)\b`,
+      "i"
+    ),
+  ],
   [
     "inferred_from_url",
     /\b(?:inferred|guessed|derived|reconstructed) from (?:the )?url\b|\burl suggests\b|\bbased (?:solely |only )?on the url\b/i,

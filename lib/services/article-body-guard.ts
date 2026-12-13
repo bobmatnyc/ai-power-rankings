@@ -42,6 +42,11 @@ const DURATION_ONLY = new RegExp(String.raw`^(?:session|persistent|never|past|${
 const VENDOR_ATTRIBUTION =
   /\b(?:[Uu]sed|[Ss]et|[Pp]laced|[Ss]tored|[Ii]nstalled|[Dd]eployed|[Ss]erved) by (?:the )?[A-Z]|\b[A-Z][\w.]*(?: [A-Z][\w.]*)* sets this\b/;
 
+// #521: a CookieYes-style field row ("Duration 1 hour", "Description Stores ...")
+// carries its label inline, so the value tests above never see it alone.
+const COOKIE_FIELD_LABEL =
+  /^(?:duration|expiry|expiration|expires|retention(?: period)?|lifespan|description|purpose|provider|vendor)\b\s*[:\-–]?\s+\S/i;
+
 // #521: a page with a consent marker and at least this many cookie-table rows,
 // and no more prose sentences than rows, is a consent wall, not an article.
 export const COOKIE_TABLE_MIN_ROWS = 5;
@@ -54,6 +59,7 @@ function stripChrome(unit: string): string {
 function isCookieTableRow(unit: string): boolean {
   const text = stripChrome(unit);
   if (DURATION_ONLY.test(text) || VENDOR_ATTRIBUTION.test(text)) return true;
+  if (COOKIE_FIELD_LABEL.test(text)) return true; // #521: labelled field, as Jina renders CookieYes
   // A markdown table row ("| _ga | 1 year | ... |") with a retention-period cell.
   const cells = unit.split("|").map((cell) => cell.trim());
   return cells.length >= 3 && cells.some((cell) => DURATION_ONLY.test(cell));
