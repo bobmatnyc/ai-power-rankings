@@ -74,6 +74,8 @@ export interface IngestionRunCounts {
   teaserExpanded: number;
   /** #538: teaser fetches that failed or returned no usable text; the snippet was scored. */
   teaserFallback: number;
+  /** #560: teasers flagged for expansion but skipped by maxPerRun or the time budget. */
+  teaserSkipped: number;
   /** Candidates that went through the quality LLM step. */
   assessed: number;
   assessmentFailed: number;
@@ -216,6 +218,7 @@ export function emptyRunCounts(): IngestionRunCounts {
     blockedDomain: 0,
     teaserExpanded: 0, // #538
     teaserFallback: 0, // #538
+    teaserSkipped: 0, // #560
     assessed: 0,
     assessmentFailed: 0,
     rejected: 0,
