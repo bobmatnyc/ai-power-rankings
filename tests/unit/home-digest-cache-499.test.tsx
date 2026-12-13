@@ -10,6 +10,7 @@
  *   stubbed `fetch`. The only digest writer is `generateWeeklyDigest`, reached only through
  *   `GET /api/cron/weekly-digest` (Vercel cron, and the weekly-digest-dispatch workflow's
  *   curl); each of its storing calls, plain and `?force=1`, is run through the route.
+ *   A purge that throws leaves the row stored and is reported as `revalidation_failed`.
  * Test: `npx vitest run tests/unit/home-digest-cache-499.test.tsx`. No database, no network.
  */
 
@@ -22,11 +23,15 @@ import { countDigestWords } from "../../lib/weekly-digest-validate";
 const store = vi.hoisted(() => {
   const entries = new Map<string, { body: string; tags: string[] }>();
   const tagCalls: string[] = [];
+  const fail = { tag: false };
   return {
     entries,
     tagCalls,
+    fail,
     revalidateTag: (tag: string) => {
       tagCalls.push(tag);
+      // #499: models Next refusing the purge (e.g. no static generation store).
+      if (fail.tag) throw new Error("no static generation store");
       for (const [key, entry] of entries) if (entry.tags.includes(tag)) entries.delete(key);
     },
     unstable_cache:
@@ -70,7 +75,8 @@ vi.mock("next/link", () => ({ default: ({ href, children }: { href: string; chil
 
 import { HomeInsightSlot } from "../../components/insights/home-insight-card";
 import { GET as cronGET } from "../../app/api/cron/weekly-digest/route";
-import { WEEKLY_DIGEST_CACHE_TAG } from "../../lib/services/latest-weekly-digest-cache";
+import { loggers } from "../../lib/logger";
+import { WEEKLY_DIGEST_CACHE_TAG, loadLatestDigestCached } from "../../lib/services/latest-weekly-digest-cache";
 
 // A Monday 07:30 UTC run: the route generates the week before, 2026-W43.
 const NOW = new Date("2026-10-26T07:30:00Z");
@@ -126,6 +132,7 @@ beforeEach(() => {
   vi.stubEnv("CRON_SECRET", "fixture-secret");
   store.entries.clear();
   store.tagCalls.length = 0;
+  store.fail.tag = false;
   db.rows.clear();
   db.rows.set(OLD_WEEK, storedRow(OLD_WEEK));
   repo.listDigests.mockClear();
@@ -134,6 +141,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.useRealTimers();
+  vi.restoreAllMocks();
   vi.unstubAllEnvs();
 });
 
@@ -182,5 +190,56 @@ describe("#499 the card shows the newest digest after a publish", () => {
     expect(await (await cron()).json()).toMatchObject({ status: "generated", week: NEW_WEEK });
     expect(await cardWeek()).toBe(NEW_WEEK);
     expect(repo.listDigests).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("#499 a failed tag purge is reported, not thrown", () => {
+  it("revalidateTag throws: generated, row stored, warned, flagged, alerted; the card keeps W42 for the window", async () => {
+    const ALERT = "https://alerts.example.test/hook";
+    vi.stubEnv("ALERT_WEBHOOK_URL", ALERT);
+    const warn = vi.spyOn(loggers.api, "warn");
+    expect(await cardWeek()).toBe(OLD_WEEK);
+    store.fail.tag = true;
+
+    const body = await (await cron()).json();
+
+    expect(body).toMatchObject({ success: true, status: "generated", week: NEW_WEEK, revalidation_failed: true });
+    expect(body.revalidation_failures).toEqual([expect.stringContaining("tag weekly-digests")]);
+    expect(db.rows.has(NEW_WEEK)).toBe(true);
+    expect(warn).toHaveBeenCalledWith(
+      "Weekly digest stored but page revalidation failed",
+      expect.objectContaining({ week: NEW_WEEK, failed: [expect.stringContaining("tag weekly-digests")] })
+    );
+    // The route's existing alarm fires for the stored-but-unpurged run (the usage ledger may alert too).
+    const alerts = llm.mock.calls
+      .filter((c) => String(c[0]) === ALERT)
+      .map((c) => String((c[1] as RequestInit).body))
+      .filter((b) => b.includes("cache revalidation failed"));
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0]).toContain("tag weekly-digests");
+    // The bound: until the entry's 300 s window ends, the card still links the old week.
+    expect(await cardWeek()).toBe(OLD_WEEK);
+  });
+
+  it("a purge that succeeds carries no revalidation_failed field", async () => {
+    const body = await (await cron()).json();
+    expect(body).toMatchObject({ status: "generated" });
+    expect(body).not.toHaveProperty("revalidation_failed");
+  });
+});
+
+describe("#499 an empty table caches null until the first publish", () => {
+  it("no digest: no card; the cron stores W43: the card shows it, with revived dates", async () => {
+    db.rows.clear();
+    expect(await cardWeek()).toBeNull();
+    expect(await cardWeek()).toBeNull();
+    expect(repo.listDigests).toHaveBeenCalledTimes(1);
+    expect(await (await cron()).json()).toMatchObject({ status: "generated", week: NEW_WEEK });
+    expect(await cardWeek()).toBe(NEW_WEEK);
+    // A cache hit is JSON; the row's dates come back as Dates.
+    const hit = await loadLatestDigestCached();
+    expect(repo.listDigests).toHaveBeenCalledTimes(2);
+    expect(hit?.windowStart).toBeInstanceOf(Date);
+    expect(hit?.generatedAt).toBeInstanceOf(Date);
   });
 });

@@ -107,6 +107,19 @@ export async function GET(request: Request) {
       ...outcome,
       durationMs: Date.now() - startTime,
     });
+    // #499: the row is stored but a purge threw, so cached pages and the home card can lag by
+    // up to two cache windows. Answer 200 (a retry skips the stored week) and alert.
+    if (outcome.status === "generated" && outcome.revalidation_failed) {
+      loggers.api.error("Cron: weekly digest stored but cache revalidation failed", {
+        week: outcome.week,
+        failures: outcome.revalidation_failures,
+      });
+      await sendCronAlert(ROUTE, "Weekly digest stored but cache revalidation failed", {
+        week: outcome.week,
+        failures: outcome.revalidation_failures,
+        impact: "Cached digest pages and the home card may stay stale for up to two cache windows",
+      });
+    }
     // A skipped week (no articles, already stored) is a normal result, not a failure.
     return NextResponse.json({ success: true, ...outcome }, { status: 200 });
   } catch (error) {

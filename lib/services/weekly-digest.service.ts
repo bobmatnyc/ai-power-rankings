@@ -84,8 +84,9 @@ export function digestPagePaths(week: string): string[] {
  * #468: purge the cached pages after a stored digest. A failure is logged, not
  * thrown: the row is stored, and the cached pages expire on their own.
  * #499: also revalidates `WEEKLY_DIGEST_CACHE_TAG`, the home card's cached read.
+ * Returns each failed path or tag, so the run result can say the purge failed.
  */
-function revalidateDigestPages(week: string): void {
+function revalidateDigestPages(week: string): string[] {
   const failed: string[] = [];
   for (const path of digestPagePaths(week)) {
     try {
@@ -103,6 +104,7 @@ function revalidateDigestPages(week: string): void {
   if (failed.length > 0) {
     loggers.api.warn("Weekly digest stored but page revalidation failed", { week, failed });
   }
+  return failed;
 }
 
 export type WeeklyDigestOutcome =
@@ -113,6 +115,10 @@ export type WeeklyDigestOutcome =
       wordCount: number;
       attempts: number;
       generationTimeMs: number;
+      /** #499: present only when a page or tag purge threw; the row is stored regardless. */
+      revalidation_failed?: true;
+      /** #499: each failed purge, `<path>: <error>` or `tag <tag>: <error>`. */
+      revalidation_failures?: string[];
     }
   | { status: "skipped"; week: string; reason: "already-stored" | "no-articles" }
   | {
@@ -314,6 +320,11 @@ export async function generateWeeklyDigest(
 
   loggers.api.info("Weekly digest stored", { week, tier, wordCount, attempts: draft.attempts });
   // #468: only a stored row purges the cached pages; skip, dry run and failure return earlier.
-  revalidateDigestPages(week);
-  return { status: "generated", week, tier, wordCount, attempts: draft.attempts, generationTimeMs };
+  const revalidationFailures = revalidateDigestPages(week);
+  const generated = { status: "generated", week, tier, wordCount, attempts: draft.attempts, generationTimeMs } as const;
+  // #499: a failed purge is reported, not thrown: a retry would skip the stored week.
+  if (revalidationFailures.length > 0) {
+    return { ...generated, revalidation_failed: true, revalidation_failures: revalidationFailures };
+  }
+  return generated;
 }
