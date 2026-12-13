@@ -281,6 +281,7 @@
       "modelsMetricsPendingNote": "Privremeno: metrike modela još se ne prikupljaju, pa ovaj redoslijed nije rang-lista kvalitete.",
       "empty": "Na ovom popisu još nema rangiranih alata.",
       "openWeightEmpty": "Još nema rangiranih modela otvorenih težina.",
+      "openWeightUnscoredNote": "Neki modeli otvorenih težina nisu navedeni jer Vals za njih nije objavio rezultat na Terminal-Bench 4.0.",
       "categoryEmpty": "Još nema rangiranih alata u ovoj kategoriji."
     }
   },

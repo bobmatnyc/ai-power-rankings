@@ -613,6 +613,7 @@
       "modelsMetricsPendingNote": "临时：尚未收集模型指标，因此此顺序不代表质量排名。",
       "empty": "此列表中尚无已排名的工具。",
       "openWeightEmpty": "目前尚无已排名的开放权重模型。",
+      "openWeightUnscoredNote": "部分开放权重模型未列出，因为 Vals 尚未公布其 Terminal-Bench 4.0 分数。",
       "categoryEmpty": "该类别中尚无已排名的工具。"
     }
   },

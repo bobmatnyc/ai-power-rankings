@@ -281,6 +281,7 @@
       "modelsMetricsPendingNote": "Provisional: aún no se recopilan métricas de los modelos, así que este orden no es una clasificación de calidad.",
       "empty": "Todavía no hay herramientas clasificadas en esta lista.",
       "openWeightEmpty": "Todavía no hay modelos de pesos abiertos clasificados.",
+      "openWeightUnscoredNote": "Algunos modelos de pesos abiertos no aparecen porque Vals no ha publicado una puntuación de Terminal-Bench 4.0 para ellos.",
       "categoryEmpty": "Todavía no hay herramientas clasificadas en esta categoría."
     }
   },

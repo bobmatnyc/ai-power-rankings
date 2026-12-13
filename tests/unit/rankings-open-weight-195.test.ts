@@ -265,3 +265,38 @@ describe("#195 SEO of the open-weight view", () => {
     expect(filtered).toEqual(unfiltered);
   });
 });
+
+// #561: D59 leaves open-weight models without a Vals Terminal-Bench 4.0 score unscored; the open-weight list says so.
+describe("#561 the unscored open-weight note", () => {
+  const unscoredNoteOf = (tree: ReactNode) => findIn(tree, (p) => p["data-note"] === "open-weight-unscored");
+
+  it("renders on /rankings/models?open=1, and the board rows are unchanged", async () => {
+    const { default: Page } = await openWeightRoute();
+    const tree = await Page(params({ lang: "en", list: "models" }));
+    const [note] = unscoredNoteOf(tree);
+    expect(note?.["children"]).toBe(
+      "Some open-weight models are not listed because Vals has not published a Terminal-Bench 4.0 score for them."
+    );
+    const [grid] = gridOf(tree);
+    expect(grid?.["initialRankings"].map((r: any) => [r.tool.slug, r.rank])).toEqual([
+      ["m2-slug", 1],
+      ["m4-slug", 2],
+    ]);
+  });
+
+  it.each(["models", "coding-harnesses"])("does not render on the unfiltered %s list", async (list) => {
+    const { default: Page } = await unfilteredRoute();
+    const tree = await Page(params({ lang: "en", list }));
+    expect(unscoredNoteOf(tree)).toEqual([]);
+    expect(gridOf(tree).length).toBe(1);
+  });
+
+  it("the note exists in every locale's dictionary", async () => {
+    for (const locale of locales) {
+      const dict = (await import(`../../i18n/dictionaries/${locale}.json`)).default;
+      const text = dict.rankings.lists.openWeightUnscoredNote;
+      expect(typeof text, locale).toBe("string");
+      expect(text.length, locale).toBeGreaterThan(0);
+    }
+  });
+});

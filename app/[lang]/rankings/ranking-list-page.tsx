@@ -47,6 +47,8 @@ import { siteOrigin } from "@/lib/site-origin";
  *   #195: `RankingListPage` with `openWeightOnly` renders the open-weight models board
  *   (`/rankings/models?open=1`); with no open-weight row it shows `lists.openWeightEmpty`
  *   and no grid, since an empty grid fetches the full board on the client.
+ *   #561: it also shows `lists.openWeightUnscoredNote`: open-weight models with no Vals
+ *   Terminal-Bench 4.0 score are not on the board (D59).
  *   #196: with `category` it renders only the board's rows of that category, ranks kept
  *   (`/rankings/coding-harnesses?category=`); with none it shows `lists.categoryEmpty`
  *   and no grid, for the same reason. The metadata is the unfiltered board's.
@@ -248,6 +250,12 @@ export async function RankingListPage({
         {listHasMetricsPendingNote(list, metricRowsOf(meta)) && (
           <p role="note" data-note="metrics-pending" className="mb-4 rounded-md border px-4 py-3 text-sm">
             {listText.modelsMetricsPendingNote}
+          </p>
+        )}
+        {/* #561: D59 — open-weight models with no Vals Terminal-Bench 4.0 score stay unscored, so the open-weight list says some are absent. */}
+        {openWeightOnly && list === "model" && (
+          <p role="note" data-note="open-weight-unscored" className="mb-4 text-sm text-muted-foreground">
+            {listText.openWeightUnscoredNote}
           </p>
         )}
         {meta && meta.tier_scheme === "thirds" && (

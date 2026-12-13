@@ -281,6 +281,7 @@
       "modelsMetricsPendingNote": "Provisional: model metrics are not collected yet, so this order is not a ranking of quality.",
       "empty": "No tools are ranked in this list yet.",
       "openWeightEmpty": "No open-weight models are ranked yet.",
+      "openWeightUnscoredNote": "Some open-weight models are not listed because Vals has not published a Terminal-Bench 4.0 score for them.",
       "categoryEmpty": "No tools in this category are ranked yet."
     }
   },
