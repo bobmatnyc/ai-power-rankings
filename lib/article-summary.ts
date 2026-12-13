@@ -105,6 +105,8 @@ export const DEGRADED_OUTPUT_PATTERNS: ReadonlyArray<readonly [string, RegExp]> 
   ],
   // #521: "No article text was available", "unable to retrieve the article
   // content", "the article body was empty", and a title's "(Body Not Captured)".
+  // Like body_unavailable, it also rejects a summary that only reports such a
+  // statement (e.g. a publisher's notice); a false reject drops one candidate.
   [
     "body_not_retrieved",
     new RegExp(

@@ -498,3 +498,27 @@ describe("degraded-output check catches the other ways an analyzer says it saw n
     expect(findDegradedOutput(CLEAN_TITLE, text)).toEqual([]);
   });
 });
+
+// #521 (review): labelled-row bodies that are not consent walls must keep main's verdict.
+const LABEL_LED_PROSE = [
+  "Vendor lock-in is now the top concern for enterprise buyers of AI coding tools, a new survey found.",
+  "Provider pricing changes announced Tuesday will raise API costs for teams that run agents around the clock.",
+  "Purpose built chips from the startup will ship to cloud customers in the first quarter of next year.",
+];
+
+describe("labelled rows outside a consent wall keep the substantive-length verdict (#521 review)", () => {
+  it.each([
+    ["(a) three label-led prose lines", LABEL_LED_PROSE.join("\n")],
+    ["(b) the same prose as one paragraph", LABEL_LED_PROSE.join(" ")],
+    [
+      "(c) release notes with labelled fields",
+      "Release 4.2 notes\nDescription: adds background agents\nPurpose: faster reviews\nProvider: Acme AI Labs",
+    ],
+    [
+      "(d) a two-line press release led by labels",
+      "Description: Acme AI Labs ships a coding agent for regulated banks and insurers today.\nProvider: Acme AI Labs, a London startup backed by two venture firms.",
+    ],
+  ])("passes %s", (_label, body) => {
+    expect(() => assertArticleBody(body)).not.toThrow();
+  });
+});
