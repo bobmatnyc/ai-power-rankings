@@ -496,6 +496,8 @@ export interface PersistedRunCounts {
   teaserExpanded: number;
   /** #476: teaser fetches that failed or returned no usable text; the snippet was scored. */
   teaserFallback: number;
+  /** #560: teasers flagged but skipped by maxPerRun or the time budget; absent on rows before #560. */
+  teaserSkipped?: number;
   /** Candidates recorded as `skipped_previously_rejected`. */
   previouslyRejected: number;
   /** #476: result count per discovery pass that completed; absent before #476 or with no pass. */
@@ -830,8 +832,8 @@ export class AutomatedIngestionService {
    * What: Expands up to `maxPerRun` teasers with at most `concurrency` in
    * flight; no expansion starts once `Date.now() - runStartMs` reaches
    * `stopAfterRunMs`. Each entry's `content` is replaced in place only when
-   * expandTeaser returns longer text. Returns how many were replaced and how
-   * many fell back to the snippet (#476).
+   * expandTeaser returns longer text. Returns how many were replaced, how
+   * many fell back to the snippet (#476), and how many no fetch reached (#560).
    * Test: `tests/unit/ingestion-teaser-extraction-476.test.ts`.
    */
   private async expandTeasers(
@@ -839,11 +841,12 @@ export class AutomatedIngestionService {
     runStartMs: number,
     unexpandedUrls?: Set<string>,
     attemptedUrls?: Set<string> // #555: URLs whose fetch started, for `expansion`
-  ): Promise<{ expanded: number; fallback: number }> {
+  ): Promise<{ expanded: number; fallback: number; skipped: number }> {
     const budget = this.teaserBudget;
     const queue = entries.slice(0, budget.maxPerRun);
     let expanded = 0;
     let fallback = 0; // #476: fetch attempted, snippet kept
+    let attempted = 0; // #560: the rest were skipped by maxPerRun or stopAfterRunMs
     // #476: every teaser starts unexpanded (capped, time-cut and failed alike) and
     // is cleared only when a fetch replaced its content; kept out of the lookback.
     for (const entry of entries) unexpandedUrls?.add(entry.url);
@@ -852,6 +855,7 @@ export class AutomatedIngestionService {
         if (Date.now() - runStartMs >= budget.stopAfterRunMs) return;
         const teaser = entry.content;
         attemptedUrls?.add(entry.url); // #555
+        attempted++; // #560
         entry.content = await this.expandTeaser(entry.url, teaser, budget.perTeaserTimeoutMs);
         if (entry.content !== teaser) {
           expanded++;
@@ -862,7 +866,8 @@ export class AutomatedIngestionService {
       }
     };
     await Promise.all(Array.from({ length: Math.max(1, budget.concurrency) }, worker));
-    return { expanded, fallback };
+    // #560: one per entry whose `expansion` outcome reads `not_attempted`.
+    return { expanded, fallback, skipped: entries.length - attempted };
   }
 
   /**
@@ -1660,6 +1665,7 @@ export class AutomatedIngestionService {
       teaserFallbackCount = extractionStats.teaserFallback;
       runCounts.teaserExpanded = extractionStats.teaserExpanded; // #538: on the Run summary line
       runCounts.teaserFallback = extractionStats.teaserFallback; // #538
+      runCounts.teaserSkipped = teaserResult.skipped; // #560: flagged, cut by the cap or time budget
 
       // #172: fetch-stage counts for the run summary.
       runCounts.fetched = articlesWithContent.length;
@@ -2151,6 +2157,7 @@ export class AutomatedIngestionService {
         pipelineResult.persistedRunCounts = {
           teaserExpanded: teaserExpandedCount,
           teaserFallback: teaserFallbackCount, // #476
+          teaserSkipped: runCounts.teaserSkipped, // #560: the `not_attempted` count
           previouslyRejected: runCounts.previouslyRejected,
           // #476: only when a pass reported, so a run with none keeps the pre-#476 shape.
           ...(Object.keys(discoveryPassCounts).length > 0
