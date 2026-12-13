@@ -22,7 +22,7 @@ interface ResponsiveCrownIconProps {
 export function ResponsiveCrownIcon({ className, priority = false }: ResponsiveCrownIconProps) {
   // Note: Using native <img> instead of Next.js <Image> to avoid
   // Next.js auto-generating invalid preload tags with imageSrcSet/imageSizes
-  // Manual preload is already in app/layout.tsx with correct HTML attributes
+  // Manual preload is already in app/root-document.tsx (#443: formerly app/layout.tsx) with correct HTML attributes
   return (
     <div
       className={cn("relative flex items-center justify-center", className)}

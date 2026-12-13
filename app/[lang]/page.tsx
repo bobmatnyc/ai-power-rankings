@@ -15,6 +15,7 @@ import { getDictionary } from "@/i18n/get-dictionary";
 import { getAllKeywords } from "@/lib/metadata/static-keywords";
 import { canonicalLocale, localizedAlternates } from "@/lib/seo/alternates";
 import { siteOrigin } from "@/lib/site-origin";
+import { rootTitled } from "../root-document";
 import { STATIC_CATEGORIES } from "@/lib/data/static-categories";
 import { loadCurrentRankingsCached } from "@/lib/rankings/cached-current-rankings";
 import type { CurrentRankingRow } from "@/lib/rankings/current-rankings";
@@ -75,7 +76,8 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
     // #156: one builder for canonical and og:url, so they cannot disagree.
     const alternates = localizedAlternates(lang, "");
     const metadata = {
-      title: dict.seo?.title || "AI Power Rankings",
+      // #443: the old root layout's template suffixed this title; [lang] is the root layout now, so apply it here.
+      title: rootTitled(dict.seo?.title || "AI Power Rankings"),
       description:
         dict.seo?.description || "Comprehensive rankings of AI coding tools and assistants",
       keywords: allKeywords,
@@ -119,7 +121,8 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
 
     // Return minimal fallback metadata
     return {
-      title: "AI Power Rankings",
+      // #443: as above, the old root template's suffix.
+      title: rootTitled("AI Power Rankings"),
       description: "Comprehensive rankings of AI coding tools and assistants",
       keywords: "AI tools, coding assistant, artificial intelligence, rankings",
     };

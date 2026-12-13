@@ -2,6 +2,7 @@ import { clerkMiddleware } from "@clerk/nextjs/server";
 import { NextResponse } from "next/server";
 import type { NextFetchEvent, NextRequest } from "next/server";
 import { harnessCategoryRewrite } from "./lib/rankings/harness-category-view";
+import { localeNotFoundRewrite } from "./lib/locale-not-found-rewrite";
 import { openWeightRewrite } from "./lib/rankings/open-weight-view";
 import { rootLocaleRedirect } from "./lib/root-locale-redirect";
 import { isApiPath, needsClerk, routeAccess } from "./lib/route-access";
@@ -43,7 +44,8 @@ function authDisabledResponse(): NextResponse | null {
  *   held-source rewrite for every matched path, as before, then the #195
  *   open-weight rewrite (`openWeightRewrite`) and the #196 category rewrite
  *   (`harnessCategoryRewrite`), then the #487 `/` -> `/en` redirect
- *   (`rootLocaleRedirect`). A path that
+ *   (`rootLocaleRedirect`), then the #443 site 404 for a first segment that
+ *   is not a locale (`localeNotFoundRewrite`). A path that
  *   `needsClerk()` (API, sign-in/up and the rest of the
  *   `(authenticated)` group) then runs `clerkHandler`, unchanged. Any other
  *   path gets the auth-disabled answer or passes through without Clerk.
@@ -75,6 +77,10 @@ export default function middleware(req: NextRequest, event: NextFetchEvent) {
   // #487: `/` redirects here, at the edge, so the bare domain invokes no page function (and no Clerk).
   const root = rootLocaleRedirect(req);
   if (root) return root;
+
+  // #443: a first segment that is not a locale gets the site 404; the [lang] root layout's notFound() has no boundary above it.
+  const notLocale = routeAccess(req) === "protected" ? null : localeNotFoundRewrite(req);
+  if (notLocale) return notLocale;
 
   // #368: Clerk runs only where auth is used; public pages skip it so the edge can cache them.
   if (needsClerk(req)) return clerkHandler(req, event);
