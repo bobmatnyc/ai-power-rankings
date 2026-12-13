@@ -42,6 +42,17 @@ const DURATION_ONLY = new RegExp(String.raw`^(?:session|persistent|never|past|${
 const VENDOR_ATTRIBUTION =
   /\b(?:[Uu]sed|[Ss]et|[Pp]laced|[Ss]tored|[Ii]nstalled|[Dd]eployed|[Ss]erved) by (?:the )?[A-Z]|\b[A-Z][\w.]*(?: [A-Z][\w.]*)* sets this\b/;
 
+// #521: a CookieYes-style field row ("Duration 1 hour", "Provider Cloudflare")
+// carries its label inline, so the value tests above never see it alone. The
+// value must be short (<= 60 chars) and not end a sentence, so prose that opens
+// with "Vendor" or "Provider" never matches. Counted toward a consent wall only.
+const COOKIE_FIELD_LABEL =
+  /^(?:duration|expiry|expiration|expires|retention(?: period)?|lifespan|description|purpose|provider|vendor)\b\s*[:\-–]?\s+(\S.{0,59})$/i;
+// #521: the same labels with any value ("Description Stores and counts page
+// views."). On a page with a consent marker such a line is not article prose.
+const COOKIE_FIELD_LABEL_LED =
+  /^(?:duration|expiry|expiration|expires|retention(?: period)?|lifespan|description|purpose|provider|vendor)\b\s*[:\-–]?\s+\S/i;
+
 // #521: a page with a consent marker and at least this many cookie-table rows,
 // and no more prose sentences than rows, is a consent wall, not an article.
 export const COOKIE_TABLE_MIN_ROWS = 5;
@@ -57,6 +68,12 @@ function isCookieTableRow(unit: string): boolean {
   // A markdown table row ("| _ga | 1 year | ... |") with a retention-period cell.
   const cells = unit.split("|").map((cell) => cell.trim());
   return cells.length >= 3 && cells.some((cell) => DURATION_ONLY.test(cell));
+}
+
+/** #521: a labelled cookie-field row with a short, non-sentence value. */
+function isLabelledFieldRow(unit: string): boolean {
+  const value = COOKIE_FIELD_LABEL.exec(stripChrome(unit))?.[1];
+  return value !== undefined && !/[.!?]["'”’)\]]*$/.test(value);
 }
 
 /** #521: a prose sentence has at least four words or ends in terminal punctuation. */
@@ -83,13 +100,19 @@ export function assertArticleBody(content: string | null | undefined): void {
   let markerUnits = 0;
   let tableRows = 0;
   let proseUnits = 0;
+  let labelledRows = 0; // #521: kept in `kept`; counted only toward a consent wall
+  let labelLedProse = 0; // #521: label-led prose lines, kept in `kept`
   const kept: string[] = [];
   for (const unit of units) {
     if (BOILERPLATE_MARKER.test(unit)) markerUnits++;
     else if (isCookieTableRow(unit)) tableRows++;
     else {
       kept.push(unit);
-      if (isProse(unit)) proseUnits++;
+      if (isLabelledFieldRow(unit)) labelledRows++;
+      else if (isProse(unit)) {
+        proseUnits++;
+        if (COOKIE_FIELD_LABEL_LED.test(stripChrome(unit))) labelLedProse++;
+      }
     }
   }
   const substantive = kept.join(" ").replace(/\s+/g, " ").trim();
@@ -100,10 +123,14 @@ export function assertArticleBody(content: string | null | undefined): void {
     );
   }
   // #521: a consent wall's cookie table can exceed 100 chars with no marker word.
-  if (markerUnits > 0 && tableRows >= COOKIE_TABLE_MIN_ROWS && tableRows >= proseUnits) {
+  // #521: labelled field rows join the row count here only, behind the marker gate.
+  const wallRows = tableRows + labelledRows;
+  // #521: behind the marker gate only, a label-led line is a cookie field, not prose.
+  const wallProse = markerUnits > 0 ? proseUnits - labelLedProse : proseUnits;
+  if (markerUnits > 0 && wallRows >= COOKIE_TABLE_MIN_ROWS && wallRows >= wallProse) {
     throw new ArticleBodyRejectedError(
       "boilerplate_body",
-      `consent wall: ${tableRows} cookie-table rows, ${proseUnits} prose sentences`
+      `consent wall: ${wallRows} cookie-table rows, ${wallProse} prose sentences`
     );
   }
 }

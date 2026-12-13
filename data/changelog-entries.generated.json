@@ -99,10 +99,21 @@
     "changeType": "fix"
   },
   {
+    "id": "unreleased-ab3defba3b09",
+    "version": "Unreleased",
+    "date": "2026-12-13T13:20:35.479Z",
+    "dateSource": "build",
+    "section": "Fixed",
+    "scope": "ingestion",
+    "title": "the article body guard rejects the CookieYes consent panel as Jina renders it, one field per line with the label inline…",
+    "description": "the article body guard rejects the CookieYes consent panel as Jina renders it, one field per line with the label inline (\"Duration 1 hour\"). The #522 guard counted such rows as neither cookie-table rows nor boilerplate, so the panel cleared it. A labelled row has a short value with no sentence end, stays in the text measured against the 100-character minimum, and counts toward a consent wall only on a page with a consent marker, so a body that is not a consent wall gets the same verdict as before. `ArticleIngestionService.ingestArticle` now runs the body guard on the exact text it sends to analysis for a URL ingest, not only inside the extractor. A title or summary that says no article text was available, that the article content could not be retrieved, that the article body was empty, or that carries a \"(Body Not Captured)\" note is rejected as `summary_rejected` (`body_not_retrieved`); the live-site check mirrors the new pattern. Thresholds, analyzer prompt and models are unchanged. Tests: `tests/unit/degraded-article-guard-521.test.ts` (#521)",
+    "changeType": "fix"
+  },
+  {
     "id": "unreleased-03d0e459528e",
     "version": "Unreleased",
-    "date": "2026-12-12T19:28:36.981Z",
-    "dateSource": "build",
+    "date": "2026-12-12T19:35:18.000Z",
+    "dateSource": "commit",
     "section": "Fixed",
     "scope": "ingestion",
     "title": "vendor launch pages whose extracted text is mostly navigation now get a full-text fetch before quality scoring",
@@ -112,7 +123,7 @@
   {
     "id": "unreleased-0682645cce06",
     "version": "Unreleased",
-    "date": "2026-12-12T04:19:23.000Z",
+    "date": "2026-12-12T04:31:29.000Z",
     "dateSource": "commit",
     "section": "Fixed",
     "scope": "ingestion",

@@ -48,7 +48,7 @@ vi.mock("../../lib/services/article-db-service", () => ({
   },
 }));
 
-import { countWords, SummaryRejectedError, validateSummary } from "../../lib/article-summary";
+import { countWords, findDegradedOutput, SummaryRejectedError, validateSummary } from "../../lib/article-summary";
 import { assertArticleBody } from "../../lib/services/article-body-guard";
 import { AIAnalyzer, ArticleIngestionService } from "../../lib/services/article-ingestion.service";
 import { AutomatedIngestionService } from "../../lib/services/automated-ingestion.service";
@@ -351,5 +351,216 @@ describe("daily pipeline never publishes a degraded article (#521)", () => {
 
     expect(result.candidateOutcomes.find((o) => o.url === CANDIDATE_URL)?.outcome).toBe("ingested");
     expect(saveArticle).toHaveBeenCalledTimes(1);
+  });
+});
+
+// #521 (AC1): the CookieYes "Customise Consent Preferences" panel The New Stack
+// served on 2026-12-01, as Jina renders its per-cookie <li> fields: one line per
+// field, the label inline with its value. Only the "Cookie <name>" lines and the
+// panel chrome carry a marker word; the Duration and Description rows do not.
+// The #522 guard read "Duration 1 hour" as neither a table row nor a marker, so
+// the kept text cleared 100 chars and fewer than 5 rows were counted.
+const NEW_STACK_LABELLED_COOKIE_WALL = `Customise Consent Preferences
+
+We use cookies to help you navigate efficiently and perform certain functions.
+
+Necessary
+
+Always Active
+
+*   Cookie __cf_bm
+*   Duration 1 hour
+*   Description Distinguishes between humans and bots to protect the site against malicious traffic.
+*   Cookie _cfuvid
+*   Duration session
+*   Description Supports load balancing across the network edge.
+*   Cookie wordpress_test_cookie
+*   Duration session
+*   Description Checks whether the browser accepts this type of storage.
+
+Functional
+
+*   Cookie __hssrc
+*   Duration session
+*   Description Determines whether the visitor has restarted the browser.
+*   Cookie __hssc
+*   Duration 30 minutes
+*   Description Keeps track of sessions and decides whether to increment the session number.
+*   Cookie lidc
+*   Duration 1 day
+*   Description Facilitates data center selection for the professional network.
+
+Analytics
+
+*   Cookie _ga
+*   Duration 1 year 1 month 4 days
+*   Description Calculates visitor, session and campaign data and tracks site usage for the analytics report.
+*   Cookie _ga_*
+*   Duration 1 year 1 month 4 days
+*   Description Stores and counts page views.
+*   Cookie _clck
+*   Duration 1 year
+*   Description Stores the user ID and preferences unique to the site.
+*   Cookie _clsk
+*   Duration 1 day
+*   Description Consolidates a user's pageviews into a single session recording.
+
+Advertisement
+
+*   Cookie bcookie
+*   Duration 1 year
+*   Description Recognises browser IDs from share buttons and ad tags.
+*   Cookie _gcl_au
+*   Duration 3 months
+*   Description Experiments with advertisement efficiency of websites using their services.
+
+Reject All
+
+Save My Preferences
+
+Accept All`;
+
+describe("assertArticleBody refuses the labelled cookie-field wall (#521 AC1)", () => {
+  it("rejects the CookieYes layout whose Duration and Description rows carry no marker word", () => {
+    expect(() => assertArticleBody(NEW_STACK_LABELLED_COOKIE_WALL)).toThrow(
+      expect.objectContaining({ name: "ArticleBodyRejectedError", reason: "boilerplate_body" })
+    );
+  });
+
+  it("still passes an article that lists a programme duration and mentions cookies once", () => {
+    const article = `${ARTICLE_MENTIONING_COOKIES}
+
+*   Duration 12 months for the enterprise pilot
+*   Description The pilot covers background agents and the review mode.`;
+    expect(() => assertArticleBody(article)).not.toThrow();
+  });
+
+  it("records extraction_failed in the daily pipeline, analyses nothing and saves nothing", async () => {
+    jinaFetchArticle.mockResolvedValue({ content: NEW_STACK_LABELLED_COOKIE_WALL, metadata: {} });
+    const { analyzer, requestAnalysis } = analyzerReturning(analysisResult(CLEAN_TITLE, CLEAN_SUMMARY));
+
+    const result = await pipeline(analyzer).runDailyDiscovery({ days: 14 });
+
+    const outcome = result.candidateOutcomes.find((o) => o.url === CANDIDATE_URL);
+    expect(outcome?.outcome).toBe("extraction_failed");
+    expect(outcome?.reason).toMatch(/boilerplate_body/);
+    expect(requestAnalysis).not.toHaveBeenCalled();
+    expect(saveArticle).not.toHaveBeenCalled();
+    expect(result.articlesIngested).toBe(0);
+  });
+});
+
+describe("the ingest step guards the exact text it analyzes (#521 AC2)", () => {
+  it("refuses a wall the extractor handed back unguarded, before analysis", async () => {
+    const ingestion = new ArticleIngestionService();
+    const analyzeContent = vi.fn();
+    Object.defineProperty(ingestion, "aiAnalyzer", { value: { analyzeContent } });
+    // An extractor that skips the #477 guard: the ingest step must not rely on it.
+    Object.defineProperty(ingestion, "contentExtractor", {
+      value: {
+        extractFromUrl: async () => ({ content: NEW_STACK_COOKIE_WALL, links: [], pageDate: null }),
+      },
+    });
+
+    await expect(
+      ingestion.ingestArticle({ type: "url", input: CANDIDATE_URL, dryRun: true })
+    ).rejects.toMatchObject({ name: "ArticleBodyRejectedError", reason: "boilerplate_body" });
+    expect(analyzeContent).not.toHaveBeenCalled();
+    expect(saveArticle).not.toHaveBeenCalled();
+  });
+});
+
+describe("degraded-output check catches the other ways an analyzer says it saw no body (#521 AC3)", () => {
+  it.each([
+    ["parenthesised bare 'body' title", "SpaceX Adopts Cursor and Grok Build (Body Not Captured)", CLEAN_SUMMARY],
+    ["negated-subject title", "No Article Text Available: AWS Ergo Model on The New Stack", CLEAN_SUMMARY],
+    [
+      "unable-to summary",
+      CLEAN_TITLE,
+      CLEAN_SUMMARY.replace("Cursor released", "The analysis was unable to retrieve the article content. Cursor released"),
+    ],
+    ["empty-body summary", CLEAN_TITLE, CLEAN_SUMMARY.replace("Cursor released", "The article body was empty. Cursor released")],
+  ])("rejects %s without a retry", async (_label, title, summary) => {
+    const { analyzer, requestAnalysis } = analyzerReturning(analysisResult(title, summary));
+
+    await expect(analyzer.analyzeContent("body", { url: CANDIDATE_URL })).rejects.toMatchObject({
+      name: "SummaryRejectedError",
+      reason: expect.stringMatching(/degraded_output/),
+    });
+    expect(requestAnalysis).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    "The standards body was not available for comment on the release.",
+    "Users were unable to access the dashboard for two hours on Tuesday.",
+    "No content moderation tools were provided at launch.",
+  ])("passes ordinary news text: %s", (text) => {
+    expect(findDegradedOutput(CLEAN_TITLE, text)).toEqual([]);
+  });
+});
+
+// #521 (review): labelled-row bodies that are not consent walls must keep main's verdict.
+const LABEL_LED_PROSE = [
+  "Vendor lock-in is now the top concern for enterprise buyers of AI coding tools, a new survey found.",
+  "Provider pricing changes announced Tuesday will raise API costs for teams that run agents around the clock.",
+  "Purpose built chips from the startup will ship to cloud customers in the first quarter of next year.",
+];
+
+describe("labelled rows outside a consent wall keep the substantive-length verdict (#521 review)", () => {
+  it.each([
+    ["(a) three label-led prose lines", LABEL_LED_PROSE.join("\n")],
+    ["(b) the same prose as one paragraph", LABEL_LED_PROSE.join(" ")],
+    [
+      "(c) release notes with labelled fields",
+      "Release 4.2 notes\nDescription: adds background agents\nPurpose: faster reviews\nProvider: Acme AI Labs",
+    ],
+    [
+      "(d) a two-line press release led by labels",
+      "Description: Acme AI Labs ships a coding agent for regulated banks and insurers today.\nProvider: Acme AI Labs, a London startup backed by two venture firms.",
+    ],
+  ])("passes %s", (_label, body) => {
+    expect(() => assertArticleBody(body)).not.toThrow();
+  });
+});
+
+// #521 (delta review): Description sentences must not count as prose on a consent
+// page, or a few lines of real prose let the labelled wall through.
+const EXTRA_PROSE = [
+  "Read more below.",
+  "Cloudflare says the change ships next week.",
+  "Copyright 2026 The New Stack, all rights reserved by the publisher.",
+];
+
+describe("the labelled wall stays rejected with prose lines added (#521 delta review)", () => {
+  it.each([2, 3])("rejects the wall plus %i prose lines", (count) => {
+    const body = `${NEW_STACK_LABELLED_COOKIE_WALL}\n\n${EXTRA_PROSE.slice(0, count).join("\n")}`;
+    expect(() => assertArticleBody(body)).toThrow(
+      expect.objectContaining({ name: "ArticleBodyRejectedError", reason: "boilerplate_body" })
+    );
+  });
+
+  it.each([2, 3])("records extraction_failed for the wall plus %i prose lines", async (count) => {
+    const body = `${NEW_STACK_LABELLED_COOKIE_WALL}\n\n${EXTRA_PROSE.slice(0, count).join("\n")}`;
+    jinaFetchArticle.mockResolvedValue({ content: body, metadata: {} });
+    const { analyzer, requestAnalysis } = analyzerReturning(analysisResult(CLEAN_TITLE, CLEAN_SUMMARY));
+
+    const result = await pipeline(analyzer).runDailyDiscovery({ days: 14 });
+
+    expect(result.candidateOutcomes.find((o) => o.url === CANDIDATE_URL)?.outcome).toBe("extraction_failed");
+    expect(requestAnalysis).not.toHaveBeenCalled();
+    expect(saveArticle).not.toHaveBeenCalled();
+  });
+
+  it("passes a no-marker changelog of labelled fields", () => {
+    const changelog = [
+      "Platform changelog: managed agent runtime",
+      "Duration: 2 weeks",
+      "Provider: AWS",
+      "Purpose: run long coding tasks in isolated sandboxes for enterprise teams.",
+      "Vendor: Amazon Web Services and its Bedrock partners.",
+      "Expires: the preview ends on 31 January.",
+      "Description: agents keep state between sessions and post results to the pull request.",
+    ].join("\n");
+    expect(() => assertArticleBody(changelog)).not.toThrow();
   });
 });

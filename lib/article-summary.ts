@@ -103,6 +103,20 @@ export const DEGRADED_OUTPUT_PATTERNS: ReadonlyArray<readonly [string, RegExp]> 
       "i"
     ),
   ],
+  // #521: "No article text was available", "unable to retrieve the article
+  // content", "the article body was empty", and a title's "(Body Not Captured)".
+  // Like body_unavailable, it also rejects a summary that only reports such a
+  // statement (e.g. a publisher's notice); a false reject drops one candidate.
+  [
+    "body_not_retrieved",
+    new RegExp(
+      String.raw`\bno ${BODY_SUBJECT}\b[^.;:]{0,30}?\b(?:available|provided|captured|retrieved|extracted|accessible|returned|included)\b` +
+        String.raw`|\b(?:unable|failed|could not|couldn't|cannot|can't) (?:to )?(?:access|retrieve|extract|capture|load|read|fetch|obtain)\b[^.;:]{0,15}?\b${BODY_SUBJECT}\b` +
+        String.raw`|\b${BODY_SUBJECT}\b[^.;:]{0,20}?\b(?:is|was|were|appears|came back) (?:empty|blank)\b` +
+        String.raw`|\(\s*(?:body|text|content) (?:not (?:captured|available|retrieved|extracted)|unavailable|missing)\b`,
+      "i"
+    ),
+  ],
   [
     "inferred_from_url",
     /\b(?:inferred|guessed|derived|reconstructed) from (?:the )?url\b|\burl suggests\b|\bbased (?:solely |only )?on the url\b/i,
@@ -123,7 +137,8 @@ export const DEGRADED_OUTPUT_PATTERNS: ReadonlyArray<readonly [string, RegExp]> 
  *
  * Fails closed: a title or summary that is not a non-blank string is itself a
  * failure (`title_missing`, `summary_missing`), never a pass. Other entries are
- * `<field>: body_unavailable | inferred_from_url | consent_dialog`.
+ * `<field>: body_unavailable | body_not_retrieved | inferred_from_url |
+ * consent_dialog` (#521: body_not_retrieved).
  */
 export function findDegradedOutput(title: unknown, summary: unknown): string[] {
   const failures: string[] = [];

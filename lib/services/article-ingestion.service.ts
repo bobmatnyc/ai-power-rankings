@@ -1248,6 +1248,9 @@ export class ArticleIngestionService {
           break;
       }
 
+      // #521: guard the exact text analyzed here, not only inside the extractor.
+      if (input.type === "url") assertArticleBody(content);
+
       // Step 2: Analyze content with AI
       const analysis = await this.aiAnalyzer.analyzeContent(content, {
         url: sourceUrl,
