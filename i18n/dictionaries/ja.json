@@ -490,6 +490,7 @@
       "modelsMetricsPendingNote": "暫定: モデルの指標はまだ収集されていないため、この順序は品質のランキングではありません。",
       "empty": "このリストにはまだランク付けされたツールがありません。",
       "openWeightEmpty": "オープンウェイトモデルはまだランク付けされていません。",
+      "openWeightUnscoredNote": "一部のオープンウェイトモデルは、Vals が Terminal-Bench 4.0 のスコアを公開していないため掲載されていません。",
       "categoryEmpty": "このカテゴリーのツールはまだランク付けされていません。"
     }
   },

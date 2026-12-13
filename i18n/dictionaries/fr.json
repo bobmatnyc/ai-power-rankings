@@ -281,6 +281,7 @@
       "modelsMetricsPendingNote": "Provisoire : les métriques des modèles ne sont pas encore collectées, cet ordre n'est donc pas un classement de qualité.",
       "empty": "Aucun outil n'est encore classé dans cette liste.",
       "openWeightEmpty": "Aucun modèle à poids ouverts n'est encore classé.",
+      "openWeightUnscoredNote": "Certains modèles à poids ouverts ne figurent pas dans la liste, car Vals n'a pas publié de score Terminal-Bench 4.0 pour eux.",
       "categoryEmpty": "Aucun outil de cette catégorie n'est encore classé."
     }
   },

@@ -276,6 +276,7 @@
       "modelsMetricsPendingNote": "Vorläufig: Modellkennzahlen werden noch nicht erhoben, daher ist diese Reihenfolge keine Rangfolge nach Qualität.",
       "empty": "In dieser Liste ist noch kein Tool gerankt.",
       "openWeightEmpty": "Es sind noch keine Open-Weight-Modelle gerankt.",
+      "openWeightUnscoredNote": "Einige Open-Weight-Modelle sind nicht aufgeführt, weil Vals für sie keinen Terminal-Bench-4.0-Wert veröffentlicht hat.",
       "categoryEmpty": "In dieser Kategorie sind noch keine Tools gerankt."
     }
   },
