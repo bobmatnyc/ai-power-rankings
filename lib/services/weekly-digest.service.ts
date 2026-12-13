@@ -17,7 +17,7 @@
  * Test: `tests/unit/weekly-digest-service-181.test.ts`.
  */
 
-import { revalidatePath } from "next/cache";
+import { revalidatePath, revalidateTag } from "next/cache";
 import { INSIGHTS_HUB_PATH, weeklyInsightPath } from "@/app/[lang]/insights/preview-gate";
 import { locales } from "@/i18n/config";
 import { CHANGELOG_ENTRIES } from "@/lib/data/changelog-entries";
@@ -39,6 +39,7 @@ import {
   type WeeklyDigestRepository,
   createWeeklyDigestRepository,
 } from "@/lib/services/weekly-digest.repository";
+import { WEEKLY_DIGEST_CACHE_TAG } from "@/lib/services/latest-weekly-digest-cache";
 import { getOpenRouterApiKey } from "@/lib/startup-validation";
 import { countDigestWords, validateDigest } from "@/lib/weekly-digest-validate";
 import { previousIsoWeek } from "@/lib/weekly-digest-window";
@@ -82,6 +83,7 @@ export function digestPagePaths(week: string): string[] {
 /**
  * #468: purge the cached pages after a stored digest. A failure is logged, not
  * thrown: the row is stored, and the cached pages expire on their own.
+ * #499: also revalidates `WEEKLY_DIGEST_CACHE_TAG`, the home card's cached read.
  */
 function revalidateDigestPages(week: string): void {
   const failed: string[] = [];
@@ -91,6 +93,12 @@ function revalidateDigestPages(week: string): void {
     } catch (error) {
       failed.push(`${path}: ${error instanceof Error ? error.message : String(error)}`);
     }
+  }
+  // #499: the home card's latest-digest read is cached under this tag; drop it with the pages.
+  try {
+    revalidateTag(WEEKLY_DIGEST_CACHE_TAG);
+  } catch (error) {
+    failed.push(`tag ${WEEKLY_DIGEST_CACHE_TAG}: ${error instanceof Error ? error.message : String(error)}`);
   }
   if (failed.length > 0) {
     loggers.api.warn("Weekly digest stored but page revalidation failed", { week, failed });

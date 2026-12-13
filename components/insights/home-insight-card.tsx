@@ -3,7 +3,7 @@ import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { insightsPreviewEnabled, weeklyInsightPath } from '@/app/[lang]/insights/preview-gate';
 import type { DigestViewData } from '@/components/whats-new/weekly-digest-view';
-import { listDigests } from '@/lib/services/weekly-digest.repository';
+import { loadLatestDigestCached } from '@/lib/services/latest-weekly-digest-cache';
 import { firstSentence } from '@/lib/whats-new-period';
 import { digestBody, digestRange } from '@/lib/weekly-digest-window';
 
@@ -48,14 +48,16 @@ export function HomeInsightCard({ lang, digest }: { lang: string; digest: Digest
  * page's serialised tree; a server component that returns its children
  * unchanged adds nothing.
  * What: flag off: returns `children` itself and reads nothing. Flag on: reads
- * the newest stored digest (`listDigests(1)`); none stored returns `children`;
+ * the newest stored digest through the `weekly-digests`-tagged data cache
+ * (`loadLatestDigestCached`, #499); none stored returns `children`;
  * otherwise `children` followed by `HomeInsightCard`. A failed read is not
  * caught, so the render fails and ISR keeps the last good page (#368).
- * Test: `tests/unit/insights-launch-198.test.tsx`.
+ * Test: `tests/unit/insights-launch-198.test.tsx`, `tests/unit/home-digest-cache-499.test.tsx`.
  */
 export async function HomeInsightSlot({ lang, children }: { lang: string; children: ReactNode }) {
   if (!insightsPreviewEnabled()) return children;
-  const [latest] = await listDigests(1);
+  // #499: cached across requests; every digest write revalidates the tag.
+  const latest = await loadLatestDigestCached();
   if (!latest) return children;
   return (
     <>

@@ -27,7 +27,8 @@ import { countDigestWords } from "../../lib/weekly-digest-validate";
 vi.mock("../../lib/startup-validation", () => ({ getOpenRouterApiKey: () => "test-key" }));
 // #468: a stored digest purges its cached pages.
 const revalidatePath = vi.hoisted(() => vi.fn());
-vi.mock("next/cache", () => ({ revalidatePath }));
+// #499: the service also revalidates the home card's data-cache tag; that is tested in home-digest-cache-499.
+vi.mock("next/cache", () => ({ revalidatePath, revalidateTag: () => {}, unstable_cache: <T,>(fn: T) => fn }));
 
 // A Monday 07:30 UTC run: the window is the week before, 2026-W43.
 const NOW = new Date("2026-10-26T07:30:00Z");
