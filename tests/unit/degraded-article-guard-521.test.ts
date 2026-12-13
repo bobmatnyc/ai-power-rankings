@@ -522,3 +522,45 @@ describe("labelled rows outside a consent wall keep the substantive-length verdi
     expect(() => assertArticleBody(body)).not.toThrow();
   });
 });
+
+// #521 (delta review): Description sentences must not count as prose on a consent
+// page, or a few lines of real prose let the labelled wall through.
+const EXTRA_PROSE = [
+  "Read more below.",
+  "Cloudflare says the change ships next week.",
+  "Copyright 2026 The New Stack, all rights reserved by the publisher.",
+];
+
+describe("the labelled wall stays rejected with prose lines added (#521 delta review)", () => {
+  it.each([2, 3])("rejects the wall plus %i prose lines", (count) => {
+    const body = `${NEW_STACK_LABELLED_COOKIE_WALL}\n\n${EXTRA_PROSE.slice(0, count).join("\n")}`;
+    expect(() => assertArticleBody(body)).toThrow(
+      expect.objectContaining({ name: "ArticleBodyRejectedError", reason: "boilerplate_body" })
+    );
+  });
+
+  it.each([2, 3])("records extraction_failed for the wall plus %i prose lines", async (count) => {
+    const body = `${NEW_STACK_LABELLED_COOKIE_WALL}\n\n${EXTRA_PROSE.slice(0, count).join("\n")}`;
+    jinaFetchArticle.mockResolvedValue({ content: body, metadata: {} });
+    const { analyzer, requestAnalysis } = analyzerReturning(analysisResult(CLEAN_TITLE, CLEAN_SUMMARY));
+
+    const result = await pipeline(analyzer).runDailyDiscovery({ days: 14 });
+
+    expect(result.candidateOutcomes.find((o) => o.url === CANDIDATE_URL)?.outcome).toBe("extraction_failed");
+    expect(requestAnalysis).not.toHaveBeenCalled();
+    expect(saveArticle).not.toHaveBeenCalled();
+  });
+
+  it("passes a no-marker changelog of labelled fields", () => {
+    const changelog = [
+      "Platform changelog: managed agent runtime",
+      "Duration: 2 weeks",
+      "Provider: AWS",
+      "Purpose: run long coding tasks in isolated sandboxes for enterprise teams.",
+      "Vendor: Amazon Web Services and its Bedrock partners.",
+      "Expires: the preview ends on 31 January.",
+      "Description: agents keep state between sessions and post results to the pull request.",
+    ].join("\n");
+    expect(() => assertArticleBody(changelog)).not.toThrow();
+  });
+});

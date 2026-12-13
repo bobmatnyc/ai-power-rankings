@@ -48,6 +48,10 @@ const VENDOR_ATTRIBUTION =
 // with "Vendor" or "Provider" never matches. Counted toward a consent wall only.
 const COOKIE_FIELD_LABEL =
   /^(?:duration|expiry|expiration|expires|retention(?: period)?|lifespan|description|purpose|provider|vendor)\b\s*[:\-–]?\s+(\S.{0,59})$/i;
+// #521: the same labels with any value ("Description Stores and counts page
+// views."). On a page with a consent marker such a line is not article prose.
+const COOKIE_FIELD_LABEL_LED =
+  /^(?:duration|expiry|expiration|expires|retention(?: period)?|lifespan|description|purpose|provider|vendor)\b\s*[:\-–]?\s+\S/i;
 
 // #521: a page with a consent marker and at least this many cookie-table rows,
 // and no more prose sentences than rows, is a consent wall, not an article.
@@ -97,6 +101,7 @@ export function assertArticleBody(content: string | null | undefined): void {
   let tableRows = 0;
   let proseUnits = 0;
   let labelledRows = 0; // #521: kept in `kept`; counted only toward a consent wall
+  let labelLedProse = 0; // #521: label-led prose lines, kept in `kept`
   const kept: string[] = [];
   for (const unit of units) {
     if (BOILERPLATE_MARKER.test(unit)) markerUnits++;
@@ -104,7 +109,10 @@ export function assertArticleBody(content: string | null | undefined): void {
     else {
       kept.push(unit);
       if (isLabelledFieldRow(unit)) labelledRows++;
-      else if (isProse(unit)) proseUnits++;
+      else if (isProse(unit)) {
+        proseUnits++;
+        if (COOKIE_FIELD_LABEL_LED.test(stripChrome(unit))) labelLedProse++;
+      }
     }
   }
   const substantive = kept.join(" ").replace(/\s+/g, " ").trim();
@@ -117,10 +125,12 @@ export function assertArticleBody(content: string | null | undefined): void {
   // #521: a consent wall's cookie table can exceed 100 chars with no marker word.
   // #521: labelled field rows join the row count here only, behind the marker gate.
   const wallRows = tableRows + labelledRows;
-  if (markerUnits > 0 && wallRows >= COOKIE_TABLE_MIN_ROWS && wallRows >= proseUnits) {
+  // #521: behind the marker gate only, a label-led line is a cookie field, not prose.
+  const wallProse = markerUnits > 0 ? proseUnits - labelLedProse : proseUnits;
+  if (markerUnits > 0 && wallRows >= COOKIE_TABLE_MIN_ROWS && wallRows >= wallProse) {
     throw new ArticleBodyRejectedError(
       "boilerplate_body",
-      `consent wall: ${wallRows} cookie-table rows, ${proseUnits} prose sentences`
+      `consent wall: ${wallRows} cookie-table rows, ${wallProse} prose sentences`
     );
   }
 }
