@@ -168,3 +168,45 @@ describe("localeNotFoundRewrite: a first segment that is not a locale gets the s
     expect(rewriteOf(path)).toBeNull();
   });
 });
+
+// Next's own title resolver. `server-only` is stubbed in the require cache: vi.mock does not reach a CJS require.
+const serverOnlyPath = require.resolve("server-only");
+(require.cache as Record<string, unknown>)[serverOnlyPath] = { id: serverOnlyPath, filename: serverOnlyPath, loaded: true, exports: {} };
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const { accumulateMetadata } = require("next/dist/lib/metadata/resolve-metadata") as {
+  accumulateMetadata: (route: string, items: unknown[], pathname: string, ctx: object) => Promise<{ title: { absolute: string } | null }>;
+};
+
+type MetadataModule = { generateMetadata?: (props: unknown, parent: unknown) => unknown; metadata?: object };
+
+/** The `<title>` Next.js resolves for `/{lang}/{segs}`: one metadata item per segment, then the page (#443). */
+async function resolvedTitle(lang: string, segs: string[], page: MetadataModule): Promise<string> {
+  const props = { params: Promise.resolve({ lang }), searchParams: Promise.resolve({}) };
+  const item = (m: MetadataModule | null) =>
+    !m ? [null, null] : m.generateMetadata ? [(parent: unknown) => m.generateMetadata!(props, parent), null] : [m.metadata ?? null, null];
+  const layout = (await import("../../app/[lang]/layout")) as MetadataModule;
+  // app/ (no root layout now), app/[lang], each deeper segment (none of the checked ones has a layout), the page.
+  const items = [item(null), item(layout), ...segs.map(() => item(null)), item(page)];
+  const path = `/${[lang, ...segs].join("/")}`;
+  const md = await accumulateMetadata(path, items, path, { trailingSlash: false, isStaticMetadataRouteFile: false });
+  return md.title?.absolute ?? "";
+}
+
+describe("page titles match main under the [lang] root layout (#443)", () => {
+  it.each(["en", "fr", "ja"])("/%s home: its plain title takes the root template suffix, as under the old app/layout.tsx", async (lang) => {
+    const page = (await import("../../app/[lang]/page")) as MetadataModule;
+    const { getDictionary } = await import("../../i18n/get-dictionary");
+    const dict = await getDictionary(lang as (typeof locales)[number]);
+    expect(await resolvedTitle(lang, [], page)).toBe(`${dict.seo?.title || "AI Power Rankings"} | AI Power Rankings`);
+  });
+
+  it.each([
+    ["en", "methodology"],
+    ["ja", "about"],
+  ])("/%s/%s: a deeper page keeps its own title, with no suffix added (none was on main)", async (lang, seg) => {
+    const page = (await import(`../../app/[lang]/${seg}/page.tsx`)) as MetadataModule;
+    const own = (await page.generateMetadata!({ params: Promise.resolve({ lang }) }, Promise.resolve({}))) as { title: string };
+    expect(typeof own.title).toBe("string");
+    expect(await resolvedTitle(lang, [seg], page)).toBe(own.title);
+  });
+});

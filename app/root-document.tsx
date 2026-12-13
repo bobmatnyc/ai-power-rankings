@@ -30,6 +30,22 @@ import { siteOrigin } from "@/lib/site-origin";
 /** The root title template; `app/[lang]/layout.tsx` applies it to its own title (#443). */
 export const ROOT_TITLE_TEMPLATE = "%s | AI Power Rankings";
 
+/**
+ * `title` under `ROOT_TITLE_TEMPLATE`, as Next.js applied it when `app/layout.tsx` was the parent (#443).
+ *
+ * Why: #443: Next.js applies a `title.template` to child segments only. Under
+ *   the old single root layout, the `[lang]` layout and the `/{lang}` home
+ *   page each took the root template; deeper pages did not, because the
+ *   `[lang]` layout's plain-string title cleared it. With `[lang]` as the root
+ *   layout, a template there would suffix every deeper page (a change from
+ *   main) and still miss the home page, which shares its segment.
+ * What: returns `ROOT_TITLE_TEMPLATE` with `%s` replaced by `title`.
+ * Test: `tests/unit/html-lang-443.test.tsx` ("page titles match main").
+ */
+export function rootTitled(title: string): string {
+  return ROOT_TITLE_TEMPLATE.replace(/%s/g, title);
+}
+
 export const rootMetadata: Metadata = {
   title: {
     default: "AI Power Rankings - Top AI Coding Tools Monthly",

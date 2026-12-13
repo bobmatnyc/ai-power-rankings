@@ -7,12 +7,7 @@ import { isLocale, type Locale } from "@/i18n/config";
 import { getDictionary } from "@/i18n/get-dictionary";
 import { STATIC_CATEGORIES } from "@/lib/data/static-categories";
 import { newsRssAlternateTypes } from "@/lib/seo/alternates";
-import { ROOT_TITLE_TEMPLATE, RootDocument, rootMetadata } from "../root-document";
-
-/** `title` under the root template, as Next.js applied it when `app/layout.tsx` was this layout's parent (#443). */
-function rootTitled(title: string): string {
-  return ROOT_TITLE_TEMPLATE.replace(/%s/g, title);
-}
+import { RootDocument, rootMetadata, rootTitled } from "../root-document";
 
 export async function generateMetadata({
   params,
