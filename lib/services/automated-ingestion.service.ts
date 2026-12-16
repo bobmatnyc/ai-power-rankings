@@ -431,10 +431,12 @@ export type TeaserExpansionBudget = { [K in keyof typeof TEASER_EXPANSION_BUDGET
 
 /**
  * Why: #476 — the same rejected candidates were re-scored by the LLM every day.
- * What: The set of URLs recorded as `quality_rejected` in runs created within
+ * What: The set of URLs recorded as `quality_rejected`, or as `skipped_stale` at
+ * insert (`stale_article_date`), in runs created within
  * `lookbackDays` of `nowMs`. URLs compare exactly, as checkDuplicates() does,
  * after the same 300-char cut recordOutcome() applies. Malformed rows are ignored.
- * Test: `tests/unit/ingestion-rejected-url-memory-476.test.ts`.
+ * Test: `tests/unit/ingestion-rejected-url-memory-476.test.ts`,
+ * `tests/unit/ingestion-stale-url-memory.test.ts`.
  */
 export function collectRejectedUrls(
   runs: ReadonlyArray<{ createdAt: Date | string | null; candidateOutcomes: unknown }>,
@@ -448,12 +450,28 @@ export function collectRejectedUrls(
     if (!(createdMs >= cutoffMs)) continue;
     if (!Array.isArray(run.candidateOutcomes)) continue;
     for (const entry of run.candidateOutcomes as Array<Partial<CandidateOutcome> | null>) {
-      if (entry?.outcome === "quality_rejected" && typeof entry.url === "string") {
+      if (
+        (entry?.outcome === "quality_rejected" || isInsertStaleOutcome(entry)) &&
+        typeof entry?.url === "string"
+      ) {
         rejected.add(entry.url);
       }
     }
   }
   return rejected;
+}
+
+/**
+ * ar-Tij@1215: a stale refusal at insert, after the quality LLM passed it.
+ * Remembered for the same lookback, so the page stops costing a daily LLM call.
+ * A gate-stale drop (`source date outside ...`) spent no LLM call and is not remembered.
+ */
+function isInsertStaleOutcome(entry: Partial<CandidateOutcome> | null): boolean {
+  return (
+    entry?.outcome === "skipped_stale" &&
+    typeof entry.reason === "string" &&
+    entry.reason.includes("stale_article_date")
+  );
 }
 
 /**
@@ -1966,6 +1984,7 @@ export class AutomatedIngestionService {
             if (error.reason === "stale_article_date") {
               articlesSkippedStale++;
               runCounts.stale++;
+              // ar-Tij@1215: this reason carries "stale_article_date", the key collectRejectedUrls remembers.
               recordOutcome(article, "skipped_stale", error.message);
             } else {
               runCounts.unverifiedSearchDate++;
