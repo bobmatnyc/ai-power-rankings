@@ -1,0 +1,64 @@
+/**
+ * An in-process client of the semantic API route handlers (ai-T25 tests).
+ *
+ * Why: the tests call the real `app/api/semantic/**` route exports, not the registry, so a
+ *   route wired to the wrong operation or params fails a test.
+ * What: `semanticGet(url)` matches the path against each route's template (the folder
+ *   layout, `[param]` segments), calls that route's `GET` with a `Request` and its params,
+ *   and returns status, headers and the parsed JSON body.
+ * Test: used by `tests/unit/semantic-api-t25.test.ts`, `tests/unit/semantic-compare-t25.test.ts`.
+ */
+import * as root from "../../../app/api/semantic/route";
+import * as v1 from "../../../app/api/semantic/v1/route";
+import * as evidence from "../../../app/api/semantic/v1/changes/[changeId]/evidence/route";
+import * as changes from "../../../app/api/semantic/v1/changes/route";
+import * as current from "../../../app/api/semantic/v1/lists/[list]/snapshots/current/route";
+import * as snapshots from "../../../app/api/semantic/v1/lists/[list]/snapshots/route";
+import * as lists from "../../../app/api/semantic/v1/lists/route";
+import * as entry from "../../../app/api/semantic/v1/snapshots/[id]/entries/[toolId]/route";
+import * as entries from "../../../app/api/semantic/v1/snapshots/[id]/entries/route";
+import * as method from "../../../app/api/semantic/v1/snapshots/[id]/method/route";
+import * as tools from "../../../app/api/semantic/v1/tools/route";
+
+type Handler = (request: Request, context: { params: Promise<Record<string, string>> }) => Promise<Response>;
+
+/** Route folder (under app/api/semantic) -> its module. */
+export const SEMANTIC_ROUTES: Record<string, { GET: unknown }> = {
+  "": root,
+  "v1": v1,
+  "v1/lists": lists,
+  "v1/lists/[list]/snapshots": snapshots,
+  "v1/lists/[list]/snapshots/current": current,
+  "v1/tools": tools,
+  "v1/snapshots/[id]/entries": entries,
+  "v1/snapshots/[id]/entries/[toolId]": entry,
+  "v1/snapshots/[id]/method": method,
+  "v1/changes": changes,
+  "v1/changes/[changeId]/evidence": evidence,
+};
+
+function match(path: string): { handler: Handler; params: Record<string, string> } {
+  const segments = path.replace(/^\/api\/semantic\/?/, "").split("/").filter(Boolean);
+  for (const [folder, mod] of Object.entries(SEMANTIC_ROUTES)) {
+    const pattern = folder.split("/").filter(Boolean);
+    if (pattern.length !== segments.length) continue;
+    const params: Record<string, string> = {};
+    const ok = pattern.every((p, i) => {
+      const m = p.match(/^\[(\w+)\]$/);
+      if (m) {
+        params[m[1]!] = decodeURIComponent(segments[i]!);
+        return true;
+      }
+      return p === segments[i];
+    });
+    if (ok) return { handler: mod.GET as Handler, params };
+  }
+  throw new Error(`no semantic route for ${path}`);
+}
+
+export async function semanticGet(url: string) {
+  const { pathname } = new URL(url, "https://example.test");
+  const { handler, params } = match(pathname);
+  const response = await handler(new Request(new URL(url, "https://example.test")), { params: Promise.resolve(params) });
+  return { status: response.status, headers: response.headers, body: (await response.json()) as any };
+}

@@ -77,6 +77,28 @@ export async function boardFromSnapshot(
   snapshot: RankingData,
   options: BoardOptions = {}
 ): Promise<CurrentListBoard> {
+  return (await boardViewFromSnapshot(list, snapshot, options)).board;
+}
+
+/** ai-T25: the stored entry behind one board row, and the joined tool's row UUID. */
+export interface BoardSource {
+  entry: Record<string, unknown>;
+  dbId: string | undefined;
+}
+
+/**
+ * ai-T25: `boardFromSnapshot()` plus, for each board row, the stored entry it came from.
+ *
+ * Why: the semantic API must serve the same board rows as `/api/rankings` and also the
+ *   stored values those rows coerce (exact score, published rank, factor scores).
+ * What: the board `boardFromSnapshot()` returns, and `sources[i]` for `board.rankings[i]`.
+ * Test: `tests/unit/semantic-golden-t25.test.ts` (board unchanged), `tests/unit/semantic-api-t25.test.ts` (parity).
+ */
+export async function boardViewFromSnapshot(
+  list: RankingList,
+  snapshot: RankingData,
+  options: BoardOptions = {}
+): Promise<{ board: CurrentListBoard; sources: BoardSource[] }> {
   const rankingsData = snapshot.data;
   let rankings = [];
 
@@ -119,14 +141,17 @@ export async function boardFromSnapshot(
   const shown = options.openWeightOnly ? await openWeightMembers(members, toolsRepo) : members;
   // #329: a metric-gated list ranks only rows with a coding metric; an unmeasured row's neutral
   // benchmark base would rank it above measured rows, so it is left off the board (option c, Dfe).
+  const sourcesOf = (kept: FormattedRanking[]) => kept.map((m) => ({ entry: m.source, dbId: m.dbId }));
   if (!isMetricGatedList(list)) {
     const rows = shown.map((m) => m.row);
     // #197: with a noindex row dropped, previous ranks are renumbered among the rest, as `/api/rankings/current` does.
-    return { list, snapshot, rankings: rankWithinList(shown.length < listed.length ? withRenumberedMoves(rows) : rows), metricRowCount };
+    const rankings = rankWithinList(shown.length < listed.length ? withRenumberedMoves(rows) : rows);
+    return { board: { list, snapshot, rankings, metricRowCount }, sources: sourcesOf(shown) };
   }
   // #329: previous ranks renumbered among the measured rows, so no move is counted on the unfiltered board.
-  const board = withRenumberedMoves(shown.filter((m) => m.codingMetric).map((m) => m.row));
-  return { list, snapshot, rankings: rankWithinList(board), metricRowCount };
+  const measured = shown.filter((m) => m.codingMetric);
+  const board = withRenumberedMoves(measured.map((m) => m.row));
+  return { board: { list, snapshot, rankings: rankWithinList(board), metricRowCount }, sources: sourcesOf(measured) };
 }
 
 /** #195: the members whose tool's `tools.open_weight` column is true, in board order; a failed read throws. */
@@ -176,6 +201,8 @@ type FormattedRanking = {
   dbId: string | undefined;
   /** #329: the joined tool carries a coding metric with provenance (`hasCodingMetric`). */
   codingMetric: boolean;
+  /** ai-T25: the stored snapshot entry this row was formatted from. */
+  source: Record<string, unknown>;
 };
 
 /**
@@ -263,5 +290,5 @@ function formatRanking(ranking: any, tool: Awaited<ReturnType<ToolsRepository["f
     tier: ranking["tier"] || "standard",
   };
   // #329: the tool data's canonical metrics and provenance decide whether the row counts for D63.
-  return { row, kind, toolList, dbId: toolAsAny?.["db_id"] as string | undefined, codingMetric: hasCodingMetric(tool) };
+  return { row, kind, toolList, dbId: toolAsAny?.["db_id"] as string | undefined, codingMetric: hasCodingMetric(tool), source: ranking as Record<string, unknown> };
 }
