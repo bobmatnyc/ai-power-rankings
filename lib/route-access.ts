@@ -42,6 +42,7 @@ export const PUBLIC_ROUTE_PATTERNS = [
   "/api/public(.*)",
   "/api/health(.*)",
   "/api/rankings(.*)",
+  "/api/semantic(.*)", // ai-T25: the semantic API is a public read, like /api/rankings
   "/api/tools(.*)",
   "/api/news(.*)",
   "/api/og(.*)",
