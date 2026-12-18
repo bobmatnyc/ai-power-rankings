@@ -1604,9 +1604,9 @@ exports[`ai-T25 golden: conventional tool routes > GET /api/tools 1`] = `
     "cdn-cache-control": "public, max-age=300, s-maxage=3600, stale-while-revalidate=86400",
     "content-type": "application/json",
     "x-content-type-options": "nosniff",
-    "x-last-modified": "Fri, 18 Dec 2026 21:20:26 GMT",
+    "x-last-modified": "<now>",
     "x-response-source": "json-db",
-    "x-response-time": "2026-12-18T21:20:26.549Z",
+    "x-response-time": "<now>",
   },
   "status": 200,
 }

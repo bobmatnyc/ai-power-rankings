@@ -60,7 +60,8 @@ function normalise(value: unknown): unknown {
 async function capture(response: Response) {
   const headers: Record<string, string> = {};
   response.headers.forEach((v, k) => {
-    headers[k] = k === "x-processing-time" ? "<ms>" : v;
+    // The clock-valued headers are normalised; every other header is kept as sent.
+    headers[k] = k === "x-processing-time" ? "<ms>" : k === "x-last-modified" || k === "x-response-time" ? "<now>" : v;
   });
   const text = await response.text();
   let body: unknown = text;
