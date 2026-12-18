@@ -150,6 +150,10 @@ describe("middleware: public pages and APIs stay anonymous", () => {
     "/api/news/recent",
     "/api/rankings",
     "/api/rankings/current",
+    // ai-T25: the semantic API is a public read, like /api/rankings.
+    "/api/semantic",
+    "/api/semantic/v1",
+    "/api/semantic/v1/changes",
     "/api/tools",
     "/api/tools/cursor/json",
     "/api/whats-new/summary",
