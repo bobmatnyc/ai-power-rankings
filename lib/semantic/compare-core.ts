@@ -146,9 +146,16 @@ export function evidenceFor(from: Board, to: Board, toolId: string, comparison: 
       rule: "placesGained = leftAhead - joinedAhead (each peer that joins the ahead set costs one place; each that leaves gains one)",
     };
   }
+  const asCrossing = (p: Peer, direction: "passed_tool" | "passed_by_tool") => ({
+    toolId: p.toolId,
+    name: p.name,
+    before: p.before,
+    after: p.after,
+    direction,
+  });
   const crossings: Evidence["crossings"] = [
-    ...joinedAhead.filter((p) => p.reason === "passed_tool").map(({ reason: _r, ...p }) => ({ ...p, direction: "passed_tool" as const })),
-    ...leftAhead.filter((p) => p.reason === "passed_by_tool").map(({ reason: _r, ...p }) => ({ ...p, direction: "passed_by_tool" as const })),
+    ...joinedAhead.filter((p) => p.reason === "passed_tool").map((p) => asCrossing(p, "passed_tool")),
+    ...leftAhead.filter((p) => p.reason === "passed_by_tool").map((p) => asCrossing(p, "passed_by_tool")),
   ];
 
   const factorDeltas: Record<string, number | null> = {};
