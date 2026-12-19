@@ -20,3 +20,16 @@ export async function publicResult(response: Response): Promise<Record<string, u
   if (!body || typeof body !== "object" || Array.isArray(body)) throw new Error("Invalid public read");
   return body;
 }
+
+export async function getSummary() {
+  const { getLatestStoredSummary } = await import("@/lib/services/monthly-report.repository");
+  const stored = await getLatestStoredSummary();
+  if (!stored) throw new SemanticError("resource_not_found", 404, "No published report");
+  const { period, version, content, generatedAt, metadata } = stored;
+  return { summary: { period, version, content, generatedAt, metadata } };
+}
+
+export async function getUpdates(days: number) {
+  const { GET } = await import("@/app/api/whats-new/route");
+  return publicResult(await GET(readRequest({ days })));
+}

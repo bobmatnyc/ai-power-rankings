@@ -3,7 +3,8 @@ import { join } from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { loadList } from "../../lib/load-list";
-import { DEFAULT_SITE_ORIGIN } from "../../lib/site-origin";
+const feedGET = vi.hoisted(() => vi.fn());
+vi.mock("../../app/api/whats-new/route", () => ({ GET: feedGET }));
 
 /**
  * Regression tests for #152 — both `/api/semantic/v1/updates` consumers tell a failed
@@ -12,14 +13,7 @@ import { DEFAULT_SITE_ORIGIN } from "../../lib/site-origin";
  * Why: the recent-updates page and the What's New modal turned a 503 (or a
  * network error) into an empty list, so users saw "no updates" instead of an
  * error.
- * What: the page is a server component, so it is rendered to markup with a
- * stub global `fetch`. The modal reads in an effect and the repo has no DOM
- * test setup (no testing-library, no jsdom), so its read is driven through
- * `loadList` with a stub `fetch`, and its wiring — the error branch, with a
- * retry, before the empty state — is pinned on its source, as
- * `tests/unit/news-content-load.test.ts` does for the news page.
- * The #219 block pins the page's feed origin: with `NEXT_PUBLIC_BASE_URL`
- * unset, the server-side read must target `siteOrigin()`, not localhost.
+ * The page calls the semantic operation in process. The modal uses HTTP.
  * Test: `npx vitest run tests/unit/whats-new-feed-load.test.ts`. No network.
  */
 
@@ -44,7 +38,8 @@ function stubFetch(response: Response | Error) {
 const EMPTY_STATE = "No Recent Updates";
 
 async function renderRecentPage(response: Response | Error) {
-  const fetchMock = stubFetch(response);
+  feedGET.mockImplementationOnce(stubFetch(response));
+  const fetchMock = vi.fn();
   vi.stubGlobal("fetch", fetchMock);
   const { default: RecentUpdatesPage } = await import(
     "../../app/[lang]/whats-new/recent/page"
@@ -74,9 +69,8 @@ describe("whats-new recent page (#152)", () => {
 
     expect(html).toContain(EMPTY_STATE);
     expect(html).not.toContain('role="alert"');
-    expect(fetchMock).toHaveBeenCalledWith(expect.stringMatching(/\/api\/semantic\/v1\/updates\?days=7$/), {
-      cache: "no-store",
-    });
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(feedGET.mock.lastCall?.[0].nextUrl.searchParams.get("days")).toBe("7");
   });
 });
 
@@ -86,7 +80,7 @@ describe("whats-new recent page feed origin (#219)", () => {
     vi.unstubAllEnvs();
   });
 
-  it("fetches the feed from siteOrigin(), never localhost, when NEXT_PUBLIC_BASE_URL is unset", async () => {
+  it("loads the feed without an HTTP origin, when NEXT_PUBLIC_BASE_URL is unset", async () => {
     vi.stubEnv("NEXT_PUBLIC_BASE_URL", undefined);
     const item = {
       type: "platform",
@@ -98,24 +92,8 @@ describe("whats-new recent page feed origin (#219)", () => {
       changeType: "fix",
       version: "1.0.0",
     };
-    // Production has no server on localhost, so a localhost request fails.
-    const fetchMock = vi.fn(async (url: string) => {
-      if (url.includes("localhost")) throw new TypeError("fetch failed");
-      return json({ feed: [item] });
-    });
-    vi.stubGlobal("fetch", fetchMock);
-    const { default: RecentUpdatesPage } = await import(
-      "../../app/[lang]/whats-new/recent/page"
-    );
-
-    const html = renderToStaticMarkup(
-      await RecentUpdatesPage({ params: Promise.resolve({ lang: "en" }) })
-    );
-
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(fetchMock).toHaveBeenCalledWith(`${DEFAULT_SITE_ORIGIN}/api/semantic/v1/updates?days=7`, {
-      cache: "no-store",
-    });
+    const { html, fetchMock } = await renderRecentPage(json({ feed: [item] }));
+    expect(fetchMock).not.toHaveBeenCalled();
     expect(html).toContain(item.title);
     expect(html).not.toContain('role="alert"');
     expect(html).not.toContain(EMPTY_STATE);

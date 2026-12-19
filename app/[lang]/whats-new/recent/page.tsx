@@ -5,8 +5,10 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import type { Locale } from '@/i18n/config';
 import { getDictionary } from '@/i18n/get-dictionary';
-import { type ListLoadResult, loadList } from '@/lib/load-list';
-import { siteOrigin } from '@/lib/site-origin';
+import type { ListLoadResult } from '@/lib/load-list';
+import { getUpdates } from '@/lib/semantic/ops/public-reads';
+
+export const dynamic = 'force-dynamic';
 import type { Metadata } from 'next';
 import { whatsNewPageMetadata } from '../page-metadata';
 
@@ -53,12 +55,15 @@ type UnifiedFeedItem =
       version: string;
     };
 
-// #152: a failed read is `{ ok: false }`, never an empty feed; `no-store` as before.
-function getRecentUpdates(): Promise<ListLoadResult<UnifiedFeedItem>> {
-  // #219: the env var is unset in production, so a localhost fallback always failed.
-  return loadList<UnifiedFeedItem>(`${siteOrigin()}/api/semantic/v1/updates?days=7`, 'feed', {
-    cache: 'no-store', // Always fetch fresh data
-  });
+// Share the feed with HTTP clients without a server-to-server request.
+async function getRecentUpdates(): Promise<ListLoadResult<UnifiedFeedItem>> {
+  try {
+    const { feed } = await getUpdates(7);
+    if (!Array.isArray(feed)) return { ok: false, reason: "Missing feed" };
+    return { ok: true, items: feed };
+  } catch (error) {
+    return { ok: false, reason: error instanceof Error ? error.message : String(error) };
+  }
 }
 
 function getItemTypeIcon(item: UnifiedFeedItem) {

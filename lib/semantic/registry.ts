@@ -21,7 +21,7 @@ import { findTool } from "@/lib/semantic/ops/tools";
 import { type OperationName, ResponseSchemas } from "@/lib/semantic/schemas";
 
 import { getCurrentBoard } from "./ops/current-board";
-import { publicResult, readRequest } from "./ops/public-reads";
+import { getSummary, getUpdates, publicResult, readRequest } from "./ops/public-reads";
 
 const slugParam = z.string().min(1).max(300).regex(/^[^/?#]+$/);
 const daysParam = z.coerce.number().int().min(1).max(365).default(7);
@@ -111,7 +111,7 @@ export const OPERATIONS: Readonly<Record<OperationName, Operation>> = {
     queryParams: [],
     required: [],
     summary: "Active listed tools with descriptions and links. Directory scoring is separate from published board rank. Use slug with get_tool_profile.",
-    input: z.object({  }),
+    input: z.object({}),
     codes: {},
     handler: async () => publicResult(await (await import("@/app/api/tools/route")).GET()),
   }),
@@ -179,7 +179,7 @@ export const OPERATIONS: Readonly<Record<OperationName, Operation>> = {
     summary: "Chronological news, tool and platform updates. Check _sources and _degraded for unavailable sources.",
     input: z.object({ days: daysParam }),
     codes: {},
-    handler: async (i) => publicResult(await (await import("@/app/api/whats-new/route")).GET(readRequest(i))),
+    handler: (i) => getUpdates(i.days),
   }),
   get_summary: op({
     name: "get_summary",
@@ -188,9 +188,9 @@ export const OPERATIONS: Readonly<Record<OperationName, Operation>> = {
     queryParams: [],
     required: [],
     summary: "Latest stored monthly summary, with period and version. No generation.",
-    input: z.object({  }),
+    input: z.object({}),
     codes: {},
-    handler: async () => publicResult(await (await import("@/app/api/whats-new/summary/route")).GET(readRequest({}))),
+    handler: getSummary,
   }),
   get_editorial: op({
     name: "get_editorial",
@@ -199,7 +199,7 @@ export const OPERATIONS: Readonly<Record<OperationName, Operation>> = {
     queryParams: [],
     required: [],
     summary: "Current stored State of AI editorial with month and year.",
-    input: z.object({  }),
+    input: z.object({}),
     codes: {},
     handler: async () => publicResult(await (await import("@/app/api/state-of-ai/current/route")).GET()),
   }),

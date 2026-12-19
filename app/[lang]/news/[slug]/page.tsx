@@ -11,7 +11,6 @@ import {
   type NewsArticleDetail,
   type NewsArticleTool,
   type NewsArticleView,
-
 } from "@/lib/news-article";
 import { getArticle } from "@/lib/semantic/ops/article";
 import { SemanticError } from "@/lib/semantic/errors";

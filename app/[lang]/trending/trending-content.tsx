@@ -108,7 +108,8 @@ async function fetchTrendingData(timeRange: number | "all"): Promise<TrendingAna
 
         // Don't retry on client errors (4xx), only server errors (5xx)
         if (response.status >= 400 && response.status < 500) {
-          throw error;
+          lastError = error;
+          break;
         }
 
         lastError = error;
@@ -222,9 +223,13 @@ export function TrendingPageContent({ lang, dictionary }: TrendingPageContentPro
     }
   }, []);
 
-  // Initial data load with timeout fallback
+  // A completed request must not trigger another request.
   useEffect(() => {
-    loadTrendingData(currentTimeRange);
+    void loadTrendingData(currentTimeRange);
+  }, [loadTrendingData, currentTimeRange]);
+
+  useEffect(() => {
+    if (!loadingState.isLoading) return;
 
     // Fallback timeout - if loading takes more than 30 seconds, show error
     // This prevents infinite suspense states in production
@@ -242,7 +247,7 @@ export function TrendingPageContent({ lang, dictionary }: TrendingPageContentPro
     return () => {
       clearTimeout(timeoutId);
     };
-  }, [loadTrendingData, currentTimeRange, loadingState.isLoading]);
+  }, [currentTimeRange, loadingState.isLoading]);
 
   // Handle time range changes
   const handleTimeRangeChange = useCallback(
