@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { isLocale, locales } from "../../i18n/config";
 import { formatHeaderDate } from "../../lib/rankings/header";
-import { URL_TABLE_ROWS, resolveTableRedirect } from "../../lib/seo/url-table";
+import { URL_TABLE_ROWS, resolveHeldSourcePage } from "../../lib/seo/url-table";
 import { runMiddleware } from "./helpers/clerk-middleware-harness";
 
 /**
@@ -17,10 +17,9 @@ import { runMiddleware } from "./helpers/clerk-middleware-harness";
  * What: runs the real `[lang]` layout. Next.js answers HTTP 404 for exactly
  * the error `notFound()` throws (digest `NEXT_HTTP_ERROR_FALLBACK;404`). An
  * unsupported segment must reject with it; every locale in `i18n/config.ts`
- * must render its children as before. The held #191 sources whose first
- * segment is not a locale (`/tech/best-ide-assistants`) still render their
- * English best-of page with a 200 at their own URL: the real middleware, then
- * the real layout and page at the path it serves.
+ * must render its children as before. #196: the #191 sources whose first
+ * segment is not a locale (`/tech/best-ide-assistants`) 308 through the real
+ * middleware, so none reaches the layout; no row is held now.
  * Test: `npx vitest run tests/unit/lang-segment-not-found-340.test.tsx`.
  */
 
@@ -79,31 +78,21 @@ async function servedPath(source: string): Promise<{ status: number; location: s
   };
 }
 
-// The signed table's 308 rows whose first segment is not a locale and that the
-// table holds (resolveTableRedirect answers null): served as before (#191).
-const heldNonLocaleSources = URL_TABLE_ROWS.filter(
-  (row) =>
-    row.action === "308" &&
-    !isLocale(row.source.split("/")[1] ?? "") &&
-    resolveTableRedirect(row.source.split("?")[0] ?? row.source) === null
-).map((row) => row.source);
+// The signed table's 308 rows whose first segment is not a locale. #196: the harness hold is
+// released, so none is held now and each 308s at its own URL before the layout can 404 it.
+const nonLocaleRows = URL_TABLE_ROWS.filter(
+  (row) => row.action === "308" && !isLocale(row.source.split("/")[1] ?? "")
+);
 
-describe("held #191 sources under a non-locale segment keep rendering (#340)", () => {
-  it("the table holds such sources", () => {
-    expect(heldNonLocaleSources.length).toBeGreaterThan(0);
+describe("non-locale #191 sources redirect before the layout can 404 them (#340, #196)", () => {
+  it("the table has such sources, and none is held", () => {
+    expect(nonLocaleRows.length).toBeGreaterThan(0);
+    expect(nonLocaleRows.filter((row) => resolveHeldSourcePage(row.source.split("?")[0] ?? row.source))).toEqual([]);
   });
 
-  it.each(heldNonLocaleSources)("renders the English best-of page with a 200 at %s", async (source) => {
+  it.each(nonLocaleRows.map((row) => [row.source, row.destination]))("%s answers one 308 to %s", async (source, destination) => {
     const served = await servedPath(source);
-    expect(served.status).toBe(200);
-    expect(served.location).toBeNull();
-
-    const [, lang = "", slug = ""] = served.path.split("/");
-    const { default: Page } = await import(`../../app/[lang]/${slug}/page.tsx`);
-    const params = Promise.resolve({ lang });
-    const page = await Page({ params });
-    const html = renderToStaticMarkup(await renderLayout(lang, page));
-    expect(html).toContain('data-lang="en"');
-    expect(html).toMatch(/<h1[^>]*>Best /);
+    expect(served.status).toBe(308);
+    expect(served.location).toBe(`http://localhost${destination}`);
   });
 });
