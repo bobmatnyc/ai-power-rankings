@@ -231,7 +231,7 @@ function ClientRankings({
   const fetchRecentUpdates = useCallback(async (): Promise<void> => {
     try {
       setRecentUpdatesLoading(true);
-      const response = await fetch('/api/tools/recent-updates');
+      const response = await fetch('/api/semantic/v1/directory/recent');
 
       if (response.ok) {
         const data = await response.json();
@@ -274,7 +274,7 @@ function ClientRankings({
    */
   const fetchToolsStatistics = useCallback(async (): Promise<void> => {
     try {
-      const response = await fetch("/api/tools");
+      const response = await fetch("/api/semantic/v1/directory");
       if (response.ok) {
         const data = await response.json();
         const tools = data.tools || [];

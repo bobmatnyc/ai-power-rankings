@@ -144,6 +144,14 @@ describe("list_entries: board, paging and parity with /api/rankings", () => {
     const conventional = await (await rankingsGET(new Request(`https://example.test/api/rankings?list=${list}`))).json();
     const current = await ok("get_current_snapshot", `${V1}/lists/${list}/snapshots/current`);
     const semantic = await ok("list_entries", `${V1}/snapshots/${current.snapshot.id}/entries?limit=200`);
+    const board = await ok("get_current_board", `${V1}/lists/${list}/board`);
+    expect(board.snapshotId).toBe(current.snapshot.id);
+    expect(board.entries).toEqual(semantic.items);
+    expect(board.rankings).toEqual(conventional.rankings);
+    const { loadListBoard } = await import("../../lib/rankings/list-board");
+    expect(await loadListBoard(list as "model" | "harness" | "productivity")).toEqual({
+      rankings: board.rankings, meta: board.meta, header: board.header,
+    });
     expect(semantic.items.length).toBeGreaterThan(0);
     expect(semantic.items.map((e: any) => [e.toolId, e.slug, e.rank, e.tier, e.movement.previousRank, e.movement.rankChange])).toEqual(
       conventional.rankings.map((r: any) => [r.tool.id, r.tool.slug, r.rank, r.tier, r.previousRank, r.rankChange])

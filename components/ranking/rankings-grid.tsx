@@ -90,14 +90,6 @@ interface RankingsGridProps {
   modelsListed?: boolean;
 }
 
-/** #186: `/api/rankings` for a list; the default list keeps the unqualified URL (D51). */
-function rankingsApiPath(list: RankingList, extra: Record<string, string> = {}): string {
-  const params = new URLSearchParams(extra);
-  if (list !== DEFAULT_RANKING_LIST) params.set("list", list);
-  const query = params.toString();
-  return `/api/rankings${query ? `?${query}` : ""}`;
-}
-
 function RankingsGridContent({
   lang,
   dict,
@@ -129,11 +121,9 @@ function RankingsGridContent({
 
   const fetchRankings = useCallback(async (): Promise<void> => {
     try {
-      const isDev = process.env["NODE_ENV"] === "development";
-      const timestamp = Date.now();
-      const url = rankingsApiPath(list, isDev ? { _t: String(timestamp) } : {});
+      const url = `/api/semantic/v1/lists/${list}/board`;
       const response = await fetch(url, {
-        cache: isDev ? "no-store" : "default",
+        cache: "no-store",
       });
 
       if (!response.ok) {
@@ -148,8 +138,8 @@ function RankingsGridContent({
       } else {
         setRankings(data.rankings);
         // #305: the header text comes from the same response as the rows.
-        setVersion(data.algorithm?.version ?? null);
-        setPublishedAt(data.published_at ?? null);
+        setVersion(data.header?.version ?? null);
+        setPublishedAt(data.header?.publishedAt ?? null);
       }
 
       setLoading(false);

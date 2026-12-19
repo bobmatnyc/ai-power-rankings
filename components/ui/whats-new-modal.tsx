@@ -98,7 +98,7 @@ export function WhatsNewModal({
 
     // #152: a failed read sets `feedFailed` and shows the error card with a
     // retry; only a successful read, possibly empty, replaces the items.
-    const result = await loadList<UnifiedFeedItem>("/api/whats-new?days=7", "feed");
+    const result = await loadList<UnifiedFeedItem>("/api/semantic/v1/updates?days=7", "feed");
     if (result.ok) {
       setFeedItems(result.items);
       setFeedFailed(false);
@@ -122,7 +122,7 @@ export function WhatsNewModal({
 
       try {
         setSummaryLoading(true);
-        const response = await fetch("/api/whats-new/summary");
+        const response = await fetch("/api/semantic/v1/updates/summary");
 
         if (response.ok) {
           const data = await response.json();

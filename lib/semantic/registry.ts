@@ -20,6 +20,12 @@ import { currentSnapshot, LIST_VALUES, listBoards, listSnapshots } from "@/lib/s
 import { findTool } from "@/lib/semantic/ops/tools";
 import { type OperationName, ResponseSchemas } from "@/lib/semantic/schemas";
 
+import { getCurrentBoard } from "./ops/current-board";
+import { getSummary, getUpdates, publicResult, readRequest } from "./ops/public-reads";
+
+const slugParam = z.string().min(1).max(300).regex(/^[^/?#]+$/);
+const daysParam = z.coerce.number().int().min(1).max(365).default(7);
+
 const uuid = (what: string) =>
   z
     .string()
@@ -65,6 +71,138 @@ const SIGNS =
   "scoreDelta = to.score - from.score (the tool's own score); placesGained = from.rank - to.rank (positive = moved up; depends on every peer).";
 
 export const OPERATIONS: Readonly<Record<OperationName, Operation>> = {
+  get_current_board: op({
+    name: "get_current_board",
+    path: `${SEMANTIC_V1}/lists/{list}/board`,
+    pathParams: ["list"],
+    queryParams: ["open"],
+    required: ["list"],
+    summary: "Current site board. entries hold stored scores and movement, rankings are display rows in the same order with presentation defaults. open=1 renumbers within open weights. Snapshot links always refer to the full list.",
+    input: z.object({ list: listParam, open: z.enum(["0", "1"]).default("0") }),
+    codes: { list: "unknown_list" },
+    handler: async (i) => getCurrentBoard(listId(i.list), i.open === "1"),
+  }),
+  get_tool_profile: op({
+    name: "get_tool_profile",
+    path: `${SEMANTIC_V1}/tools/{slug}/profile`,
+    pathParams: ["slug"],
+    queryParams: [],
+    required: ["slug"],
+    summary: "Standing, changes and alternatives shown on the tool page. Positive rankDelta means places gained. An unavailable read differs from an unranked tool.",
+    input: z.object({ slug: slugParam }),
+    codes: {},
+    handler: async (i) => (await import("./ops/profile")).getToolProfile(i.slug),
+  }),
+  get_trends: op({
+    name: "get_trends",
+    path: `${SEMANTIC_V1}/lists/{list}/trends`,
+    pathParams: ["list"],
+    queryParams: ["months"],
+    required: ["list"],
+    summary: "Top-ten history, with each period marked list or combined. Use first_list_period to distinguish older combined rankings.",
+    input: z.object({ list: listParam, months: z.union([z.literal("all"), z.coerce.number().int().positive().max(1200)]).default("all") }),
+    codes: { list: "unknown_list" },
+    handler: async (i) => publicResult(await (await import("@/app/api/rankings/trending/route")).GET(readRequest({list: listId(i.list), months: i.months}))),
+  }),
+  list_tools: op({
+    name: "list_tools",
+    path: `${SEMANTIC_V1}/directory`,
+    pathParams: [],
+    queryParams: [],
+    required: [],
+    summary: "Active listed tools with descriptions and links. Directory scoring is separate from published board rank. Use slug with get_tool_profile.",
+    input: z.object({}),
+    codes: {},
+    handler: async () => publicResult(await (await import("@/app/api/tools/route")).GET()),
+  }),
+  get_tool_details: op({
+    name: "get_tool_details",
+    path: `${SEMANTIC_V1}/tools/{slug}/details`,
+    pathParams: ["slug"],
+    queryParams: [],
+    required: ["slug"],
+    summary: "Tool description, links, display metrics and related news. For stored factor values use get_entry.",
+    input: z.object({ slug: slugParam }),
+    codes: {},
+    handler: async (i) => publicResult(await (await import("@/app/api/tools/[slug]/json/route")).GET(readRequest(), { params: Promise.resolve({ slug: i.slug }) })),
+  }),
+  recent_tools: op({
+    name: "recent_tools",
+    path: `${SEMANTIC_V1}/directory/recent`,
+    pathParams: [],
+    queryParams: ["days"],
+    required: [],
+    summary: "Up to ten active tools ordered by latest update in the past days.",
+    input: z.object({ days: daysParam }),
+    codes: {},
+    handler: async (i) => publicResult(await (await import("@/app/api/tools/recent-updates/route")).GET(readRequest(i))),
+  }),
+  list_news: op({
+    name: "list_news",
+    path: `${SEMANTIC_V1}/news`,
+    pathParams: [],
+    queryParams: ["limit", "offset"],
+    required: [],
+    summary: "Published news and related tool tags. Page by offset while hasMore is true.",
+    input: z.object({ limit: limit(100, 20), offset: z.coerce.number().int().min(0).max(10000).default(0) }),
+    codes: {},
+    handler: async (i) => publicResult(await (await import("@/app/api/news/route")).GET(readRequest(i))),
+  }),
+  recent_news: op({
+    name: "recent_news",
+    path: `${SEMANTIC_V1}/news/recent`,
+    pathParams: [],
+    queryParams: ["days", "limit"],
+    required: [],
+    summary: "Recent news in the requested day window, newest first.",
+    input: z.object({ days: daysParam, limit: limit(100, 10) }),
+    codes: {},
+    handler: async (i) => publicResult(await (await import("@/app/api/news/recent/route")).GET(readRequest(i))),
+  }),
+  get_article: op({
+    name: "get_article",
+    path: `${SEMANTIC_V1}/news/{slug}/article`,
+    pathParams: ["slug"],
+    queryParams: [],
+    required: ["slug"],
+    summary: "Published article by slug and associated tools.",
+    input: z.object({ slug: slugParam }),
+    codes: {},
+    handler: async (i) => (await import("./ops/article")).getArticle(i.slug),
+  }),
+  get_updates: op({
+    name: "get_updates",
+    path: `${SEMANTIC_V1}/updates`,
+    pathParams: [],
+    queryParams: ["days"],
+    required: [],
+    summary: "Chronological news, tool and platform updates. Check _sources and _degraded for unavailable sources.",
+    input: z.object({ days: daysParam }),
+    codes: {},
+    handler: (i) => getUpdates(i.days),
+  }),
+  get_summary: op({
+    name: "get_summary",
+    path: `${SEMANTIC_V1}/updates/summary`,
+    pathParams: [],
+    queryParams: [],
+    required: [],
+    summary: "Latest stored monthly summary, with period and version. No generation.",
+    input: z.object({}),
+    codes: {},
+    handler: getSummary,
+  }),
+  get_editorial: op({
+    name: "get_editorial",
+    path: `${SEMANTIC_V1}/editorial`,
+    pathParams: [],
+    queryParams: [],
+    required: [],
+    summary: "Current stored State of AI editorial with month and year.",
+    input: z.object({}),
+    codes: {},
+    handler: async () => publicResult(await (await import("@/app/api/state-of-ai/current/route")).GET()),
+  }),
   list_boards: op({
     name: "list_boards",
     path: `${SEMANTIC_V1}/lists`,

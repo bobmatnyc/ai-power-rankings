@@ -17,7 +17,7 @@ import { canonicalLocale, localizedAlternates } from "@/lib/seo/alternates";
 import { siteOrigin } from "@/lib/site-origin";
 import { rootTitled } from "../root-document";
 import { STATIC_CATEGORIES } from "@/lib/data/static-categories";
-import { loadCurrentRankingsCached } from "@/lib/rankings/cached-current-rankings";
+import { getCurrentBoard } from "@/lib/semantic/ops/current-board";
 import type { CurrentRankingRow } from "@/lib/rankings/current-rankings";
 
 // Source homepage category counts from generated data so they never drift.
@@ -129,29 +129,11 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   }
 }
 
-/**
- * The home page's rankings and snapshot date (#192).
- *
- * Why: the page showed a hardcoded top 3 with no rank changes, so the movers
- * strip was always empty and the list went stale.
- * What: reads the current snapshot through `loadCurrentRankings`, the function
- * `/api/rankings` uses, and returns its rows with the snapshot's
- * `published_at` (else `created_at`) as an ISO string. When no snapshot is
- * current, logs a warning and returns no rows, so the page renders its empty
- * state. #368: a thrown read propagates and fails the render, so ISR keeps the
- * last good page. #524: the read is `loadCurrentRankingsCached` (shared data cache).
- * Test: `tests/unit/home-live-rankings-192.test.tsx`, `tests/unit/isr-read-errors-368.test.tsx`.
- */
+/** Same operation as GET /api/semantic/v1/lists/harness/board, without a network hop. */
 async function readHomeRankings(): Promise<{ rankings: CurrentRankingRow[]; snapshotDate?: string }> {
-  // #368: a thrown read propagates (ISR keeps the last good page); only "no snapshot" is empty.
-  // #524: through the shared `rankings`-tagged data cache; an empty or failed read is not stored.
-  const current = await loadCurrentRankingsCached();
-  if (!current) {
-    console.warn("[Page] Home: No current rankings snapshot; rendering the empty state");
-    return { rankings: [] };
-  }
-  const { snapshot, rankings } = current;
-  return { rankings, snapshotDate: (snapshot.published_at ?? snapshot.created_at).toISOString() };
+  const { rankings, header } = await getCurrentBoard("harness");
+  if (!header.publishedAt) console.warn("[Page] Home: No current rankings snapshot, rendering the empty state");
+  return { rankings, snapshotDate: header.publishedAt ?? undefined };
 }
 
 export default async function Home({ params }: PageProps): Promise<React.JSX.Element> {
