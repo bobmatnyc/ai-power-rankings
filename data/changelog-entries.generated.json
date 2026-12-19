@@ -99,9 +99,20 @@
     "changeType": "fix"
   },
   {
+    "id": "unreleased-e93d4c58a91c",
+    "version": "Unreleased",
+    "date": "2026-12-19T09:02:31.598Z",
+    "dateSource": "build",
+    "section": "Fixed",
+    "scope": "seo",
+    "title": "the 97 URL-table rows whose destination is /en/rankings/coding-harnesses (the best-ai-* and best-* pages in every…",
+    "description": "the 97 URL-table rows whose destination is `/en/rankings/coding-harnesses` (the `best-ai-*` and `best-*` pages in every locale, plus seven non-locale prefix sources such as `/tech/best-ide-assistants`) answer one 308 to their listed target, `?category=<value>` included; the source's own query is dropped, as for every table row. The harness board and its category view are live (#196), so the `PENDING_TARGETS` entry is removed: the shipped/held row counts go from 191/97 to 288/0, the 97 sources leave the sitemap as redirect sources, and `/en/rankings/coding-harnesses` and `/en/insights` still answer 200 and are not sources, so no chain or loop. `PENDING_TARGETS` stays for a future held target: re-adding one entry restores the hold. The `heldSourceRewrite` middleware step has no source to serve now. The footer's 9 category links and the 8 links on the `best-ai-coding-tools` hub point at `/<lang>/rankings/coding-harnesses?category=<value>` (the board in the page's locale) instead of the best-of sources, and the nine `/en/best-*` pages leave the sitemap. Tests: `tests/unit/url-table-191.test.ts`, `tests/unit/rankings-category-196.test.ts`, `tests/unit/lang-segment-not-found-340.test.tsx`, `tests/unit/url-table-section-redirect-414.test.ts` (#196)",
+    "changeType": "fix"
+  },
+  {
     "id": "unreleased-19855d8a2c67",
     "version": "Unreleased",
-    "date": "2026-12-13T13:57:26.000Z",
+    "date": "2026-12-13T15:40:52.000Z",
     "dateSource": "commit",
     "section": "Fixed",
     "scope": "i18n",
@@ -374,14 +385,14 @@
     "changeType": "fix"
   },
   {
-    "id": "unreleased-12d1f4d5c12b",
+    "id": "unreleased-b0e2402667b2",
     "version": "Unreleased",
-    "date": "2026-11-12T20:32:38.000Z",
-    "dateSource": "commit",
+    "date": "2026-12-19T09:00:26.962Z",
+    "dateSource": "build",
     "section": "Fixed",
     "scope": "seo",
     "title": "the 20 /{de,en,es,fr,hr,it,ja,ko,uk,zh}/whats-new and /{…}/whats-new/recent URLs now 308 to /en/insights",
-    "description": "the 20 `/{de,en,es,fr,hr,it,ja,ko,uk,zh}/whats-new` and `/{…}/whats-new/recent` URLs now 308 to `/en/insights`. Their hold (`PENDING_TARGETS`) waited for the Insights hub, which has returned 200 since 11-11 (#198), and no ruling kept it. The `coding-harnesses` rows (#196) stay held. The shipped/held row counts become 181/97, and the 20 rows are no longer a sitemap source. `/en/insights` is not a source, so no redirect loops. The `INSIGHTS_PREVIEW` flag still gates the Insights pages, so an environment without it 308s to a 404. Tests: `tests/unit/url-table-191.test.ts`, `tests/unit/url-table-section-redirect-414.test.ts` (#191)",
+    "description": "the 20 `/{de,en,es,fr,hr,it,ja,ko,uk,zh}/whats-new` and `/{…}/whats-new/recent` URLs now 308 to `/en/insights`. Their hold (`PENDING_TARGETS`) waited for the Insights hub, which has returned 200 since 11-11 (#198), and no ruling kept it. The `coding-harnesses` rows (#196) stayed held then (released later: see the #196 entry). The shipped/held row counts became 181/97, and the 20 rows are no longer a sitemap source. `/en/insights` is not a source, so no redirect loops. The `INSIGHTS_PREVIEW` flag still gates the Insights pages, so an environment without it 308s to a 404. Tests: `tests/unit/url-table-191.test.ts`, `tests/unit/url-table-section-redirect-414.test.ts` (#191)",
     "changeType": "fix"
   },
   {
@@ -409,7 +420,7 @@
   {
     "id": "unreleased-21c9e1cff075",
     "version": "Unreleased",
-    "date": "2026-12-13T13:57:26.000Z",
+    "date": "2026-12-13T15:40:52.000Z",
     "dateSource": "commit",
     "section": "Fixed",
     "scope": "news",
@@ -1276,14 +1287,14 @@
     "changeType": "fix"
   },
   {
-    "id": "unreleased-7f361e4be047",
+    "id": "unreleased-79660bf5dcf6",
     "version": "Unreleased",
-    "date": "2026-11-12T20:58:20.000Z",
-    "dateSource": "commit",
+    "date": "2026-12-19T09:00:26.962Z",
+    "dateSource": "build",
     "section": "Added",
     "scope": "rankings",
     "title": "/[lang]/rankings/coding-harnesses?category=<value> shows the harness board's tools of that category, with their board…",
-    "description": "`/[lang]/rankings/coding-harnesses?category=<value>` shows the harness board's tools of that category, with their board ranks (#196). The values are the eight the #191 URL table names (`app-builder`, `autonomous-agent`, `code-editor`, `code-review`, `devops-assistant`, `ide-assistant`, `open-source-framework`, `testing-tool`), each matched against the `tools.subcategory` column in underscore form (`app-builder` → `app_builder`, `harnessSubcategory`; Architect ruling), not `tools.category`. A tool with no subcategory is on no category view but stays on the board. Board rows, and so `/api/rankings`, now carry `tool.subcategory` (the column; null when unset), and tool reads map the column too. The middleware rewrites a known value to a static route (`/[lang]/rankings/coding-harnesses/category/<value>`, which itself answers a 308 to `?category=`), so the board stays ISR. An empty or unknown value shows the whole board, on that page and in the rankings grid's client filter (`/rankings?category=`), which before filtered an unknown value to nothing. A category with no ranked tool says \"No tools in this category are ranked yet.\" (`rankings.lists.categoryEmpty`, all 10 locales). A category view keeps the board's metadata, so its canonical is `/[lang]/rankings` (D51), and it is not in the sitemap. The URL table's 97 rows to this board stay held (`PENDING_TARGETS`). Tests: `tests/unit/rankings-category-196.test.ts`, `tests/unit/rankings-category-grid-196.test.tsx`, `tests/unit/rankings-category-pglite-196.test.ts`",
+    "description": "`/[lang]/rankings/coding-harnesses?category=<value>` shows the harness board's tools of that category, with their board ranks (#196). The values are the eight the #191 URL table names (`app-builder`, `autonomous-agent`, `code-editor`, `code-review`, `devops-assistant`, `ide-assistant`, `open-source-framework`, `testing-tool`), each matched against the `tools.subcategory` column in underscore form (`app-builder` → `app_builder`, `harnessSubcategory`; Architect ruling), not `tools.category`. A tool with no subcategory is on no category view but stays on the board. Board rows, and so `/api/rankings`, now carry `tool.subcategory` (the column; null when unset), and tool reads map the column too. The middleware rewrites a known value to a static route (`/[lang]/rankings/coding-harnesses/category/<value>`, which itself answers a 308 to `?category=`), so the board stays ISR. An empty or unknown value shows the whole board, on that page and in the rankings grid's client filter (`/rankings?category=`), which before filtered an unknown value to nothing. A category with no ranked tool says \"No tools in this category are ranked yet.\" (`rankings.lists.categoryEmpty`, all 10 locales). A category view keeps the board's metadata, so its canonical is `/[lang]/rankings` (D51), and it is not in the sitemap. The URL table's 97 rows to this board were held (`PENDING_TARGETS`) when this shipped; the #196 release entry above lifts the hold. Tests: `tests/unit/rankings-category-196.test.ts`, `tests/unit/rankings-category-grid-196.test.tsx`, `tests/unit/rankings-category-pglite-196.test.ts`",
     "changeType": "feature"
   },
   {

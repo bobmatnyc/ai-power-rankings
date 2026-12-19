@@ -48,6 +48,8 @@ import { MODEL_REDIRECT_REPOINTS } from "../../lib/db/repositories/model-redirec
 import {
   URL_TABLE_ROWS,
   isPendingTarget,
+  isTableRedirectSource,
+  PENDING_TARGETS,
   resolveTableRedirect,
 } from "../../lib/seo/url-table";
 import { runMiddleware } from "./helpers/clerk-middleware-harness";
@@ -104,8 +106,9 @@ describe("the committed map", () => {
     // ar-Te2/T76: the 10 openai-codex-cli rows are released too (151 + 10, 127 - 10).
     // #191: the Insights hold is released (/en/insights is live), so the 20 /whats-new rows ship (161 + 20, 117 - 20).
     // #488: the 10 chatgpt-canvas rows ship at once (181 + 10); none is held.
-    expect(shipped).toHaveLength(191);
-    expect(held).toHaveLength(97);
+    // #196: the 97 coding-harnesses rows are released (191 + 97, 97 - 97): every row ships, none is held.
+    expect(shipped).toHaveLength(288);
+    expect(held).toHaveLength(0);
     const perMajor = /^\/[a-z]{2}\/tools\/(claude-opus-4|claude-sonnet-4|kimi-2|deepseek-base)$/;
     expect(shipped.filter((row) => perMajor.test(row.destination))).toHaveLength(60);
     expect(held.filter((row) => perMajor.test(row.destination))).toHaveLength(0);
@@ -184,15 +187,52 @@ describe("the released /whats-new rows (#191)", () => {
     expect(resolveTableRedirect("/en/insights")).toBeNull();
   });
 
-  it("keeps the coding-harnesses hold (#196): its sources still resolve to no redirect", async () => {
+  it("releases the coding-harnesses rows (#196): 97 sources 308 to the board, query string included", async () => {
     const harnessRows = redirectRows.filter((row) => pathOf(row.destination) === "/en/rankings/coding-harnesses");
-    expect(harnessRows.length).toBeGreaterThan(0);
+    expect(harnessRows).toHaveLength(97);
+    expect(harnessRows.filter((row) => row.destination.includes("?category="))).not.toHaveLength(0);
     for (const row of harnessRows) {
-      expect(isPendingTarget(row.destination), row.source).toBe(true);
-      expect(resolveTableRedirect(row.source), row.source).toBeNull();
+      expect(isPendingTarget(row.destination), row.source).toBe(false);
+      expect(resolveTableRedirect(pathOf(row.source)), row.source).toBe(row.destination);
+      // A non-locale prefix source resolves through the pattern rule, not the literal map.
+      if (isLocale(row.source.split("/")[1] ?? "")) expect(isTableRedirectSource(pathOf(row.source)), row.source).toBe(true);
     }
-    const res = await run("/en/best-ai-coding-tools");
-    expect(res.status).not.toBe(308);
+    const res = await run("/en/best-ai-code-editors");
+    expect(res.status).toBe(308);
+    expect(location(res)).toBe("/en/rankings/coding-harnesses?category=code-editor");
+  });
+
+  it("leaves /en/rankings/coding-harnesses and /en/insights as pages, not sources (#196)", async () => {
+    for (const path of ["/en/rankings/coding-harnesses", "/en/insights"]) {
+      expect(resolveTableRedirect(path), path).toBeNull();
+      expect(isTableRedirectSource(path), path).toBe(false);
+    }
+    expect(location(await run("/en/rankings/coding-harnesses"))).toBeNull();
+  });
+
+  it("no 308 destination is itself a 308 source: no chain, no loop", () => {
+    const sources = new Set(redirectRows.map((row) => pathOf(row.source)));
+    for (const row of redirectRows) {
+      const target = pathOf(row.destination);
+      expect(sources.has(target), `${row.source} -> ${row.destination}`).toBe(false);
+      expect(resolveTableRedirect(target), `${row.source} -> ${row.destination}`).toBeNull();
+    }
+  });
+
+  // The hold mechanism stays usable with no live held row: one PENDING_TARGETS entry restores it.
+  it("holds a row again when one PENDING_TARGETS entry names its destination (#196)", () => {
+    const [row] = redirectRows.filter((r) => pathOf(r.destination) === "/en/rankings/coding-harnesses");
+    expect(isPendingTarget(row!.destination)).toBe(false);
+    const entry = /^\/en\/rankings\/coding-harnesses$/;
+    (PENDING_TARGETS as RegExp[]).push(entry);
+    try {
+      expect(isPendingTarget(row!.destination)).toBe(true);
+      expect(isPendingTarget("/en/insights")).toBe(false);
+    } finally {
+      (PENDING_TARGETS as RegExp[]).splice(PENDING_TARGETS.indexOf(entry), 1);
+    }
+    expect(PENDING_TARGETS).toHaveLength(0);
+    expect(isPendingTarget(row!.destination)).toBe(false);
   });
 });
 
@@ -220,16 +260,15 @@ describe("middleware answers every shipped 308 row", () => {
     }
   );
 
-  it.each(held.map((row) => [row.source]))("held row %s is served as before", async (source) => {
-    const res = await run(source);
-    expect(res.status).toBe(200);
-    expect(location(res)).toBeNull();
+  it("a held list is empty: no row is served as before (#196)", () => {
+    expect(held.map((row) => row.source)).toEqual([]);
   });
 
-  it("strips a search key from a held source with the #233 308 alone", async () => {
+  // #196: the source's query is dropped and the destination's own query kept, in one hop.
+  it("answers a released harness source carrying a search key with one 308 to the listed target", async () => {
     const res = await run("/de/best-ai-code-editors?q=sentinel&sort=score");
     expect(res.status).toBe(308);
-    expect(location(res)).toBe("/de/best-ai-code-editors?sort=score");
+    expect(location(res)).toBe("/en/rankings/coding-harnesses?category=code-editor");
   });
 
   it("answers HEAD and leaves POST alone", async () => {
