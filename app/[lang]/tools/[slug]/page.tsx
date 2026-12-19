@@ -8,9 +8,8 @@ import { LIST_SLUGS, listOfTool } from "@/lib/rankings/lists";
 import { canonicalLocale } from "@/lib/seo/alternates";
 import { siteOrigin } from "@/lib/site-origin";
 import { findToolBySlug } from "@/lib/tools/tool-page-request";
-import { buildToolProfile } from "@/lib/tools/tool-profile";
+import { profileForTool } from "@/lib/semantic/ops/profile";
 import { modelVersion } from "@/lib/rankings/model-version";
-import { getToolProfileRankingData } from "@/lib/tools/tool-profile-data";
 import { newsForTool } from "@/lib/tools/tool-news";
 import { getToolNewsBySlug } from "@/lib/tools/tool-news-data";
 import { ToolProfileSections } from "@/components/tools/tool-profile-sections";
@@ -61,13 +60,12 @@ export default async function ToolDetailPage({ params }: PageProps): Promise<Rea
   // #183 B-2: the model <-> harness links read is fail-soft too: `null` on failure.
   // #185: the tool's rank, change and alternatives come from its own list's board.
   const toolList = listOfTool((tool as Record<string, unknown>)["kind"], (tool as Record<string, unknown>)["modality"]);
-  const [dict, rankingData, newsBySlug, toolLinks] = await Promise.all([
+  const [dict, profile, newsBySlug, toolLinks] = await Promise.all([
     getDictionary(lang as Locale),
-    getToolProfileRankingData(toolList),
+    profileForTool(tool, toolList),
     getToolNewsBySlug(),
     getToolLinksForPage(tool.slug),
   ]);
-  const profile = buildToolProfile(tool, rankingData);
   const news = newsBySlug ? newsForTool(newsBySlug, tool.slug) : null;
 
   // Fetch tool data for schema markup

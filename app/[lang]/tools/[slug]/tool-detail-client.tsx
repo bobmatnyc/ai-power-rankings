@@ -127,7 +127,7 @@ export function ToolDetailClient({ slug, lang, dict, profile, version }: ToolDet
   useEffect(() => {
     async function fetchToolDetails() {
       try {
-        const response = await fetch(`/api/tools/${slug}/json`);
+        const response = await fetch(`/api/semantic/v1/tools/${encodeURIComponent(slug)}/details`);
         if (!response.ok) {
           throw new Error("Failed to fetch tool details");
         }

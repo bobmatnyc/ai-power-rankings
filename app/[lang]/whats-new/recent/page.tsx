@@ -56,7 +56,7 @@ type UnifiedFeedItem =
 // #152: a failed read is `{ ok: false }`, never an empty feed; `no-store` as before.
 function getRecentUpdates(): Promise<ListLoadResult<UnifiedFeedItem>> {
   // #219: the env var is unset in production, so a localhost fallback always failed.
-  return loadList<UnifiedFeedItem>(`${siteOrigin()}/api/whats-new?days=7`, 'feed', {
+  return loadList<UnifiedFeedItem>(`${siteOrigin()}/api/semantic/v1/updates?days=7`, 'feed', {
     cache: 'no-store', // Always fetch fresh data
   });
 }

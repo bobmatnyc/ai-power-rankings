@@ -178,7 +178,9 @@ describe("ai-T25 golden: conventional tool routes", () => {
 
 describe("ai-T25 golden: site board reads and permissions", () => {
   it.each(["harness", "model", "productivity"] as const)("loadCurrentRankings(%s) board rows", async (list) => {
-    const board = await loadCurrentRankings(list);
+    // Keep the original display contract frozen. The semantic entries are checked separately.
+    const { entries, ...board } = (await loadCurrentRankings(list))!;
+    expect(entries).toHaveLength(board.rankings.length);
     expect(normalise(JSON.parse(JSON.stringify(board)))).toMatchSnapshot();
   });
 

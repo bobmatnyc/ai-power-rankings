@@ -11,8 +11,10 @@ import {
   type NewsArticleDetail,
   type NewsArticleTool,
   type NewsArticleView,
-  loadNewsArticle,
+
 } from "@/lib/news-article";
+import { getArticle } from "@/lib/semantic/ops/article";
+import { SemanticError } from "@/lib/semantic/errors";
 import { ENGLISH_ONLY_OG_LOCALE, englishOnlyAlternates } from "@/lib/seo/alternates";
 
 // #368: ISR with the 60-second window the /api/news fetch used; slugs render on first request.
@@ -38,10 +40,12 @@ type DetailProps = Parameters<typeof NewsDetailContent>[0];
  */
 const fetchArticle = cache(
   async (slug: string): Promise<{ article: NewsArticleView; tool: NewsArticleTool | null; tools: NewsArticleDetail["tools"] }> => {
-    const detail = await loadNewsArticle(slug, "/[lang]/news/[slug]");
-    if (!detail) notFound();
-    // #198: `tools` (one tag per kind, #187) feeds the Article template only.
-    return { article: detail.article, tool: detail.tool, tools: detail.tools };
+    try {
+      return await getArticle(slug);
+    } catch (error) {
+      if (error instanceof SemanticError && error.status === 404) notFound();
+      throw error;
+    }
   }
 );
 

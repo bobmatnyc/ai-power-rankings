@@ -15,6 +15,8 @@ import { NextResponse } from "next/server";
 export const API_VERSION = "1";
 
 export type SemanticErrorCode =
+  | "resource_not_found"
+  | "source_unavailable"
   | "missing_param"
   | "bad_param"
   | "unknown_list"

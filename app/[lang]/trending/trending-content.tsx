@@ -76,7 +76,7 @@ const TIME_RANGE_OPTIONS = [
 async function fetchTrendingData(timeRange: number | "all"): Promise<TrendingAnalysisResult> {
   // Use absolute URL in production to avoid any relative path issues
   const baseUrl = window?.location.origin ? window.location.origin : "";
-  const url = `${baseUrl}/api/rankings/trending${timeRange !== "all" ? `?months=${timeRange}` : ""}`;
+  const url = `${baseUrl}/api/semantic/v1/lists/harness/trends${timeRange !== "all" ? `?months=${timeRange}` : ""}`;
 
   loggers.client.info("Fetching trending data", { timeRange, url });
 

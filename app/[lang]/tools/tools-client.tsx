@@ -37,7 +37,7 @@ export default function ToolsClient({ lang, dict }: ToolsClientProps): React.JSX
         setLoading(true);
 
         // Fetch directly from the API endpoint
-        const response = await fetch("/api/tools");
+        const response = await fetch("/api/semantic/v1/directory");
 
         if (!response.ok) {
           throw new Error(`Failed to fetch tools: ${response.status}`);

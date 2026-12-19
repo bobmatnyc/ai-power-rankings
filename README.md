@@ -137,6 +137,12 @@ rows; neither calls the other over HTTP. Anonymous, `GET` only, locale-free.
 
   | Operation | Route | Answers |
   |---|---|---|
+  | `get_current_board` | `GET /lists/{list}/board{?open}` | Site rows, exact entries, snapshot and header. Use open=1 for open-weight models |
+  | `get_trends` | `GET /lists/{list}/trends{?months}` | Top ten history with source periods |
+  | `list_tools`, `recent_tools` | `GET /directory`, `GET /directory/recent{?days}` | Directory and recent changes |
+  | `get_tool_profile`, `get_tool_details` | `GET /tools/{slug}/profile`, `GET /tools/{slug}/details` | Standing and alternatives, display metrics and news |
+  | `list_news`, `recent_news`, `get_article` | `GET /news{?limit,offset}`, `GET /news/recent{?days,limit}`, `GET /news/{slug}/article` | Feed and article views |
+  | `get_updates`, `get_summary`, `get_editorial` | `GET /updates{?days}`, `GET /updates/summary`, `GET /editorial` | Combined updates, summary and editorial |
   | `list_boards` | `GET /lists` | The lists (harness, model, productivity): rules, visibility, current snapshot |
   | `find_tool` | `GET /tools{?name,slug,toolId,list,cursor,limit}` | A tool's stable `toolId`; every match, `ambiguous: true` when more than one |
   | `list_snapshots` | `GET /lists/{list}/snapshots{?period,cursor,limit}` | A list's published snapshots, newest first |

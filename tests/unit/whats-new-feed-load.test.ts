@@ -6,7 +6,7 @@ import { loadList } from "../../lib/load-list";
 import { DEFAULT_SITE_ORIGIN } from "../../lib/site-origin";
 
 /**
- * Regression tests for #152 — both `/api/whats-new` consumers tell a failed
+ * Regression tests for #152 — both `/api/semantic/v1/updates` consumers tell a failed
  * read from an empty feed.
  *
  * Why: the recent-updates page and the What's New modal turned a 503 (or a
@@ -74,7 +74,7 @@ describe("whats-new recent page (#152)", () => {
 
     expect(html).toContain(EMPTY_STATE);
     expect(html).not.toContain('role="alert"');
-    expect(fetchMock).toHaveBeenCalledWith(expect.stringMatching(/\/api\/whats-new\?days=7$/), {
+    expect(fetchMock).toHaveBeenCalledWith(expect.stringMatching(/\/api\/semantic\/v1\/updates\?days=7$/), {
       cache: "no-store",
     });
   });
@@ -113,7 +113,7 @@ describe("whats-new recent page feed origin (#219)", () => {
     );
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(fetchMock).toHaveBeenCalledWith(`${DEFAULT_SITE_ORIGIN}/api/whats-new?days=7`, {
+    expect(fetchMock).toHaveBeenCalledWith(`${DEFAULT_SITE_ORIGIN}/api/semantic/v1/updates?days=7`, {
       cache: "no-store",
     });
     expect(html).toContain(item.title);
@@ -124,7 +124,7 @@ describe("whats-new recent page feed origin (#219)", () => {
 
 describe("What's New modal feed read (#152)", () => {
   it("reports a 503 as a failure, not as an empty feed", async () => {
-    const result = await loadList("/api/whats-new?days=7", "feed", undefined, stubFetch(
+    const result = await loadList("/api/semantic/v1/updates?days=7", "feed", undefined, stubFetch(
       json({ error: "News temporarily unavailable" }, 503)
     ) as unknown as typeof fetch);
 
@@ -133,7 +133,7 @@ describe("What's New modal feed read (#152)", () => {
   });
 
   it("reports a successful empty feed as success with no items", async () => {
-    const result = await loadList("/api/whats-new?days=7", "feed", undefined, stubFetch(
+    const result = await loadList("/api/semantic/v1/updates?days=7", "feed", undefined, stubFetch(
       json({ feed: [] })
     ) as unknown as typeof fetch);
 
@@ -146,7 +146,7 @@ describe("What's New modal feed read (#152)", () => {
       "utf8"
     );
 
-    expect(source).toContain('loadList<UnifiedFeedItem>("/api/whats-new?days=7", "feed")');
+    expect(source).toContain('loadList<UnifiedFeedItem>("/api/semantic/v1/updates?days=7", "feed")');
 
     const errorBranch = source.indexOf("{feedFailed ? (");
     const retry = source.indexOf("Try Again");

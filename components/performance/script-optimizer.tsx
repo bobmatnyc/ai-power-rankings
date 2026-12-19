@@ -187,7 +187,7 @@ export function useScriptPerformanceMonitoring() {
 export function usePreloadCriticalScripts() {
   useEffect(() => {
     const criticalScripts = [
-      "/api/rankings/latest",
+      "/api/semantic/v1/lists/harness/board",
       // Add other critical resources here
     ];
 

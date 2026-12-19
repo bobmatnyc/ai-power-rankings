@@ -55,7 +55,7 @@ describe("GET /api/semantic/v1: the catalogue is generated from the one registry
     const routeTemplates = operationRoutes.map(templateOf).sort();
     const registryPaths = Object.values(OPERATIONS).map((o) => o.path).sort();
     expect(routeTemplates).toEqual(registryPaths);
-    expect(routeTemplates).toHaveLength(9);
+    expect(routeTemplates).toHaveLength(21);
   });
 
   it("each route file runs the operation registered for its path, with the path's params", () => {

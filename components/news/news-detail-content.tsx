@@ -115,12 +115,12 @@ export default function NewsDetailContent({
       }
 
       try {
-        const response = await fetch("/api/tools/json");
+        const response = await fetch("/api/semantic/v1/directory");
         if (!response.ok) {
           throw new Error("Failed to fetch tools");
         }
 
-        const allTools: Tool[] = await response.json();
+        const { tools: allTools }: { tools: Tool[] } = await response.json();
         setToolMentions(resolveMentionedTools(article.tool_mentions, allTools));
       } catch (error) {
         console.error("Failed to fetch tool mentions:", error);
