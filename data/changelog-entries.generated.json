@@ -99,9 +99,20 @@
     "changeType": "fix"
   },
   {
+    "id": "unreleased-ef35efb5f053",
+    "version": "Unreleased",
+    "date": "2026-12-20T09:35:45.569Z",
+    "dateSource": "build",
+    "section": "Fixed",
+    "scope": "ingestion",
+    "title": "daily discovery stops paying to assess off-topic, repeated and stale candidates (#516)",
+    "description": "daily discovery stops paying to assess off-topic, repeated and stale candidates (#516). (1) The coding-scope rule now runs on every discovery pass: a candidate reaches the assessor only when its title or URL words name a tracked tool or an AI-coding term, or its host is a tool vendor domain (recency also reads its snippet, as before). (2) The tool query rotation reaches every group: with the vendor pass on, the recency and primary passes no longer skip every second group when the group count is even. (3) One URL identity (fragment, tracking and referral parameters, `src`/`cmid`/`hl`, trailing slash, a conservative locale prefix and userinfo ignored; `?id=` and `?p=` kept) serves the in-run dedup, the duplicate-article check and the rejected-URL memory. The same article published under two dates and a locale path (the JetBrains `/blog/2026/12/15/` and `/zh-hans/blog/2026/12/16/` pair) is one article, and a recurring slug on one host with unrelated dates is not merged. (4) A page whose own structured date is outside the freshness window is rejected before any quality or analysis call, later runs skip it, and the fetched page is reused at insert. (5) Tavily Extract no longer retries a 400 `Invalid URL format` and sends no URL userinfo. (6) The Run summary and persisted run counts gain per-pass `vendorDomain`, `namesTrackedTool`, `a2Denominator`, `staleBeforeAssessment`, `staleAtInsert`, plus `previouslyRejectedQuality`, `previouslyRejectedStale`, `rememberedByIdentityOnly` and `previouslyRejectedReassessed`; a second log line, `Rejected candidates`, lists up to 40 rejected candidates (title, host, pass, scores, reason). Tests: `tests/unit/discovery-rotation-516.test.ts`, `url-identity-516.test.ts`, `url-identity-pipeline-516.test.ts`, `coding-scope-all-passes-516.test.ts`, `page-date-gate-516.test.ts`, `rejected-candidate-log-516.test.ts`, `discovery-replay-516.test.ts` (#516)",
+    "changeType": "fix"
+  },
+  {
     "id": "unreleased-19855d8a2c67",
     "version": "Unreleased",
-    "date": "2026-12-13T13:57:26.000Z",
+    "date": "2026-12-13T15:40:52.000Z",
     "dateSource": "commit",
     "section": "Fixed",
     "scope": "i18n",
@@ -409,7 +420,7 @@
   {
     "id": "unreleased-21c9e1cff075",
     "version": "Unreleased",
-    "date": "2026-12-13T13:57:26.000Z",
+    "date": "2026-12-13T15:40:52.000Z",
     "dateSource": "commit",
     "section": "Fixed",
     "scope": "news",
