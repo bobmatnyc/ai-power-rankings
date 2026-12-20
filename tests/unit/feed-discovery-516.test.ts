@@ -156,6 +156,51 @@ describe("feed source (AC1)", () => {
     expect(reports.bad).toMatchObject({ read: 1, badLink: 1 });
   });
 
+  const linkOf = (length: number, fill = "a"): string => {
+    const base = "https://bad.example/claude-code-";
+    return base + fill.repeat(length - base.length);
+  };
+
+  it("accepts a link of 2048 characters and drops and counts one of 2049", async () => {
+    const { items, reports } = await readBad(rss({ link: linkOf(2048) }, { link: linkOf(2049) }));
+    expect(items.map((i) => i.url)).toEqual([linkOf(2048)]);
+    expect(reports.bad).toMatchObject({ read: 2, badLink: 1 });
+  });
+
+  it("drops a link that percent-encoding makes longer than 2048 characters", async () => {
+    const link = linkOf(1000, "\u00e9");
+    expect(new URL(link).href.length).toBeGreaterThan(2048);
+    const { items, reports } = await readBad(rss({ link }, { link: linkOf(100, "\u00e9") }));
+    expect(items.map((i) => i.url)).toEqual([new URL(linkOf(100, "\u00e9")).href]);
+    expect(reports.bad).toMatchObject({ read: 2, badLink: 1 });
+  });
+
+  // The work is synchronous, so no time limit can stop it. Sizes double up to the fetch cap and the first
+  // one over budget fails, so a run without the limit fails in seconds instead of hanging the suite. The
+  // budget is relative to a title of the same size, which a slow machine slows down too.
+  it("a 2 MB link with a long query costs little and loses only its own item", async () => {
+    const search = Array.from({ length: 35 }, (_, i) => ({ url: `https://news.example/${i}` }));
+    const run = async (hostileItem: string) => {
+      const body = rss({ link: "https://bad.example/claude-code" }).replace("</channel>", `${hostileItem}</channel>`);
+      stubFetch({ [FEED.url]: () => new Response(body) });
+      const started = performance.now();
+      const fetched = await fetchDiscoveryFeeds({ nowMs: NOW, feeds: [FEED, GOOD] });
+      const { entered } = selectFeedCandidates(fetched, search, TOOLS, () => true);
+      return { ms: performance.now() - started, urls: entered.map((i) => i.url).sort(), report: fetched.reports.bad };
+    };
+    const item = (title: string, link: string) =>
+      `<item><title>${title}</title><link><![CDATA[${link}]]></link><pubDate>${at(-1)}</pubDate></item>`;
+    let last: Awaited<ReturnType<typeof run>> | undefined;
+    for (let bytes = PAGE_FETCH_MAX_BYTES / 64; bytes <= PAGE_FETCH_MAX_BYTES; bytes *= 2) {
+      const size = bytes - 1_000; // room for the rest of the feed under the cap
+      const control = await run(item("x".repeat(size), "https://bad.example/x"));
+      last = await run(item("Claude Code", `https://bad.example/b?${"a&".repeat(size / 2)}`));
+      expect(last.ms, `ms for a link of ${size} characters`).toBeLessThan(Math.max(1_000, 20 * control.ms));
+    }
+    expect(last?.urls).toEqual(["https://bad.example/claude-code", "https://good.example/claude-code"]);
+    expect(last?.report).toMatchObject({ status: "ok", read: 2, badLink: 1, entered: 1 });
+  }, 60_000);
+
   it("strips userinfo, tags and control characters, and bounds the title and snippet", async () => {
     const { items } = await readBad(
       rss({

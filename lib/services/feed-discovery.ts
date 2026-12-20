@@ -47,6 +47,8 @@ export const FEED_LIMITS = {
   itemsPerFeed: 30,
   /** Feed candidates entering one run, after scope. */
   candidatesPerRun: 10,
+  /** An item link, as listed and as normalised. */
+  linkChars: 2_048,
   titleChars: 300,
   /** Same bound as a Tavily result's `description`. */
   snippetChars: 500,
@@ -131,13 +133,21 @@ function failureStatus(error: unknown): FeedStatus {
   return "failed";
 }
 
-/** The item's link without userinfo, or null unless it is http(s) on one of `hosts` at the default port. */
+/**
+ * The item's link without userinfo, or null unless it is http(s) on one of `hosts` at the default port
+ * and at most `linkChars` long.
+ */
 function itemUrl(link: string | undefined, hosts: readonly string[]): string | null {
+  // #516: checked before any URL parsing; comparing one 2 MB link with the search results hung the run.
+  const listed = (link ?? "").trim();
+  if (listed.length > FEED_LIMITS.linkChars) return null;
   try {
-    const url = new URL((link ?? "").trim());
+    const url = new URL(listed);
     if (url.protocol !== "https:" && url.protocol !== "http:") return null;
     if (url.port !== "" || !hosts.includes(url.hostname.replace(/^www\./, ""))) return null;
-    return stripUserinfo(url.href);
+    const normalised = stripUserinfo(url.href);
+    // Percent-encoding can make the parsed link longer than the listed one.
+    return normalised.length > FEED_LIMITS.linkChars ? null : normalised;
   } catch {
     return null;
   }
