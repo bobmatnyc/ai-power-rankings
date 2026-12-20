@@ -11,6 +11,7 @@
 import { loggers } from '@/lib/logger';
 import { ProviderApiError } from './provider-api-error'; // #367
 import { recordCrawlUsage, tavilyCredits } from './provider-usage'; // #392
+import { stripUserinfo } from './url-identity'; // #516
 
 /**
  * Result from Tavily Extract API for a single URL
@@ -119,7 +120,7 @@ export class TavilyExtractService {
 
         const requestBody: Record<string, unknown> = {
           api_key: this.apiKey,
-          urls: [url],
+          urls: [stripUserinfo(url)], // #516: Tavily answers 400 "Invalid URL format" to userinfo
           extract_depth,
           format,
           timeout,
@@ -213,10 +214,13 @@ export class TavilyExtractService {
         }
 
         // Don't retry on certain errors
+        // #516: Tavily writes "Invalid URL format" and "API key"; the checks were case-sensitive, so a 400
+        // for a malformed URL was retried 3 times.
+        const lowerMessage = errorMessage.toLowerCase();
         if (
-          errorMessage.includes('404') ||
-          errorMessage.includes('invalid url') ||
-          errorMessage.includes('api key')
+          lowerMessage.includes('404') ||
+          lowerMessage.includes('invalid url') ||
+          lowerMessage.includes('api key')
         ) {
           loggers.api.info('[TavilyExtract] Non-retryable error, stopping attempts', {
             url: url.substring(0, 100),

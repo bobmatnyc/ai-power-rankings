@@ -69,3 +69,44 @@ describe("TavilyExtractService - retry exhaustion", () => {
     expect(results).toEqual([{ url: RATE_LIMITED_URL, content: null }]);
   });
 });
+
+/**
+ * #516: the 2026-12-19 run sent `https://press@openai.com/...`; Tavily answered 400
+ * "Validation Error: Invalid URL format" and the case-sensitive 'invalid url' check let all
+ * three attempts run.
+ */
+describe("TavilyExtractService - invalid URL (#516)", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it("does not retry a 400 'Invalid URL format'", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue({
+      ok: false,
+      status: 400,
+      text: async () =>
+        '{"detail":{"error":"All URLs failed validation.","failed_results":[{"error":"Validation Error: Invalid URL format"}]}}',
+    } as unknown as Response);
+
+    const call = new TavilyExtractService("test-key").extractContent("https://bad.example/x");
+    await vi.runAllTimersAsync();
+
+    await expect(call).resolves.toBeNull();
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it("sends the URL without userinfo", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue({
+      ok: true,
+      json: async () => ({ results: [{ raw_content: "body" }], response_time: 0.1 }),
+    } as unknown as Response);
+
+    await new TavilyExtractService("test-key").extractContent("https://press@openai.com/index/x");
+
+    expect(JSON.parse(fetchSpy.mock.calls[0][1]?.body as string).urls).toEqual(["https://openai.com/index/x"]);
+  });
+});
