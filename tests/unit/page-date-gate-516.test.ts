@@ -34,6 +34,9 @@ vi.mock("../../lib/db/connection", () => ({
   }),
 }));
 
+// The probe resolves each host before it contacts it; `.example` hosts have no address.
+vi.mock("node:dns/promises", () => ({ lookup: async () => [{ address: "93.184.215.14", family: 4 }] }));
+
 import { AutomatedIngestionService } from "../../lib/services/automated-ingestion.service";
 import { ContentExtractor } from "../../lib/services/article-ingestion.service";
 import { gateStalePages } from "../../lib/services/page-date-gate";
@@ -117,10 +120,7 @@ describe("page HTML is fetched once for the date check and the insert read", () 
   afterEach(() => vi.restoreAllMocks());
 
   it("serves the probed page to extractFromUrl without a second fetch", async () => {
-    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue({
-      ok: true,
-      text: async () => ARTICLE,
-    } as unknown as Response);
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(ARTICLE));
     const extractor = new ContentExtractor();
 
     const signal = await extractor.probePageDate("https://vendor.example/post");
@@ -273,6 +273,24 @@ describe("page-date check in the daily pipeline (#516)", () => {
 
     expect(calls.qualityItems).toBe(1);
     expect(result.persistedRunCounts?.intake).toMatchObject({ pageDateUnreadable: 1, staleBeforeAssessment: 0 });
+  });
+
+  it("does not probe a blocked domain, and still records it as blocked_domain", async () => {
+    const blocked = "https://www.reuters.com/technology/coding-agent-ships-2026-12-18";
+    const { service, probe, calls } = setup(
+      [candidate(blocked), candidate(FRESH_URL, "Quasar editor adds pair programming mode")],
+      async () => structured(new Date(Date.now() - DAY).toISOString())
+    );
+
+    const result = await service.runDailyDiscovery({ days: 14 });
+
+    expect(probe?.mock.calls.map(([url]) => url)).toEqual([FRESH_URL]);
+    expect(result.candidateOutcomes.find((o) => o.url === blocked)).toMatchObject({
+      outcome: "extraction_failed",
+      reason: "blocked_domain",
+    });
+    expect(calls.qualityItems).toBe(1);
+    expect(result.persistedRunCounts?.intake).toMatchObject({ pageDateUnreadable: 0 });
   });
 
   it("counts a refusal at insert as stale at insert, attributed apart from the early check", async () => {

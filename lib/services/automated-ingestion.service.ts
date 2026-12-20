@@ -1671,7 +1671,9 @@ export class AutomatedIngestionService {
             cap: maxArticles * 2,
             windowDays: freshnessWindowDays,
             nowMs,
-            probe: probePage,
+            // #516: a blocked domain is never contacted. It is kept here without a date, so the
+            // loop below records it as `blocked_domain` and it uses the slot it always used.
+            probe: async (url) => (isDomainBlocked(url) ? null : probePage(url)),
           })
         : { kept: newArticles.slice(0, maxArticles * 2), stale: [], unreadable: 0, unprobed: 0 };
       for (const { item, pageDate } of pageGate.stale) {

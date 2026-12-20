@@ -1,0 +1,200 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+/**
+ * Why: #516 — the page-date probe contacts search-result URLs nobody has vetted. It read a
+ * 60 MB body in full and followed a redirect to a private address.
+ * What: The probe stops reading at the byte cap, contacts only hosts whose every address is
+ * public, checks each redirect hop, and reports a refusal as "unavailable", which the gate
+ * keeps and counts. Driven through `ContentExtractor.probePageDate` with a fake DNS and a
+ * fake `fetch`; no network.
+ * Test: `npx vitest run tests/unit/public-page-fetch-516.test.ts`.
+ */
+
+const dns = vi.hoisted(() => ({ hosts: {} as Record<string, string[]>, hang: false }));
+
+vi.mock("node:dns/promises", () => ({
+  lookup: (host: string) => {
+    if (dns.hang) return new Promise(() => undefined);
+    const addresses = dns.hosts[host];
+    if (!addresses) return Promise.reject(new Error("ENOTFOUND"));
+    return Promise.resolve(addresses.map((address) => ({ address, family: address.includes(":") ? 6 : 4 })));
+  },
+}));
+
+import { ContentExtractor } from "../../lib/services/article-ingestion.service";
+import { gateStalePages } from "../../lib/services/page-date-gate";
+import { PAGE_DATE_UNAVAILABLE } from "../../lib/services/page-published-date";
+import { fetchPublicHtml, isPublicAddress, PAGE_FETCH_MAX_BYTES } from "../../lib/services/public-page-fetch";
+
+const START = "https://news.example/post";
+const PAGE = '<html><head><meta property="article:published_time" content="2025-01-10T00:00:00Z"></head></html>';
+const PAGE_SIGNAL = { value: "2025-01-10T00:00:00.000Z", strength: "structured" };
+
+const redirect = (location: string) => new Response(null, { status: 302, headers: { location } });
+
+/**
+ * A fake site: `routes[url]` answers that URL. Like the real `fetch`, it follows a redirect
+ * itself unless the caller asks for `redirect: "manual"`. Returns the URLs contacted.
+ */
+function stubSite(routes: Record<string, () => Response>): string[] {
+  const contacted: string[] = [];
+  const answer = (url: string, init?: RequestInit): Response => {
+    contacted.push(url);
+    const response = (routes[url] ?? (() => new Response(PAGE)))();
+    const location = response.headers.get("location");
+    return location && init?.redirect !== "manual" ? answer(new URL(location, url).href, init) : response;
+  };
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => answer(String(input), init));
+  return contacted;
+}
+
+beforeEach(() => {
+  dns.hosts = { "news.example": ["93.184.215.14"], "cdn.example": ["2606:4700::1111"] };
+  dns.hang = false;
+  vi.spyOn(console, "warn").mockImplementation(() => undefined);
+});
+afterEach(() => vi.restoreAllMocks());
+
+describe("byte cap", () => {
+  it("stops reading an oversized body at the cap, refuses the probe, and the gate keeps and counts it", async () => {
+    const chunk = new Uint8Array(256 * 1024).fill(32);
+    const totalChunks = 240; // 60 MB
+    let sent = 0;
+    let cancelled = false;
+    const oversized = () =>
+      new Response(
+        new ReadableStream<Uint8Array>({
+          pull(controller) {
+            if (sent === totalChunks) return controller.close();
+            controller.enqueue(sent === 0 ? new TextEncoder().encode(PAGE) : chunk);
+            sent++;
+          },
+          cancel() {
+            cancelled = true;
+          },
+        })
+      );
+    stubSite({ [START]: oversized });
+    const extractor = new ContentExtractor();
+
+    const out = await gateStalePages([{ url: START }], {
+      cap: 5,
+      windowDays: 14,
+      nowMs: Date.UTC(2026, 11, 19),
+      probe: (url) => extractor.probePageDate(url),
+    });
+
+    expect(out).toMatchObject({ kept: [{ url: START }], stale: [], unreadable: 1 });
+    expect(cancelled).toBe(true);
+    expect(sent * chunk.byteLength).toBeLessThan(PAGE_FETCH_MAX_BYTES + 4 * chunk.byteLength);
+  });
+
+  it("reads a page just under the cap", async () => {
+    stubSite({ [START]: () => new Response(PAGE + " ".repeat(PAGE_FETCH_MAX_BYTES - PAGE.length)) });
+    await expect(new ContentExtractor().probePageDate(START)).resolves.toEqual(PAGE_SIGNAL);
+  });
+});
+
+describe("public hosts only", () => {
+  it.each([
+    ["127.0.0.1", "http://127.0.0.1/admin"],
+    ["the IPv6 loopback", "http://[::1]/admin"],
+    ["a hostname that resolves to a private address", "https://internal.example/x"],
+  ])("does not follow a redirect to %s", async (_label, location) => {
+    dns.hosts["internal.example"] = ["10.0.0.8"];
+    const contacted = stubSite({ [START]: () => redirect(location) });
+
+    await expect(new ContentExtractor().probePageDate(START)).resolves.toBe(PAGE_DATE_UNAVAILABLE);
+
+    expect(contacted).toEqual([START]);
+  });
+
+  it("checks every hop, not only the first redirect", async () => {
+    const second = "https://cdn.example/a";
+    const contacted = stubSite({
+      [START]: () => redirect(second),
+      [second]: () => redirect("http://169.254.169.254/latest/meta-data"),
+    });
+
+    await expect(new ContentExtractor().probePageDate(START)).resolves.toBe(PAGE_DATE_UNAVAILABLE);
+
+    expect(contacted).toEqual([START, second]);
+  });
+
+  it.each([
+    ["private IPv4", ["192.168.1.4"]],
+    ["loopback IPv4", ["127.0.0.1"]],
+    ["link-local IPv4", ["169.254.169.254"]],
+    ["loopback IPv6", ["::1"]],
+    ["unique-local IPv6", ["fd00::1"]],
+    ["link-local IPv6", ["fe80::1"]],
+    ["IPv4-mapped loopback", ["::ffff:127.0.0.1"]],
+    ["one public and one private address", ["93.184.215.14", "10.0.0.1"]],
+  ])("does not contact a host that resolves to %s", async (_label, addresses) => {
+    dns.hosts["trap.example"] = addresses;
+    const contacted = stubSite({});
+
+    await expect(new ContentExtractor().probePageDate("https://trap.example/x")).resolves.toBe(PAGE_DATE_UNAVAILABLE);
+
+    expect(contacted).toEqual([]);
+  });
+
+  it.each(["http://127.0.0.1/", "http://2130706433/", "http://[::ffff:10.0.0.1]/", "http://10.1.2.3:8080/"])(
+    "does not contact the literal address %s",
+    async (url) => {
+      const contacted = stubSite({});
+      await expect(new ContentExtractor().probePageDate(url)).resolves.toBe(PAGE_DATE_UNAVAILABLE);
+      expect(contacted).toEqual([]);
+    }
+  );
+
+  it("still follows a redirect between public hosts, relative ones included, and reads the date", async () => {
+    const contacted = stubSite({
+      [START]: () => redirect("/moved"),
+      "https://news.example/moved": () => redirect("https://cdn.example/final"),
+    });
+
+    await expect(new ContentExtractor().probePageDate(START)).resolves.toEqual(PAGE_SIGNAL);
+
+    expect(contacted).toEqual([START, "https://news.example/moved", "https://cdn.example/final"]);
+  });
+
+  it("gives up on a redirect loop", async () => {
+    const contacted = stubSite({ [START]: () => redirect(START) });
+    await expect(fetchPublicHtml(START, { headers: {}, timeoutMs: 1000 })).rejects.toThrow("redirects");
+    expect(contacted).toHaveLength(6);
+  });
+
+  it("applies the time limit to a DNS lookup that never answers", async () => {
+    dns.hang = true;
+    stubSite({});
+    await expect(fetchPublicHtml(START, { headers: {}, timeoutMs: 20 })).rejects.toThrow(/timeout/i);
+  });
+});
+
+describe("isPublicAddress", () => {
+  it.each(["8.8.8.8", "172.32.0.1", "100.128.0.1", "2606:4700::1111"])("public: %s", (address) => {
+    expect(isPublicAddress(address)).toBe(true);
+  });
+  it.each(["0.0.0.0", "172.31.255.255", "100.64.0.1", "224.0.0.1", "255.255.255.255", "::", "2002:7f00:1::", "64:ff9b::a00:1", "host"])(
+    "not public: %s",
+    (address) => {
+      expect(isPublicAddress(address)).toBe(false);
+    }
+  );
+});
+
+describe("the insert path's own fetch", () => {
+  it("still reads a page the probe refused: no cap, no host check, as before", async () => {
+    const page = "https://news.example/insert-path"; // its own URL: a probed page is cached process-wide
+    const body = "<html><body><article>" + "<p>The vendor shipped a coding agent release with review and a terminal mode.</p>".repeat(5) + "</article></body></html>";
+    dns.hosts = {};
+    stubSite({ [page]: () => new Response(body + " ".repeat(PAGE_FETCH_MAX_BYTES)) });
+    const extractor = new ContentExtractor();
+
+    await expect(extractor.probePageDate(page)).resolves.toBe(PAGE_DATE_UNAVAILABLE);
+    const extracted = await extractor.extractFromUrl(page);
+
+    expect(extracted.content).toContain("coding agent release");
+  });
+});

@@ -27,6 +27,7 @@ import {
 } from "@/lib/article-summary";
 import { jinaReaderService } from "./jina-reader.service";
 import { pageHtmlCache } from "./page-html-cache"; // #516
+import { fetchPublicHtml, PageFetchRefusedError } from "./public-page-fetch"; // #516
 import { assertArticleBody } from "./article-body-guard"; // #477
 import {
   extractPagePublishedDate,
@@ -125,6 +126,13 @@ type AIAnalysisResult = z.infer<typeof AIAnalysisSchema>;
 
 /** An analysis with the model id and the catalogue mapping report (#187). */
 type AnalyzedArticle = AIAnalysisResult & { model: string; toolMapping: ToolMappingReport };
+
+/** Request headers of every raw page fetch: the insert path's and the page-date probe's. */
+const PAGE_REQUEST_HEADERS = {
+  "User-Agent": "Mozilla/5.0 (compatible; AINewsBot/1.0; +https://ai-power-ranking.com)",
+  Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+};
+
 /**
  * #536: `pageDate` is the date the fetched page states; null when it names
  * none; PAGE_DATE_UNAVAILABLE when Jina gave no date and the raw page fetch failed.
@@ -219,16 +227,12 @@ export class ContentExtractor {
    * #516: a page `probePageDate` already fetched is served once from the cache, not fetched again.
    */
   private async fetchHtml(url: string): Promise<string> {
-    return pageHtmlCache.take(url) ?? this.fetchHtmlFresh(url, 15_000);
-  }
+    const probed = pageHtmlCache.take(url);
+    if (probed !== undefined) return probed;
 
-  private async fetchHtmlFresh(url: string, timeoutMs: number): Promise<string> {
     const response = await fetch(url, {
-      headers: {
-        "User-Agent": "Mozilla/5.0 (compatible; AINewsBot/1.0; +https://ai-power-ranking.com)",
-        Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-      },
-      signal: AbortSignal.timeout(timeoutMs),
+      headers: PAGE_REQUEST_HEADERS,
+      signal: AbortSignal.timeout(15_000),
     });
 
     if (!response.ok) {
@@ -241,16 +245,20 @@ export class ContentExtractor {
   /**
    * Why: #516 — the page's own date decides staleness, and it was read only at insert, after
    * the paid LLM calls.
-   * What: Fetches the page once, caches the HTML for the insert path's later read, and returns the
-   * page's date signal. A failed fetch returns PAGE_DATE_UNAVAILABLE, never throws.
-   * Test: `tests/unit/page-date-gate-516.test.ts`.
+   * What: Fetches the page once through `fetchPublicHtml` (public hosts only, capped body), caches the
+   * HTML for the insert path's later read, and returns the page's date signal. A failed or refused
+   * fetch returns PAGE_DATE_UNAVAILABLE, never throws: the candidate is kept and counted.
+   * Test: `tests/unit/page-date-gate-516.test.ts`, `tests/unit/public-page-fetch-516.test.ts`.
    */
   async probePageDate(url: string): Promise<PageDateSignal> {
     try {
-      const html = await this.fetchHtmlFresh(url, 8_000);
+      const html = await fetchPublicHtml(url, { headers: PAGE_REQUEST_HEADERS, timeoutMs: 8_000 });
       pageHtmlCache.put(url, html);
       return extractPagePublishedDate(html);
-    } catch {
+    } catch (error) {
+      if (error instanceof PageFetchRefusedError) {
+        console.warn(`[ContentExtractor] Page date probe: ${error.message}`);
+      }
       return PAGE_DATE_UNAVAILABLE;
     }
   }
