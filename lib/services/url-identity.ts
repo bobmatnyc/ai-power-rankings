@@ -8,14 +8,14 @@
  * (`/blog/2026/12/15/<slug>` and `/zh-hans/blog/2026/12/16/<slug>`). The raw-URL
  * comparisons in the in-run dedup, the duplicate-article check and the rejected-URL
  * memory missed all of them.
- * What: `urlIdentityKeys` maps a URL to keys; two URLs are the same article when
- * their key lists share a key. The first key ignores scheme, `www.`, userinfo,
- * fragment, trailing slash, letter case, tracking and referral parameters and a
- * leading locale path segment. A query parameter that is not a tracking
- * parameter (`?id=`, `?p=`) stays in the key. Further keys cover the same post
- * re-dated and re-localised: host, path prefix and a long dated slug, within
- * DATED_SLUG_MAX_GAP_DAYS of each other (see below). `UrlIdentityIndex` is the
- * set built on those keys. `stripUserinfo` is the only function that returns a
+ * What: two URLs are the same article when their `urlIdentityKey` is equal. The
+ * key ignores scheme, `www.`, userinfo, fragment, trailing slash, letter case,
+ * tracking and referral parameters and a leading locale path segment. A query
+ * parameter that is not a tracking parameter (`?id=`, `?p=`) stays in the key.
+ * They are also the same article when one post was re-dated and re-localised:
+ * equal host, path prefix and long dated slug, DIFFERENT locale prefix, and dates
+ * within DATED_SLUG_MAX_GAP_DAYS (see below). `UrlIdentityIndex` is the set built
+ * on both rules. `stripUserinfo` is the only function that returns a
  * URL: the stored `source_url` keeps its own case, locale and path.
  * Test: `tests/unit/url-identity-516.test.ts`.
  */
@@ -76,7 +76,8 @@ function isLocaleSegment(segment: string): boolean {
 /**
  * The same post can be republished under a new date and locale (JetBrains:
  * 12-15 and 12-16). Two URLs on one host with the same dated slug are one
- * article only when their dates are at most this many days apart.
+ * article only when their locale prefixes differ and their dates are at most this
+ * many days apart. With the same locale they are two issues of a daily column.
  */
 export const DATED_SLUG_MAX_GAP_DAYS = 2;
 /** A dated slug identifies a post only when it is long; `release-notes` recurs, a 6-word title does not. */
@@ -107,6 +108,8 @@ export function stripUserinfo(url: string): string {
 
 interface ParsedIdentity {
   host: string;
+  /** The locale prefix, lowercased with `-` (`zh-hans`); "" when the path has none. */
+  locale: string;
   /** Path segments after the locale prefix, lowercased. */
   segments: string[];
   /** Query string without tracking parameters, sorted; "" when none remain. */
@@ -127,12 +130,16 @@ function parseIdentity(url: string): ParsedIdentity | null {
     .split("/")
     .filter((s) => s.length > 0);
   // A locale prefix is dropped only when a path remains after it.
-  if (segments.length > 1 && isLocaleSegment(segments[0])) segments = segments.slice(1);
+  let locale = "";
+  if (segments.length > 1 && isLocaleSegment(segments[0])) {
+    locale = segments[0].replace("_", "-");
+    segments = segments.slice(1);
+  }
   const kept = [...parsed.searchParams.entries()]
     .filter(([name]) => !isTrackingParam(name.toLowerCase()))
     .map(([name, value]) => `${name.toLowerCase()}=${value.toLowerCase()}`)
     .sort();
-  return { host, segments, query: kept.join("&") };
+  return { host, locale, segments, query: kept.join("&") };
 }
 
 /** `YYYY/MM/DD` at `index` of `segments`, as a UTC day number; null when the three segments are not a date. */
@@ -146,52 +153,61 @@ function dateAt(segments: readonly string[], index: number): number | null {
     : null;
 }
 
-/** Keys for a long slug under a dated path, one per day within the allowed gap; empty when the path has none. */
-function datedSlugKeys({ host, segments }: ParsedIdentity): string[] {
+/** A long slug under a dated path: `post` is host, path prefix and slug; `day` the path's date. */
+interface DatedPost {
+  post: string;
+  day: number;
+  locale: string;
+}
+
+function datedPostOf({ host, locale, segments }: ParsedIdentity): DatedPost | null {
   for (let i = 0; i + 3 < segments.length; i++) {
     const day = dateAt(segments, i);
     if (day === null) continue;
     const slug = segments.slice(i + 3).join("/");
-    if (slug.split("-").length < DATED_SLUG_MIN_WORDS || slug.length < DATED_SLUG_MIN_CHARS) return [];
-    const prefix = segments.slice(0, i).join("/");
-    const keys: string[] = [];
-    // Dates within DATED_SLUG_MAX_GAP_DAYS share at least one bucket: each URL claims day-1..day+1.
-    for (let delta = -1; delta <= 1; delta++) keys.push(`slug:${host}|${prefix}|${slug}|${day + delta}`);
-    return keys;
+    if (slug.split("-").length < DATED_SLUG_MIN_WORDS || slug.length < DATED_SLUG_MIN_CHARS) return null;
+    return { post: `${host}|${segments.slice(0, i).join("/")}|${slug}`, day, locale };
   }
-  return [];
+  return null;
 }
+
+/** True when two dated posts with equal `post` are one article re-dated for another locale. */
+const isRelocalised = (a: DatedPost, b: DatedPost): boolean =>
+  a.locale !== b.locale && Math.abs(a.day - b.day) <= DATED_SLUG_MAX_GAP_DAYS;
 
 /**
  * Why: see this file's header.
- * What: Returns the identity keys of `url`, the first being the plain key. A value that
- * is not an http(s) URL gets one key, its trimmed lowercase text.
- * Test: `urlIdentityKeys` cases in tests/unit/url-identity-516.test.ts.
+ * What: Returns the plain identity key of `url`. A value that is not an http(s) URL gets
+ * its trimmed lowercase text.
+ * Test: `urlIdentityKey` cases in tests/unit/url-identity-516.test.ts.
  */
-export function urlIdentityKeys(url: string): string[] {
-  const identity = parseIdentity(url);
-  if (identity === null) return [`raw:${String(url).trim().toLowerCase()}`];
-  const { host, segments, query } = identity;
-  return [`${host}/${segments.join("/")}${query ? `?${query}` : ""}`, ...datedSlugKeys(identity)];
+export function urlIdentityKey(url: string): string {
+  return keyOf(url, parseIdentity(url));
 }
 
-/** True when `a` and `b` name the same article under {@link urlIdentityKeys}. */
+function keyOf(url: string, identity: ParsedIdentity | null): string {
+  if (identity === null) return `raw:${String(url).trim().toLowerCase()}`;
+  const { host, segments, query } = identity;
+  return `${host}/${segments.join("/")}${query ? `?${query}` : ""}`;
+}
+
+/** True when `a` and `b` name the same article under this file's two rules. */
 export function sameArticle(a: string, b: string): boolean {
-  const keys = new Set(urlIdentityKeys(a));
-  return urlIdentityKeys(b).some((key) => keys.has(key));
+  return new UrlIdentityIndex([a]).has(b);
 }
 
 /**
  * Why: the rejected-URL memory, the stored article URLs and the run's own candidates
  * must be compared one way. Old memory holds raw URLs; those must still match.
- * What: A set of URLs with identity matching. `has` is true for an exact raw match or a
- * shared key; `hasOnlyByIdentity` is true when only the shared key matches, which is the
+ * What: A set of URLs with identity matching. `has` is true for an exact raw match or the
+ * same article; `hasOnlyByIdentity` is true when the raw text does not match, which is the
  * count of hits the raw comparison missed.
  * Test: `UrlIdentityIndex` cases in tests/unit/url-identity-516.test.ts.
  */
 export class UrlIdentityIndex {
   private readonly raw = new Set<string>();
   private readonly keys = new Set<string>();
+  private readonly datedPosts = new Map<string, DatedPost[]>();
 
   constructor(urls: Iterable<string> = []) {
     for (const url of urls) this.add(url);
@@ -199,7 +215,13 @@ export class UrlIdentityIndex {
 
   add(url: string): void {
     this.raw.add(url);
-    for (const key of urlIdentityKeys(url)) this.keys.add(key);
+    const identity = parseIdentity(url);
+    this.keys.add(keyOf(url, identity));
+    const dated = identity && datedPostOf(identity);
+    if (!dated) return;
+    const sameSlug = this.datedPosts.get(dated.post);
+    if (sameSlug) sameSlug.push(dated);
+    else this.datedPosts.set(dated.post, [dated]);
   }
 
   get size(): number {
@@ -207,15 +229,22 @@ export class UrlIdentityIndex {
   }
 
   has(url: string): boolean {
-    return this.raw.has(url) || urlIdentityKeys(url).some((key) => this.keys.has(key));
+    return this.raw.has(url) || this.matchesIdentity(url);
   }
 
   hasOnlyByIdentity(url: string): boolean {
-    return !this.raw.has(url) && urlIdentityKeys(url).some((key) => this.keys.has(key));
+    return !this.raw.has(url) && this.matchesIdentity(url);
+  }
+
+  private matchesIdentity(url: string): boolean {
+    const identity = parseIdentity(url);
+    if (this.keys.has(keyOf(url, identity))) return true;
+    const dated = identity && datedPostOf(identity);
+    return !!dated && (this.datedPosts.get(dated.post) ?? []).some((stored) => isRelocalised(stored, dated));
   }
 }
 
-/** True when the URL's first path segment is a locale prefix that {@link urlIdentityKeys} ignores. */
+/** True when the URL's first path segment is a locale prefix that {@link urlIdentityKey} ignores. */
 function hasLocalePrefix(url: string): boolean {
   try {
     const first = new URL(url.trim()).pathname.split("/").filter((p) => p.length > 0);

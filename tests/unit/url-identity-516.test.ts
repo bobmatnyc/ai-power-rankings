@@ -4,7 +4,7 @@ import {
   sameArticle,
   stripUserinfo,
   UrlIdentityIndex,
-  urlIdentityKeys,
+  urlIdentityKey,
 } from "../../lib/services/url-identity";
 
 /**
@@ -90,11 +90,23 @@ describe("different articles stay different", () => {
     expect(sameArticle(`https://a.example/2026/12/01/${slug}`, `https://a.example/2026/12/08/${slug}`)).toBe(false);
   });
 
-  it("merges a long slug up to 2 days apart and not 3", () => {
+  it("merges a long slug in another locale up to 2 days apart and not 3", () => {
     const slug = "redefining-the-ide-intelligence-delivered-everywhere";
-    const at = (day: string) => `https://a.example/2026/12/${day}/${slug}`;
-    expect(sameArticle(at("10"), at("12"))).toBe(true);
-    expect(sameArticle(at("10"), at("13"))).toBe(false);
+    const at = (day: string, locale = "") => `https://a.example${locale}/2026/12/${day}/${slug}`;
+    expect(sameArticle(at("10"), at("12", "/de"))).toBe(true);
+    expect(sameArticle(at("10"), at("13", "/de"))).toBe(false);
+  });
+
+  // A date shift alone is a daily column, not a copy: the locale prefix must differ too.
+  it.each([
+    ["no locale, 1 day apart", "", "16"],
+    ["no locale, 2 days apart", "", "17"],
+    ["the same locale prefix, 1 day apart", "/de-DE", "16"],
+  ])("keeps a daily column apart: %s", (_label, locale, day) => {
+    const at = (d: string) => `https://a.example${locale}/2026/12/${d}/daily-ai-coding-news-roundup-today`;
+    expect(sameArticle(at("15"), at(day))).toBe(false);
+    const items = [{ url: at("15") }, { url: at(day) }];
+    expect(dedupeByIdentity(items)).toEqual({ kept: items, dropped: [] });
   });
 
   it("does not merge the same dated slug on another host or under another path prefix", () => {
@@ -114,7 +126,7 @@ describe("UrlIdentityIndex", () => {
   });
 
   it("gives a value that is not a URL one stable key and matches it only to itself", () => {
-    expect(urlIdentityKeys("Not A URL ")).toEqual(["raw:not a url"]);
+    expect(urlIdentityKey("Not A URL ")).toBe("raw:not a url");
     expect(new UrlIdentityIndex(["not a url"]).has("NOT A URL")).toBe(true);
   });
 });
