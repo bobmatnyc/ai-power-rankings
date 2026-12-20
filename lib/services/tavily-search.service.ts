@@ -202,10 +202,12 @@ export class TavilySearchService {
 
     // #476: tool-anchored queries rotated daily; same call count as before
     // (recency pass + primary + one supplementary = 3 searches).
+    // #516: with the vendor pass on, only one rotated query is sent. Asking for 2 plans
+    // advanced the slot by 2 a day, so an even group count ran only the even slots.
     const [primaryPlan, ...supplementaryPlans] = buildToolAnchoredQueryPlan(
       await loadTrackedToolNames(),
       new Date(),
-      2
+      vendorSupplementaryPass ? 1 : 2
     );
     const primaryQuery = primaryPlan.query;
     // #516: recency and primary send the same query, so they share its group id.
@@ -271,8 +273,7 @@ export class TavilySearchService {
       );
       results.push(...primaryResults);
 
-      // #476: the vendor pass replaces the second rotated tool query (count
-      // stays 2 above so the primary query's rotation is unchanged) with a
+      // #476: the vendor pass replaces the second rotated tool query with a
       // broad release query restricted to vendor first-party domains.
       // #516: topic "general" plus a start_date window — see vendor-discovery-pass.ts.
       const supplementary: Array<{ query: string; window: SearchWindow; groups: DiscoveryPassGroups }> =
