@@ -44,7 +44,8 @@ export function parseRss(xml: string): RssItem[] {
     if (path.length === 0 && name !== "rss") throw new FeedFormatError("not_a_feed");
     path.push(name);
     text = "";
-    if (path.join(">") === "rss>channel>item") item = {};
+    // #516: depth first. Joining the path on every tag made a deeply nested body quadratic.
+    if (path.length === 3 && path[1] === "channel" && name === "item") item = {};
   });
   const addText = (part: string): void => {
     text += part;

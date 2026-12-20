@@ -27,7 +27,7 @@ import {
   type FeedCandidate,
   type FeedFetch,
 } from "../../lib/services/feed-discovery";
-import { cleanFeedText } from "../../lib/services/feed-parser";
+import { cleanFeedText, parseRss } from "../../lib/services/feed-parser";
 import { PAGE_FETCH_MAX_BYTES } from "../../lib/services/public-page-fetch";
 import { sameArticle } from "../../lib/services/url-identity";
 
@@ -235,6 +235,36 @@ describe("a failing feed gives 0 items and a status, and leaves the others alone
     stubFetch({ [FEED.url]: () => new Response(body) });
     expect(await run()).toBe("too_large");
   });
+
+  // The parse is synchronous, so no time limit can stop it. Sizes double up to the fetch cap and the
+  // first one over budget fails, so a quadratic parser fails in seconds instead of hanging the suite.
+  // The budget is relative to a flat body of the same size, which a slow machine slows down too.
+  it.each([
+    ["never closed", (bytes: number) => `<rss>${"<a>".repeat((bytes - 5) / 3)}`, "malformed_xml"],
+    ["closed, inside an item title", (bytes: number) => {
+      const depth = Math.floor((bytes - 80) / 7);
+      return `<rss><channel><item><title>${"<a>".repeat(depth)}${"</a>".repeat(depth)}</title></item></channel></rss>`;
+    }, "ok"],
+  ] as const)("tags nested to the 2 MB cap parse in linear time: %s", async (_label, nested, status) => {
+    const elapsed = (body: string): number => {
+      const started = performance.now();
+      try {
+        parseRss(body);
+      } catch {
+        // Only the time matters here; the status is checked below.
+      }
+      return performance.now() - started;
+    };
+    for (let bytes = PAGE_FETCH_MAX_BYTES / 32; bytes <= PAGE_FETCH_MAX_BYTES; bytes *= 2) {
+      const flat = `<rss>${"<a></a>".repeat(bytes / 7)}</rss>`;
+      const budgetMs = Math.max(1_000, 20 * elapsed(flat));
+      expect(elapsed(nested(bytes)), `ms for ${bytes} bytes`).toBeLessThan(budgetMs);
+    }
+    stubFetch({ [FEED.url]: () => new Response(nested(PAGE_FETCH_MAX_BYTES)) });
+    const { items, reports } = await fetchDiscoveryFeeds({ nowMs: NOW, feeds: [FEED, GOOD] });
+    expect(items.map((i) => i.feed)).toEqual(["good"]);
+    expect(reports.bad.status).toBe(status);
+  }, 60_000);
 
   it("a redirect to a non-public address, which is never contacted", async () => {
     dns.addresses["inside.example"] = "169.254.169.254";
