@@ -4,7 +4,8 @@ import { SemanticError } from "../errors";
 /**
  * Adapt existing public read handlers in process. Only the explicitly registered GET
  * and validated arguments reach a handler. Never forward cookies, debug flags or a
- * caller-supplied URL. Conventional cache headers and errors stay on the old routes.
+ * caller-supplied URL, so the body depends on those arguments alone. A wrapped route's
+ * error never reaches the caller as its own; `publicResult` maps it to a semantic error.
  */
 export function readRequest(params: Record<string, string | number> = {}) {
   const url = new URL("https://internal.invalid/");
@@ -21,6 +22,8 @@ export async function publicResult(response: Response): Promise<Record<string, u
   return body;
 }
 
+// #573: reads the store directly (no AI key, 404 "No published report"); its edge policy is
+// the route's, through `sharedEdge` in the registry.
 export async function getSummary() {
   const { getLatestStoredSummary } = await import("@/lib/services/monthly-report.repository");
   const stored = await getLatestStoredSummary();
@@ -29,7 +32,11 @@ export async function getSummary() {
   return { summary: { period, version, content, generatedAt, metadata } };
 }
 
-export async function getUpdates(days: number) {
+export async function readUpdates(days: number): Promise<Response> {
   const { GET } = await import("@/app/api/whats-new/route");
-  return publicResult(await GET(readRequest({ days })));
+  return GET(readRequest({ days }));
+}
+
+export async function getUpdates(days: number) {
+  return publicResult(await readUpdates(days));
 }
