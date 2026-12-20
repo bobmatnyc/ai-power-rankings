@@ -90,52 +90,52 @@ export function Footer({ insights = false }: { insights?: boolean }) {
             </ul>
           </nav>
 
-          {/* Categories */}
+          {/* Categories. #196: each links to its harness-board target in the page locale, not the 308 source. */}
           <div>
             <h4 className="text-lg font-semibold text-ds-text-on-fill mb-4">Categories</h4>
             <ul className="space-y-2 text-sm">
               <li>
-                <FooterLink href={`/${lang}/best-ide-assistants`} pathname={pathname}>
+                <FooterLink href={`/${lang}/rankings/coding-harnesses?category=ide-assistant`} pathname={pathname}>
                   IDE Assistants
                 </FooterLink>
               </li>
               <li>
-                <FooterLink href={`/${lang}/best-autonomous-agents`} pathname={pathname}>
+                <FooterLink href={`/${lang}/rankings/coding-harnesses?category=autonomous-agent`} pathname={pathname}>
                   Autonomous Agents
                 </FooterLink>
               </li>
               <li>
-                <FooterLink href={`/${lang}/best-ai-code-editors`} pathname={pathname}>
+                <FooterLink href={`/${lang}/rankings/coding-harnesses?category=code-editor`} pathname={pathname}>
                   AI Code Editors
                 </FooterLink>
               </li>
               <li>
-                <FooterLink href={`/${lang}/best-ai-app-builders`} pathname={pathname}>
+                <FooterLink href={`/${lang}/rankings/coding-harnesses?category=app-builder`} pathname={pathname}>
                   AI App Builders
                 </FooterLink>
               </li>
               <li>
-                <FooterLink href={`/${lang}/best-code-review-tools`} pathname={pathname}>
+                <FooterLink href={`/${lang}/rankings/coding-harnesses?category=code-review`} pathname={pathname}>
                   Code Review Tools
                 </FooterLink>
               </li>
               <li>
-                <FooterLink href={`/${lang}/best-devops-assistants`} pathname={pathname}>
+                <FooterLink href={`/${lang}/rankings/coding-harnesses?category=devops-assistant`} pathname={pathname}>
                   DevOps Assistants
                 </FooterLink>
               </li>
               <li>
-                <FooterLink href={`/${lang}/best-testing-tools`} pathname={pathname}>
+                <FooterLink href={`/${lang}/rankings/coding-harnesses?category=testing-tool`} pathname={pathname}>
                   Testing Tools
                 </FooterLink>
               </li>
               <li>
-                <FooterLink href={`/${lang}/best-open-source-frameworks`} pathname={pathname}>
+                <FooterLink href={`/${lang}/rankings/coding-harnesses?category=open-source-framework`} pathname={pathname}>
                   Open Source Frameworks
                 </FooterLink>
               </li>
               <li>
-                <FooterLink href={`/${lang}/best-ai-coding-tools`} pathname={pathname}>
+                <FooterLink href={`/${lang}/rankings/coding-harnesses`} pathname={pathname}>
                   All AI Tools
                 </FooterLink>
               </li>

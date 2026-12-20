@@ -57,8 +57,9 @@ const ORIGIN = "https://aipowerranking.com";
 /**
  * Static pages + categories the sitemap lists with no database rows (#156).
  * #185: 55 -> 64: /methodology is translated, so it is listed in all 10 locales, not /en only.
+ * #196: 64 -> 55: the nine /en/best-* pages are released 308 sources and leave the sitemap.
  */
-const STATIC_URL_COUNT = 64;
+const STATIC_URL_COUNT = 55;
 
 interface ListedUrl {
   loc: string;
