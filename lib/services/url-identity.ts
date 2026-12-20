@@ -36,6 +36,8 @@ const TRACKING_PARAMS: ReadonlySet<string> = new Set([
   "src",
   "cmid",
   "cmpid",
+  // Language selector (`?hl=en`), the query form of the locale prefix; it names a rendition, not an article.
+  "hl",
   "s_cid",
   "_hsenc",
   "_hsmi",

@@ -52,6 +52,7 @@ describe("one article, many spellings", () => {
     ["trailing slash", "https://techcrunch.com/2026/12/10/agent-ships/", "https://techcrunch.com/2026/12/10/agent-ships"],
     ["letter case and www", "HTTPS://WWW.Example.com/Path", "https://example.com/path"],
     ["utm_ prefix and param order", "https://a.example/p?b=1&utm_source=x&a=2", "https://a.example/p?a=2&b=1&utm_campaign=y"],
+    ["language selector hl, the query form of a locale", "https://blog.google/products/new-gemini-agent?hl=en", "https://blog.google/products/new-gemini-agent"],
     ["gclid and fbclid", "https://a.example/p?gclid=1&fbclid=2", "https://a.example/p"],
   ])("same article: %s", (_label, a, b) => {
     expect(sameArticle(a, b)).toBe(true);
