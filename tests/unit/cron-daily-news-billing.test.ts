@@ -507,7 +507,8 @@ describe("GET /api/cron/daily-news — run summary log line (#172)", () => {
       candidate("rej"), // quality-rejected below
       { ...keep[0]!, url: "https://summary-dup.example.org/story" }, // semantic duplicate of k0
       candidate("blk", { url: "https://www.reuters.com/technology/story", source: "reuters.com" }),
-      candidate("old", { publishedDate: sixtyDaysAgo, discoveredVia: "window" }), // stale
+      // #516: a window item needs a coding term in its title; its snippet is no longer read.
+      candidate("old", { publishedDate: sixtyDaysAgo, discoveredVia: "window", title: "Corvaneold Pellithold Draxumold coding" }), // stale
     ]);
     mocks.openRouterGenerate.mockImplementation(async (request: { messages: { content: string }[] }) =>
       request.messages.some((m) => m.content.includes("Corvanerej"))

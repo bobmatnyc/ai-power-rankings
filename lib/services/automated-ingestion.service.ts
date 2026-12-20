@@ -1435,15 +1435,24 @@ export class AutomatedIngestionService {
         });
       }
 
-      // #537: drop index/archive/homepage results (every pass) and off-topic
-      // results only the recency pass returned (not `alsoInWindowPass`) before
-      // the freshness gate and every LLM call. Each is
-      // recorded with its own reason and counted per pass.
-      const needsToolNames = resolvableResults.some((r) => discoveredViaOf(r) === "recency");
-      const prefilter = prefilterCandidates(
-        resolvableResults,
-        needsToolNames ? await loadTrackedToolNames() : []
-      );
+      // #537: drop index/archive/homepage results (every pass) and, since #516, results outside the
+      // coding scope from every pass (not only recency) before the freshness gate and every LLM
+      // call. A vendor-domain host is in scope. Each drop is recorded with its own reason and
+      // counted per pass.
+      const prefilter = prefilterCandidates(resolvableResults, await loadTrackedToolNames());
+      // #516: A2 terms per pass, over the candidates the scope rule evaluated.
+      passFunnel.count("a2Denominator", prefilter.evaluated.map((e) => e.item));
+      passFunnel.count("vendorDomain", prefilter.evaluated.filter((e) => e.vendorDomain).map((e) => e.item));
+      passFunnel.count("namesTrackedTool", prefilter.evaluated.filter((e) => e.namesTrackedTool).map((e) => e.item));
+      runCounts.a2Denominator = prefilter.evaluated.length;
+      runCounts.vendorDomain = prefilter.evaluated.filter((e) => e.vendorDomain).length;
+      runCounts.namesTrackedTool = prefilter.evaluated.filter((e) => e.namesTrackedTool).length;
+      runCounts.scopeFilterErrors = prefilter.scopeErrors;
+      if (prefilter.scopeErrors > 0) {
+        loggers.api.warn("[AutomatedIngestion] Coding-scope rule failed; candidates kept", {
+          kept: prefilter.scopeErrors,
+        });
+      }
       const indexPageDrops = prefilter.dropped.filter((d) => d.outcome === "skipped_index_page");
       const offTopicDrops = prefilter.dropped.filter((d) => d.outcome === "skipped_off_topic");
       for (const drop of prefilter.dropped) recordOutcome(drop.item, drop.outcome, drop.reason);
@@ -1453,7 +1462,7 @@ export class AutomatedIngestionService {
       passFunnel.count("droppedOffTopic", offTopicDrops.map((d) => d.item));
       const prefilterDropCount = prefilter.dropped.length;
       if (prefilterDropCount > 0) {
-        loggers.api.info("[AutomatedIngestion] Dropped index pages and off-topic recency results", {
+        loggers.api.info("[AutomatedIngestion] Dropped index pages and out-of-scope results", {
           indexPages: indexPageDrops.length,
           offTopic: offTopicDrops.length,
           remaining: prefilter.kept.length,

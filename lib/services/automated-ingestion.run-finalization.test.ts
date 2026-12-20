@@ -119,7 +119,7 @@ import type { ArticleIngestionService } from "./article-ingestion.service";
 /** One fresh (published "now"), fully-contentful discovery result. */
 function freshSearchResult(url: string) {
   return {
-    title: `Article at ${url}`,
+    title: `AI coding agent article at ${url}`, // #516: in the coding scope
     url,
     description: "An AI coding tool announcement used as a discovery fixture.",
     source: "example.com",
