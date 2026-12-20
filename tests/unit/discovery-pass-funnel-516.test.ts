@@ -195,7 +195,12 @@ const zeroStages = {
   discovered: 0,
   droppedIndexPage: 0, // #537
   droppedOffTopic: 0, // #537
+  vendorDomain: 0, // #516
+  namesTrackedTool: 0,
+  a2Denominator: 0,
   stale: 0,
+  staleBeforeAssessment: 0,
+  staleAtInsert: 0,
   candidates: 0,
   urlDuplicates: 0,
   previouslyRejected: 0,
