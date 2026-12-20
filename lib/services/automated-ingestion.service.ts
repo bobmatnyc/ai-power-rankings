@@ -83,6 +83,7 @@ import type { ToolMappingReport } from "./tool-mention-catalogue"; // #187
 import { loggers } from "@/lib/logger";
 // #516: one URL identity for the in-run dedup, the duplicate-article check and the rejected-URL memory.
 import { dedupeByIdentity, stripUserinfo, UrlIdentityIndex } from "./url-identity";
+import { gateStalePages } from "./page-date-gate"; // #516
 
 // Unified search result type
 type SearchResult = BraveSearchResult | TavilySearchResult;
@@ -1484,6 +1485,8 @@ export class AutomatedIngestionService {
       runCounts.stale = articlesSkippedStale; // #172
       runCounts.candidates = freshResults.length; // #172
       passFunnel.count("stale", staleResults); // #516
+      runCounts.staleBeforeAssessment = staleResults.length; // #516: the page-date check adds to it
+      passFunnel.count("staleBeforeAssessment", staleResults); // #516
       passFunnel.count("candidates", freshResults); // #516
 
       if (articlesSkippedStale > 0) {
@@ -1656,7 +1659,40 @@ export class AutomatedIngestionService {
       // #555: URLs whose full-text fetch started (cap and time budget not hit).
       const attemptedUrls = new Set<string>();
 
-      const fetchCandidates = newArticles.slice(0, maxArticles * 2);
+      // #516: the page's own date, read before any extract or LLM call. A page dated outside the
+      // window is recorded as stale (remembered for the lookback, so every variant of it is skipped
+      // later) and its slot goes to the next candidate. An unreadable page, or a collaborator with
+      // no probe, keeps today's path: the insert-time check decides.
+      const probePage = this.articleIngestionService.probePageDate?.bind(this.articleIngestionService);
+      const pageGate = probePage
+        ? await gateStalePages(newArticles, {
+            cap: maxArticles * 2,
+            windowDays: freshnessWindowDays,
+            nowMs,
+            probe: probePage,
+          })
+        : { kept: newArticles.slice(0, maxArticles * 2), stale: [], unreadable: 0, unprobed: 0 };
+      for (const { item, pageDate } of pageGate.stale) {
+        recordOutcome(
+          item,
+          "skipped_stale",
+          `stale_article_date: page date ${pageDate.slice(0, 10)} outside ${freshnessWindowDays}d window (before assessment)`
+        );
+      }
+      articlesSkipped += pageGate.stale.length;
+      articlesSkippedStale += pageGate.stale.length;
+      runCounts.stale += pageGate.stale.length;
+      runCounts.staleBeforeAssessment += pageGate.stale.length; // #516
+      runCounts.pageDateUnreadable = pageGate.unreadable;
+      passFunnel.count("staleBeforeAssessment", pageGate.stale.map((entry) => entry.item)); // #516
+      if (pageGate.stale.length > 0 || pageGate.unreadable > 0) {
+        loggers.api.warn("[AutomatedIngestion] Page-date check before assessment", {
+          stale: pageGate.stale.length,
+          unreadable: pageGate.unreadable,
+          unprobed: pageGate.unprobed,
+        });
+      }
+      const fetchCandidates = pageGate.kept;
       for (const article of fetchCandidates) {
         // Check if domain is known to block scrapers
         if (isDomainBlocked(article.url)) {
@@ -1794,7 +1830,7 @@ export class AutomatedIngestionService {
           articlesDiscovered,
           articlesPassedQuality: 0,
           articlesIngested: 0,
-          articlesSkipped: articlesSkipped + newArticles.length,
+          articlesSkipped: articlesSkipped + newArticles.length - pageGate.stale.length, // #516: stale pages already counted
           articlesSkippedSemantic,
           articlesSkippedStale,
           candidateOutcomes,
@@ -2057,6 +2093,8 @@ export class AutomatedIngestionService {
             if (error.reason === "stale_article_date") {
               articlesSkippedStale++;
               runCounts.stale++;
+              runCounts.staleAtInsert++; // #516
+              passFunnel.count("staleAtInsert", [article]); // #516
               // ar-Tij@1215: this reason carries "stale_article_date", the key collectRejectedUrls remembers.
               recordOutcome(article, "skipped_stale", error.message);
             } else {

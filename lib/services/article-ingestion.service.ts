@@ -26,6 +26,7 @@ import {
   validateSummary,
 } from "@/lib/article-summary";
 import { jinaReaderService } from "./jina-reader.service";
+import { pageHtmlCache } from "./page-html-cache"; // #516
 import { assertArticleBody } from "./article-body-guard"; // #477
 import {
   extractPagePublishedDate,
@@ -213,14 +214,21 @@ export class ContentExtractor {
     }
   }
 
-  /** Fetches the raw page HTML; throws on a network error or a non-2xx status. */
+  /**
+   * Fetches the raw page HTML; throws on a network error or a non-2xx status.
+   * #516: a page `probePageDate` already fetched is served once from the cache, not fetched again.
+   */
   private async fetchHtml(url: string): Promise<string> {
+    return pageHtmlCache.take(url) ?? this.fetchHtmlFresh(url, 15_000);
+  }
+
+  private async fetchHtmlFresh(url: string, timeoutMs: number): Promise<string> {
     const response = await fetch(url, {
       headers: {
         "User-Agent": "Mozilla/5.0 (compatible; AINewsBot/1.0; +https://ai-power-ranking.com)",
         Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
       },
-      signal: AbortSignal.timeout(15_000),
+      signal: AbortSignal.timeout(timeoutMs),
     });
 
     if (!response.ok) {
@@ -228,6 +236,23 @@ export class ContentExtractor {
     }
 
     return response.text();
+  }
+
+  /**
+   * Why: #516 — the page's own date decides staleness, and it was read only at insert, after
+   * the paid LLM calls.
+   * What: Fetches the page once, caches the HTML for the insert path's later read, and returns the
+   * page's date signal. A failed fetch returns PAGE_DATE_UNAVAILABLE, never throws.
+   * Test: `tests/unit/page-date-gate-516.test.ts`.
+   */
+  async probePageDate(url: string): Promise<PageDateSignal> {
+    try {
+      const html = await this.fetchHtmlFresh(url, 8_000);
+      pageHtmlCache.put(url, html);
+      return extractPagePublishedDate(html);
+    } catch {
+      return PAGE_DATE_UNAVAILABLE;
+    }
   }
 
   /**
@@ -1101,6 +1126,11 @@ export class ArticleIngestionService {
   private _rankingsCalculator: RankingsCalculator | null = null;
 
   // Lazy getters - services are created on first use, not at import time
+  /** #516: the page's own date, read before assessment; see ContentExtractor.probePageDate. */
+  probePageDate(url: string): Promise<PageDateSignal> {
+    return this.contentExtractor.probePageDate(url);
+  }
+
   private get contentExtractor(): ContentExtractor {
     if (!this._contentExtractor) {
       this._contentExtractor = new ContentExtractor();

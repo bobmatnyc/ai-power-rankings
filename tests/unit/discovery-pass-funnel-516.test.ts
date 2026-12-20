@@ -330,6 +330,7 @@ describe("per-pass counts in a daily run (#516)", () => {
       discovered: 4,
       a2Denominator: 4, // #516
       stale: 1,
+      staleBeforeAssessment: 1,
       candidates: 3,
       urlDuplicates: 1,
       previouslyRejected: 1,
