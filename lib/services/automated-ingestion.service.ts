@@ -2729,7 +2729,12 @@ export class AutomatedIngestionService {
    * or `lower(source_url)` equals its canonical form) and returns the INPUT URLs that
    * match, so callers keep testing `has(candidate.url)`. Fails open to an empty set,
    * as before; the insert check still refuses a duplicate.
-   * Test: `checkDuplicates` cases in tests/unit/ingestion-dup-insert-476.test.ts.
+   * #516: archived rows match too, on purpose, in both reads below: neither filters on
+   * `status`. An article removed by an admin must not return through a later search, under
+   * its own URL or (for REJECTED_URL_LOOKBACK_DAYS after ingestion) another spelling of it.
+   * This check only reads; it never changes or revives a row.
+   * Test: `checkDuplicates` cases in tests/unit/ingestion-dup-insert-476.test.ts and
+   * tests/unit/check-duplicates-identity-516.test.ts.
    */
   async checkDuplicates(urls: string[]): Promise<Set<string>> {
     const db = getDb();
