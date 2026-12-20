@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import fixture from "../fixtures/discovery-replay-516.json";
 import { prefilterCandidates } from "../../lib/services/candidate-prefilter";
-import { FIXTURE_RUNS, renderReplay, replayRun, type ReplayRow, type ReplayRun } from "../helpers/discovery-replay-516";
+import { feedTotal, FIXTURE_RUNS, renderFeedReplay, renderReplay, replayRun, withFeedPass, type ReplayRow, type ReplayRun } from "../helpers/discovery-replay-516";
 
 /**
  * Why: #516 — the filter, memory and date changes must be shown against what the production runs
@@ -117,6 +117,46 @@ describe("NEW replay", () => {
     const result = replayRun(0, "new", [run]);
     expect(result.unknownAssessed).toBe(1);
     expect(result.medianRelevance).toBe("unknown");
+  });
+});
+
+/**
+ * #516 PR 2. The feed snapshots were taken on 2026-12-20, so the 12-18 and 12-19 rows are approximate.
+ * Every feed item is taken as rejected on quality, the worst case for the memory of the next runs.
+ */
+describe("NEW replay with the vendor feed pass", () => {
+  const replays = withFeedPass();
+  const runs = replays.map((r) => r.run);
+  const total = (field: Parameters<typeof feedTotal>[1]) => replays.map((r) => feedTotal(r.reports, field));
+
+  it("previouslyRejected stays at 5 or fewer per run and none is reassessed", () => {
+    const results = runs.map((_, i) => replayRun(i, "new", runs));
+    expect(results.map((r) => r.previouslyRejected)).toEqual([0, 4, 3]);
+    for (const r of results) expect(r.previouslyRejected).toBeLessThanOrEqual(5);
+    expect(results.map((r) => r.previouslyRejectedReassessed)).toEqual([0, 0, 0]);
+  });
+
+  it("every item read is kept or dropped for a counted reason", () => {
+    expect(total("read")).toEqual([36, 44, 44]);
+    expect(total("tooOld")).toEqual([6, 18, 36]);
+    expect(total("offTopic")).toEqual([20, 21, 6]);
+    expect(total("entered")).toEqual([10, 5, 2]);
+    for (const field of ["badLink", "undated", "futureDated", "duplicate", "overCap"] as const) {
+      expect(total(field), field).toEqual([0, 0, 0]);
+    }
+  });
+
+  it("adds at most 10 quality calls to a run", () => {
+    const added = runs.map(
+      (_, i) => replayRun(i, "new", runs).llmCalls.quality - replayRun(i, "new").llmCalls.quality
+    );
+    expect(added).toEqual([10, 2, 0]);
+  });
+
+  it("prints the feed counts for every run", () => {
+    const text = renderFeedReplay(replays);
+    for (const run of FIXTURE_RUNS) expect(text).toContain(`run ${run.runId}`);
+    expect(text).toContain("quality calls 10 -> at most 20");
   });
 });
 
