@@ -130,12 +130,12 @@ function discoveryResults() {
   ).repeat(4);
   return [
     ["Cursor ships background agents for large monorepos", "https://news-a.example.com/cursor"],
-    ["Zed editor publishes latency benchmark results", "https://news-b.example.com/zed"],
-    ["Sourcegraph Cody pricing overhaul announced", "https://news-c.example.com/cody"],
+    ["Zed editor publishes AI coding latency benchmark results", "https://news-b.example.com/zed"],
+    ["Sourcegraph Cody AI coding assistant pricing overhaul announced", "https://news-c.example.com/cody"],
   ].map(([title, url]) => ({
     title,
     url,
-    // #537: a recency candidate must name an AI-coding term to pass the prefilter.
+    // #516: the title must name a tool or an AI-coding term to pass the prefilter; the snippet is not read.
     description: "Discovery fixture about an AI coding tool.",
     source: new URL(url as string).hostname,
     publishedDate: now,

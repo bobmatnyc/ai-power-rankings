@@ -10,8 +10,9 @@
  * What: two pure rules, run on the merged results before any LLM call.
  * `indexPageRule` drops listing pages from every pass. The coding-scope rule
  * (#516: every pass, not only recency) drops a result unless its title or URL names
- * a tracked tool or an AI-coding term, or its host is a vendor domain. A recency
- * result is also matched on its snippet, as before #516. Each drop carries its
+ * a tracked tool or an AI-coding term, or its host is a vendor domain. The snippet is
+ * not read: a snippet that names a coding term made general business news pass the
+ * recency rule (#516). Each drop carries its
  * own reason so the caller records it in candidate_outcomes.
  * Test: `tests/unit/candidate-prefilter-537.test.ts`.
  */
@@ -339,8 +340,8 @@ export interface ScopeEvaluation<T> {
  * 5 on relevance; primary and vendor results were never scope-checked.
  * What: Splits `items` into `kept` and `dropped`, both in input order. The index-page rule
  * applies to every item. The coding-scope rule applies to every item that passes it: kept
- * when the title or URL names a tracked tool or an AI-coding term (a recency item also its
- * snippet), or the host is a vendor domain. A vendor host is kept without a text match
+ * when the title or URL words name a tracked tool or an AI-coding term (the snippet is never
+ * read, for any pass), or the host is a vendor domain. A vendor host is kept without a text match
  * because the vendor pass and the vendor domain list exist to feed the scorer first-party
  * pages. Fail open: if the scope rule throws for an item, the item is kept and counted in
  * `scopeErrors`. `evaluated` lists each item the scope rule saw, for the per-pass A2 counts.
@@ -370,10 +371,10 @@ export function prefilterCandidates<T extends PrefilterCandidate>(
     try {
       if (!classifier) throw new Error("scope classifier unavailable");
       const vendorDomain = typeof item.url === "string" && isVendorHost(item.url);
-      // #516: title and URL for every pass; the snippet only for recency, whose rule it was before.
+      // #516: title and URL words only, for every pass. The recency snippet is no longer read: a
+      // 2026-12-18/19 replay kept 14 business-news items on a snippet match, all scoring 0-3.
       const text: ScopeText = {
         title: [item.title, typeof item.url === "string" ? urlWords(item.url) : ""].filter(Boolean).join("\n"),
-        ...(item.discoveredVia === "recency" ? { description: item.description, content: item.content } : {}),
       };
       const namesTrackedTool = classifier.namesTool(text);
       evaluated.push({ item, vendorDomain, namesTrackedTool });

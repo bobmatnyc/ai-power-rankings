@@ -200,8 +200,8 @@ describe("GET /api/cron/daily-news — ingestion and summary inside maxDuration"
     ).mockResolvedValue({
       results: [
         // #537: a recency candidate must name an AI-coding term to pass the prefilter.
-        { title: "Alpha story", description: "AI coding tool", url: "https://a.example.org/1", publishedDate: now, discoveredVia: "recency" },
-        { title: "Beta story", description: "AI coding tool", url: "https://b.example.org/2", publishedDate: now, discoveredVia: "recency" },
+        { title: "Alpha coding story", description: "AI coding tool", url: "https://a.example.org/1", publishedDate: now, discoveredVia: "recency" },
+        { title: "Beta coding story", description: "AI coding tool", url: "https://b.example.org/2", publishedDate: now, discoveredVia: "recency" },
       ],
       provider: "tavily",
     });

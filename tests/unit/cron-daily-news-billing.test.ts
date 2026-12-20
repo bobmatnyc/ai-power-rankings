@@ -165,12 +165,12 @@ function discoveryResults(withContent: boolean) {
     : "short";
   return [
     ["Cursor ships background agents for large monorepos", "https://news-a.example.com/cursor"],
-    ["Zed editor publishes latency benchmark results", "https://news-b.example.com/zed"],
-    ["Sourcegraph Cody pricing overhaul announced", "https://news-c.example.com/cody"],
+    ["Zed editor publishes AI coding latency benchmark results", "https://news-b.example.com/zed"],
+    ["Sourcegraph Cody AI coding assistant pricing overhaul announced", "https://news-c.example.com/cody"],
   ].map(([title, url]) => ({
     title,
     url,
-    // #537: a recency candidate must name an AI-coding term to pass the prefilter.
+    // #516: the title must name a tool or an AI-coding term to pass the prefilter; the snippet is not read.
     description: "Discovery fixture about an AI coding tool.",
     source: new URL(url as string).hostname,
     publishedDate: now,
@@ -405,7 +405,7 @@ describe("GET /api/cron/daily-news — assessment circuit breaker fails closed (
     const template = discoveryResults(true)[0]!;
     return Array.from({ length: n }, (_, i) => ({
       ...template,
-      title: `Kestrel${tag}${i} Quillon${tag}${i} Varvex${tag}${i}`,
+      title: `Kestrel${tag}${i} Quillon${tag}${i} Varvex${tag}${i} coding`, // #516: title names a coding term
       url: `https://breaker-${tag}-${i}.example.org/story`,
       source: `breaker-${tag}-${i}.example.org`,
     }));
@@ -492,7 +492,7 @@ describe("GET /api/cron/daily-news — run summary log line (#172)", () => {
     const template = discoveryResults(true)[0]!;
     return {
       ...template,
-      title: `Corvane${tag} Pellith${tag} Draxum${tag}`,
+      title: `Corvane${tag} Pellith${tag} Draxum${tag} coding`,
       url: `https://summary-${tag}.example.org/story`,
       source: `summary-${tag}.example.org`,
       ...overrides,
