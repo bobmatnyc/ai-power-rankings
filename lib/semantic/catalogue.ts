@@ -25,7 +25,7 @@ export function rootDocument() {
 }
 
 export const CONVENTIONS = {
-  errors: "Errors are {error:{code,message,details?}} with HTTP 400/404/409/500/503. Every response is Cache-Control: no-store.",
+  errors: "Errors are {error:{code,message,details?}} with HTTP 400/404/409/500/503. Every error is Cache-Control: no-store. A success is no-store too, except these reads of a conventional route: list_tools, get_tool_details, recent_tools, list_news, recent_news, get_updates, get_editorial, get_trends. Each sends the Cache-Control of the route it wraps (a shared cache may keep it for that time) and no-store when that route sends none. A caller's query string selects its own cached entry. Snapshot and ranking operations are always no-store.",
   paging: "Collections return items and nextCursor. A cursor is bound to its snapshot (or collection) and query; another one is 400 bad_cursor.",
   snapshots:
     "A snapshot is one per-list publication. Resolve the current one once (get_current_snapshot) and carry its id. A republish of a period replaces its id (old id: 404 snapshot_not_found, supersedes null).",

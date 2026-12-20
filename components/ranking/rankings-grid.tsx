@@ -122,8 +122,10 @@ function RankingsGridContent({
   const fetchRankings = useCallback(async (): Promise<void> => {
     try {
       const url = `/api/semantic/v1/lists/${list}/board`;
+      // #573: PR 572 made this "no-store" in production. The board answers `no-store` itself,
+      // so the browser skips its own cache either way; "default" is the value before 572.
       const response = await fetch(url, {
-        cache: "no-store",
+        cache: process.env["NODE_ENV"] === "development" ? "no-store" : "default",
       });
 
       if (!response.ok) {

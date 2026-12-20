@@ -101,7 +101,7 @@
   {
     "id": "unreleased-19855d8a2c67",
     "version": "Unreleased",
-    "date": "2026-12-13T13:57:26.000Z",
+    "date": "2026-12-13T15:40:52.000Z",
     "dateSource": "commit",
     "section": "Fixed",
     "scope": "i18n",
@@ -409,7 +409,7 @@
   {
     "id": "unreleased-21c9e1cff075",
     "version": "Unreleased",
-    "date": "2026-12-13T13:57:26.000Z",
+    "date": "2026-12-13T15:40:52.000Z",
     "dateSource": "commit",
     "section": "Fixed",
     "scope": "news",

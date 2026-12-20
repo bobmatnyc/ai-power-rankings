@@ -21,7 +21,7 @@ import { findTool } from "@/lib/semantic/ops/tools";
 import { type OperationName, ResponseSchemas } from "@/lib/semantic/schemas";
 
 import { getCurrentBoard } from "./ops/current-board";
-import { getSummary, getUpdates, publicResult, readRequest } from "./ops/public-reads";
+import { getSummary, publicResult, readRequest, readUpdates } from "./ops/public-reads";
 
 const slugParam = z.string().min(1).max(300).regex(/^[^/?#]+$/);
 const daysParam = z.coerce.number().int().min(1).max(365).default(7);
@@ -58,14 +58,32 @@ export interface Operation<I extends z.ZodObject = z.ZodObject> {
   codes: Readonly<Record<string, SemanticErrorCode>>;
   /** `query` holds the raw query strings, for cursor binding. */
   handler: (input: z.infer<I>, query: Record<string, string>) => Promise<Record<string, unknown>>;
+  /**
+   * #573: the conventional route this read wraps; unset for snapshot, ranking and other
+   * operations, which stay `no-store`. A wrapped read sends, on success, the edge headers of
+   * the response `read` returns (`lib/semantic/edge-cache.ts`).
+   */
+  wraps?: string;
+  read?: (input: z.infer<I>) => Promise<Response>;
 }
 
-const op = <I extends z.ZodObject>(o: Omit<Operation<I>, "version" | "method" | "output">): Operation<I> => ({
-  version: "1",
-  method: "GET",
-  output: ResponseSchemas[o.name],
-  ...o,
-});
+type OperationSpec<I extends z.ZodObject> = Omit<Operation<I>, "version" | "method" | "output" | "handler" | "wraps" | "read"> &
+  (
+    | { handler: Operation<I>["handler"]; wraps?: undefined; read?: undefined }
+    | { wraps: string; read: (input: z.infer<I>) => Promise<Response>; handler?: undefined }
+  );
+
+const op = <I extends z.ZodObject>(o: OperationSpec<I>): Operation<I> => {
+  const operation: Operation<I> = {
+    version: "1",
+    method: "GET",
+    output: ResponseSchemas[o.name],
+    ...o,
+    // #573: a wrapped handler reads `operation.read` at call time and carries its edge headers.
+    handler: o.handler ?? (async (input) => publicResult(await operation.read!(input))),
+  };
+  return operation;
+};
 
 const SIGNS =
   "scoreDelta = to.score - from.score (the tool's own score); placesGained = from.rank - to.rank (positive = moved up; depends on every peer).";
@@ -102,7 +120,8 @@ export const OPERATIONS: Readonly<Record<OperationName, Operation>> = {
     summary: "Top-ten history, with each period marked list or combined. Use first_list_period to distinguish older combined rankings.",
     input: z.object({ list: listParam, months: z.union([z.literal("all"), z.coerce.number().int().positive().max(1200)]).default("all") }),
     codes: { list: "unknown_list" },
-    handler: async (i) => publicResult(await (await import("@/app/api/rankings/trending/route")).GET(readRequest({list: listId(i.list), months: i.months}))),
+    wraps: "/api/rankings/trending",
+    read: async (i) => (await import("@/app/api/rankings/trending/route")).GET(readRequest({ list: listId(i.list), months: i.months })),
   }),
   list_tools: op({
     name: "list_tools",
@@ -113,7 +132,8 @@ export const OPERATIONS: Readonly<Record<OperationName, Operation>> = {
     summary: "Active listed tools with descriptions and links. Directory scoring is separate from published board rank. Use slug with get_tool_profile.",
     input: z.object({}),
     codes: {},
-    handler: async () => publicResult(await (await import("@/app/api/tools/route")).GET()),
+    wraps: "/api/tools",
+    read: async () => (await import("@/app/api/tools/route")).GET(),
   }),
   get_tool_details: op({
     name: "get_tool_details",
@@ -124,7 +144,8 @@ export const OPERATIONS: Readonly<Record<OperationName, Operation>> = {
     summary: "Tool description, links, display metrics and related news. For stored factor values use get_entry.",
     input: z.object({ slug: slugParam }),
     codes: {},
-    handler: async (i) => publicResult(await (await import("@/app/api/tools/[slug]/json/route")).GET(readRequest(), { params: Promise.resolve({ slug: i.slug }) })),
+    wraps: "/api/tools/[slug]/json",
+    read: async (i) => (await import("@/app/api/tools/[slug]/json/route")).GET(readRequest(), { params: Promise.resolve({ slug: i.slug }) }),
   }),
   recent_tools: op({
     name: "recent_tools",
@@ -135,7 +156,8 @@ export const OPERATIONS: Readonly<Record<OperationName, Operation>> = {
     summary: "Up to ten active tools ordered by latest update in the past days.",
     input: z.object({ days: daysParam }),
     codes: {},
-    handler: async (i) => publicResult(await (await import("@/app/api/tools/recent-updates/route")).GET(readRequest(i))),
+    wraps: "/api/tools/recent-updates",
+    read: async (i) => (await import("@/app/api/tools/recent-updates/route")).GET(readRequest(i)),
   }),
   list_news: op({
     name: "list_news",
@@ -146,7 +168,8 @@ export const OPERATIONS: Readonly<Record<OperationName, Operation>> = {
     summary: "Published news and related tool tags. Page by offset while hasMore is true.",
     input: z.object({ limit: limit(100, 20), offset: z.coerce.number().int().min(0).max(10000).default(0) }),
     codes: {},
-    handler: async (i) => publicResult(await (await import("@/app/api/news/route")).GET(readRequest(i))),
+    wraps: "/api/news",
+    read: async (i) => (await import("@/app/api/news/route")).GET(readRequest(i)),
   }),
   recent_news: op({
     name: "recent_news",
@@ -157,7 +180,8 @@ export const OPERATIONS: Readonly<Record<OperationName, Operation>> = {
     summary: "Recent news in the requested day window, newest first.",
     input: z.object({ days: daysParam, limit: limit(100, 10) }),
     codes: {},
-    handler: async (i) => publicResult(await (await import("@/app/api/news/recent/route")).GET(readRequest(i))),
+    wraps: "/api/news/recent",
+    read: async (i) => (await import("@/app/api/news/recent/route")).GET(readRequest(i)),
   }),
   get_article: op({
     name: "get_article",
@@ -179,7 +203,8 @@ export const OPERATIONS: Readonly<Record<OperationName, Operation>> = {
     summary: "Chronological news, tool and platform updates. Check _sources and _degraded for unavailable sources.",
     input: z.object({ days: daysParam }),
     codes: {},
-    handler: (i) => getUpdates(i.days),
+    wraps: "/api/whats-new",
+    read: (i) => readUpdates(i.days),
   }),
   get_summary: op({
     name: "get_summary",
@@ -201,7 +226,8 @@ export const OPERATIONS: Readonly<Record<OperationName, Operation>> = {
     summary: "Current stored State of AI editorial with month and year.",
     input: z.object({}),
     codes: {},
-    handler: async () => publicResult(await (await import("@/app/api/state-of-ai/current/route")).GET()),
+    wraps: "/api/state-of-ai/current",
+    read: async () => (await import("@/app/api/state-of-ai/current/route")).GET(),
   }),
   list_boards: op({
     name: "list_boards",

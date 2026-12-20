@@ -173,8 +173,20 @@ rows; neither calls the other over HTTP. Anonymous, `GET` only, locale-free.
   replaces it; the old id answers 404 `snapshot_not_found` with `supersedes: null`.
 - **Errors and caching:** `{error: {code, message, details?}}` with 400/404/409/500/503.
   A failed evidence check is 500 `evidence_inconsistent` with no explanation. Collections
-  return `items` and `nextCursor`; a cursor is bound to its snapshot and query. Every
-  response is `Cache-Control: no-store`.
+  return `items` and `nextCursor`; a cursor is bound to its snapshot and query.
+- **Caching (#573):** every error response is `Cache-Control: no-store`, so a failed read is
+  never kept by a cache. A success is `no-store` too, except for the reads that wrap a
+  conventional route (`list_tools`, `get_tool_details`, `recent_tools`, `list_news`,
+  `recent_news`, `get_updates`, `get_editorial`, `get_trends`; `wraps` in the registry). They
+  send the wrapped route's own `Cache-Control` for the same request, plus its
+  `CDN-Cache-Control`, `Vercel-CDN-Cache-Control` and `Vary` when it sets them, read from the
+  wrapped response so the two cannot drift. A wrapped route that sends none, or `no-store`
+  (a degraded What's New feed, an empty trending history), gives `no-store`. A caller's query
+  string selects its own cache entry. Snapshot and ranking operations (`get_current_board`,
+  `list_boards`, `find_tool`, `list_snapshots`, `get_current_snapshot`, `list_entries`,
+  `get_entry`, `get_method`, `compare_rank`, `get_evidence`) and `get_tool_profile`,
+  `get_article`, `get_summary` stay `no-store`: the edge cannot be purged on publish, and a
+  snapshot id can disappear on republish.
 
 ### Authentication
 - Secure user authentication via Clerk
