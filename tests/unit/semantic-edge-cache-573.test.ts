@@ -23,6 +23,18 @@ vi.mock("../../lib/db/connection", async () => {
   return { getDb: () => builder };
 });
 
+vi.mock("../../lib/services/whats-new-summary.service", () => {
+  const stored = { period: "2026-11", version: 1, content: "text", generatedAt: "2026-12-01T00:00:00.000Z", metadata: {} };
+  return {
+    getStoredSummaryVersion: vi.fn(),
+    WhatsNewSummaryService: class {
+      getCachedSummary = async () => stored;
+      getLatestSummary = async () => stored;
+    },
+  };
+});
+
+import { GET as getSummary } from "../../app/api/whats-new/summary/route";
 import { GET as getNews } from "../../app/api/news/route";
 import { GET as getRecentNews } from "../../app/api/news/recent/route";
 import { CONVENTIONS } from "../../lib/semantic/catalogue";
@@ -89,7 +101,7 @@ afterEach(() => {
 describe("wrapped semantic reads (#573)", () => {
   it("the registry names the wrapped operations", () => {
     expect(wrapped.map((o) => o.name).sort()).toEqual(
-      ["get_editorial", "get_tool_details", "get_trends", "get_updates", "list_news", "list_tools", "recent_news", "recent_tools"]
+      ["get_editorial", "get_summary", "get_tool_details", "get_trends", "get_updates", "list_news", "list_tools", "recent_news", "recent_tools"]
     );
     expect(wrapped.every((o) => typeof o.read === "function")).toBe(true);
   });
@@ -175,6 +187,17 @@ describe("the real wrapped routes (#573)", () => {
     const semantic = await runOperation("list_news", new Request("https://x.test/api/semantic/v1/news?limit=20"));
     expect(wrappedRes.headers.get("Cache-Control")).toContain("s-maxage=300");
     expect(semantic.status).toBe(200);
+    for (const name of ["Cache-Control", "CDN-Cache-Control", "Vary"]) {
+      expect(semantic.headers.get(name), name).toBe(wrappedRes.headers.get(name));
+    }
+  });
+
+  it("get_summary sends exactly what /api/whats-new/summary sends (5 minutes at the edge)", async () => {
+    const wrappedRes = await getSummary({ nextUrl: new URL("https://x.test/api/whats-new/summary") } as never);
+    const semantic = await runOperation("get_summary", new Request("https://x.test/api/semantic/v1/updates/summary"));
+    expect(wrappedRes.headers.get("Cache-Control")).toContain("s-maxage=300");
+    expect(semantic.status).toBe(200);
+    expect((await semantic.json()).summary.period).toBe("2026-11");
     for (const name of ["Cache-Control", "CDN-Cache-Control", "Vary"]) {
       expect(semantic.headers.get(name), name).toBe(wrappedRes.headers.get(name));
     }

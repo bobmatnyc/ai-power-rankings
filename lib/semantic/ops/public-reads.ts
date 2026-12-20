@@ -25,12 +25,10 @@ export async function publicResult(response: Response): Promise<Record<string, u
   return body;
 }
 
-export async function getSummary() {
-  const { getLatestStoredSummary } = await import("@/lib/services/monthly-report.repository");
-  const stored = await getLatestStoredSummary();
-  if (!stored) throw new SemanticError("resource_not_found", 404, "No published report");
-  const { period, version, content, generatedAt, metadata } = stored;
-  return { summary: { period, version, content, generatedAt, metadata } };
+// #573: the summary is read through its route, so its 300 s edge policy comes with it.
+export async function readSummary(): Promise<Response> {
+  const { GET } = await import("@/app/api/whats-new/summary/route");
+  return GET(readRequest());
 }
 
 export async function readUpdates(days: number): Promise<Response> {

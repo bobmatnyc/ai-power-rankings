@@ -177,7 +177,7 @@ rows; neither calls the other over HTTP. Anonymous, `GET` only, locale-free.
 - **Caching (#573):** every error response is `Cache-Control: no-store`, so a failed read is
   never kept by a cache. A success is `no-store` too, except for the reads that wrap a
   conventional route (`list_tools`, `get_tool_details`, `recent_tools`, `list_news`,
-  `recent_news`, `get_updates`, `get_editorial`, `get_trends`; `wraps` in the registry). They
+  `recent_news`, `get_updates`, `get_summary`, `get_editorial`, `get_trends`; `wraps` in the registry). They
   send the wrapped route's own `Cache-Control` for the same request, plus its
   `CDN-Cache-Control`, `Vercel-CDN-Cache-Control` and `Vary` when it sets them, read from the
   wrapped response so the two cannot drift. A wrapped route that sends none, or `no-store`
@@ -185,7 +185,7 @@ rows; neither calls the other over HTTP. Anonymous, `GET` only, locale-free.
   string selects its own cache entry. Snapshot and ranking operations (`get_current_board`,
   `list_boards`, `find_tool`, `list_snapshots`, `get_current_snapshot`, `list_entries`,
   `get_entry`, `get_method`, `compare_rank`, `get_evidence`) and `get_tool_profile`,
-  `get_article`, `get_summary` stay `no-store`: the edge cannot be purged on publish, and a
+  `get_article` stay `no-store`: the edge cannot be purged on publish, and a
   snapshot id can disappear on republish.
 
 ### Authentication

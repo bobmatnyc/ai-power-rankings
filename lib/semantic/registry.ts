@@ -21,7 +21,7 @@ import { findTool } from "@/lib/semantic/ops/tools";
 import { type OperationName, ResponseSchemas } from "@/lib/semantic/schemas";
 
 import { getCurrentBoard } from "./ops/current-board";
-import { getSummary, publicResult, readRequest, readUpdates } from "./ops/public-reads";
+import { publicResult, readRequest, readSummary, readUpdates } from "./ops/public-reads";
 
 const slugParam = z.string().min(1).max(300).regex(/^[^/?#]+$/);
 const daysParam = z.coerce.number().int().min(1).max(365).default(7);
@@ -215,7 +215,8 @@ export const OPERATIONS: Readonly<Record<OperationName, Operation>> = {
     summary: "Latest stored monthly summary, with period and version. No generation.",
     input: z.object({}),
     codes: {},
-    handler: getSummary,
+    wraps: "/api/whats-new/summary",
+    read: () => readSummary(),
   }),
   get_editorial: op({
     name: "get_editorial",
