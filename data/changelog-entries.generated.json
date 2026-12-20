@@ -1289,7 +1289,7 @@
   {
     "id": "unreleased-ff77b23d3e2f",
     "version": "Unreleased",
-    "date": "2026-12-20T10:36:59.000Z",
+    "date": "2026-12-20T10:37:00.000Z",
     "dateSource": "commit",
     "section": "Added",
     "scope": "ingestion",
