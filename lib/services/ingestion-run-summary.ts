@@ -13,6 +13,7 @@
 import { loggers } from "@/lib/logger";
 import { INGEST_THRESHOLDS, type QualityAssessment } from "@/lib/services/article-quality.service";
 import type { DiscoveryPassStatsByPass } from "./discovery-pass-funnel"; // #516
+import type { FeedReports } from "./feed-discovery"; // #516
 
 export const RUN_SUMMARY_MSG = "[AutomatedIngestion] Run summary";
 
@@ -126,6 +127,8 @@ export interface IngestionRunCounts {
    * counting failed; never set by emptyRunCounts, so the other fields are unchanged.
    */
   passes?: DiscoveryPassStatsByPass;
+  /** #516: per vendor feed, its status and where its items went (counts only); absent when no feed was read. */
+  feeds?: FeedReports;
 }
 
 /**
