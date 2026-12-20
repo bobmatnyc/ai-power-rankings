@@ -18,10 +18,13 @@ import { compareRank, getEvidence } from "@/lib/semantic/ops/changes";
 import { getEntry, getMethod, listEntries } from "@/lib/semantic/ops/entries";
 import { currentSnapshot, LIST_VALUES, listBoards, listSnapshots } from "@/lib/semantic/ops/lists";
 import { findTool } from "@/lib/semantic/ops/tools";
+import { NextResponse } from "next/server";
+import { type CacheConfig, setCacheHeaders, WHATS_NEW_SUMMARY_CACHE } from "@/lib/api-cache";
+import { carryEdgeHeaders } from "@/lib/semantic/edge-cache";
 import { type OperationName, ResponseSchemas } from "@/lib/semantic/schemas";
 
 import { getCurrentBoard } from "./ops/current-board";
-import { publicResult, readRequest, readSummary, readUpdates } from "./ops/public-reads";
+import { getSummary, publicResult, readRequest, readUpdates } from "./ops/public-reads";
 
 const slugParam = z.string().min(1).max(300).regex(/^[^/?#]+$/);
 const daysParam = z.coerce.number().int().min(1).max(365).default(7);
@@ -65,12 +68,17 @@ export interface Operation<I extends z.ZodObject = z.ZodObject> {
    */
   wraps?: string;
   read?: (input: z.infer<I>) => Promise<Response>;
+  /**
+   * #573: an operation that reads the store itself but is cached like a conventional route:
+   * the edge policy that route also imports, so the two cannot drift.
+   */
+  sharedEdge?: CacheConfig;
 }
 
-type OperationSpec<I extends z.ZodObject> = Omit<Operation<I>, "version" | "method" | "output" | "handler" | "wraps" | "read"> &
+type OperationSpec<I extends z.ZodObject> = Omit<Operation<I>, "version" | "method" | "output" | "handler" | "wraps" | "read" | "sharedEdge"> &
   (
-    | { handler: Operation<I>["handler"]; wraps?: undefined; read?: undefined }
-    | { wraps: string; read: (input: z.infer<I>) => Promise<Response>; handler?: undefined }
+    | { handler: Operation<I>["handler"]; sharedEdge?: CacheConfig; wraps?: undefined; read?: undefined }
+    | { wraps: string; read: (input: z.infer<I>) => Promise<Response>; handler?: undefined; sharedEdge?: undefined }
   );
 
 const op = <I extends z.ZodObject>(o: OperationSpec<I>): Operation<I> => {
@@ -80,7 +88,21 @@ const op = <I extends z.ZodObject>(o: OperationSpec<I>): Operation<I> => {
     output: ResponseSchemas[o.name],
     ...o,
     // #573: a wrapped handler reads `operation.read` at call time and carries its edge headers.
-    handler: o.handler ?? (async (input) => publicResult(await operation.read!(input))),
+    // Only an operation that declares `wraps` or `sharedEdge` ever carries edge headers.
+    handler: o.read
+      ? async (input) => {
+          const response = await operation.read!(input);
+          const body = await publicResult(response);
+          carryEdgeHeaders(body, response);
+          return body;
+        }
+      : o.sharedEdge
+        ? async (input, query) => {
+            const body = await o.handler!(input, query);
+            carryEdgeHeaders(body, setCacheHeaders(new NextResponse(), "", o.sharedEdge));
+            return body;
+          }
+        : o.handler!,
   };
   return operation;
 };
@@ -215,8 +237,8 @@ export const OPERATIONS: Readonly<Record<OperationName, Operation>> = {
     summary: "Latest stored monthly summary, with period and version. No generation.",
     input: z.object({}),
     codes: {},
-    wraps: "/api/whats-new/summary",
-    read: () => readSummary(),
+    handler: getSummary,
+    sharedEdge: WHATS_NEW_SUMMARY_CACHE, // the /api/whats-new/summary route's policy
   }),
   get_editorial: op({
     name: "get_editorial",

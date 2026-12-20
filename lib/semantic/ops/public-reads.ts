@@ -1,5 +1,4 @@
 import { NextRequest } from "next/server";
-import { carryEdgeHeaders } from "../edge-cache";
 import { SemanticError } from "../errors";
 
 /**
@@ -20,15 +19,17 @@ export async function publicResult(response: Response): Promise<Record<string, u
   if (!response.ok) throw new SemanticError("internal_error", 500, "Read failed");
   const body = await response.json();
   if (!body || typeof body !== "object" || Array.isArray(body)) throw new Error("Invalid public read");
-  // #573: the wrapped route's own edge headers, so the semantic read is cached the same way.
-  carryEdgeHeaders(body, response);
   return body;
 }
 
-// #573: the summary is read through its route, so its 300 s edge policy comes with it.
-export async function readSummary(): Promise<Response> {
-  const { GET } = await import("@/app/api/whats-new/summary/route");
-  return GET(readRequest());
+// #573: reads the store directly (no AI key, 404 "No published report"); its edge policy is
+// the route's, through `sharedEdge` in the registry.
+export async function getSummary() {
+  const { getLatestStoredSummary } = await import("@/lib/services/monthly-report.repository");
+  const stored = await getLatestStoredSummary();
+  if (!stored) throw new SemanticError("resource_not_found", 404, "No published report");
+  const { period, version, content, generatedAt, metadata } = stored;
+  return { summary: { period, version, content, generatedAt, metadata } };
 }
 
 export async function readUpdates(days: number): Promise<Response> {

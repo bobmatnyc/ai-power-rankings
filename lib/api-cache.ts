@@ -5,13 +5,19 @@
 
 import { NextResponse } from "next/server";
 
-interface CacheConfig {
+export interface CacheConfig {
   maxAge?: number; // seconds
   sMaxAge?: number; // CDN cache
   staleWhileRevalidate?: number;
   mustRevalidate?: boolean;
   private?: boolean;
 }
+
+/**
+ * The stored What's New summary's edge policy, one definition for `/api/whats-new/summary`
+ * and the semantic `get_summary` (#573), so the two cannot drift.
+ */
+export const WHATS_NEW_SUMMARY_CACHE: CacheConfig = { maxAge: 300, sMaxAge: 300 };
 
 const DEFAULT_CACHE_CONFIG: Record<string, CacheConfig> = {
   // Public data - cache aggressively

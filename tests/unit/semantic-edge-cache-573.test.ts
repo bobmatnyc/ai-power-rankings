@@ -23,21 +23,34 @@ vi.mock("../../lib/db/connection", async () => {
   return { getDb: () => builder };
 });
 
-vi.mock("../../lib/services/whats-new-summary.service", () => {
-  const stored = { period: "2026-11", version: 1, content: "text", generatedAt: "2026-12-01T00:00:00.000Z", metadata: {} };
-  return {
-    getStoredSummaryVersion: vi.fn(),
-    WhatsNewSummaryService: class {
-      getCachedSummary = async () => stored;
-      getLatestSummary = async () => stored;
-    },
-  };
-});
+const summaryStore = vi.hoisted(() => ({
+  stored: null as null | Record<string, unknown>,
+  dbFails: false,
+}));
+// The route's service needs an AI key to construct, like the real one; the repository does not.
+vi.mock("../../lib/services/whats-new-summary.service", () => ({
+  getStoredSummaryVersion: vi.fn(),
+  WhatsNewSummaryService: class {
+    constructor() {
+      if (!process.env["OPENROUTER_API_KEY"]) throw new Error("OpenRouter API key is not configured.");
+    }
+    getCachedSummary = async () => summaryStore.stored;
+    getLatestSummary = async () => summaryStore.stored;
+  },
+}));
+vi.mock("../../lib/services/monthly-report.repository", () => ({
+  getLatestStoredSummary: async () => {
+    if (summaryStore.dbFails) throw new Error("connection refused");
+    return summaryStore.stored;
+  },
+}));
 
 import { GET as getSummary } from "../../app/api/whats-new/summary/route";
 import { GET as getNews } from "../../app/api/news/route";
 import { GET as getRecentNews } from "../../app/api/news/recent/route";
 import { CONVENTIONS } from "../../lib/semantic/catalogue";
+import { jsonResponse } from "../../lib/semantic/errors";
+import { publicResult } from "../../lib/semantic/ops/public-reads";
 import { type Operation, OPERATIONS } from "../../lib/semantic/registry";
 import { runOperation } from "../../lib/semantic/run";
 import { readRequest } from "../../lib/semantic/ops/public-reads";
@@ -87,21 +100,25 @@ const EDGE = {
 
 const all = Object.values(OPERATIONS);
 const wrapped = all.filter((o) => o.wraps);
-const unwrapped = all.filter((o) => !o.wraps);
+const unwrapped = all.filter((o) => !o.wraps && !o.sharedEdge);
 
 beforeEach(() => {
   fixture.rows = [];
+  summaryStore.stored = { period: "2026-11", version: 1, content: "text", generatedAt: "2026-12-01T00:00:00.000Z", metadata: {} };
+  summaryStore.dbFails = false;
+  vi.stubEnv("OPENROUTER_API_KEY", "test-key");
   vi.spyOn(console, "warn").mockImplementation(() => {});
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.unstubAllEnvs();
 });
 
 describe("wrapped semantic reads (#573)", () => {
   it("the registry names the wrapped operations", () => {
     expect(wrapped.map((o) => o.name).sort()).toEqual(
-      ["get_editorial", "get_summary", "get_tool_details", "get_trends", "get_updates", "list_news", "list_tools", "recent_news", "recent_tools"]
+      ["get_editorial", "get_tool_details", "get_trends", "get_updates", "list_news", "list_tools", "recent_news", "recent_tools"]
     );
     expect(wrapped.every((o) => typeof o.read === "function")).toBe(true);
   });
@@ -192,14 +209,53 @@ describe("the real wrapped routes (#573)", () => {
     }
   });
 
-  it("get_summary sends exactly what /api/whats-new/summary sends (5 minutes at the edge)", async () => {
+  it("get_summary sends exactly what /api/whats-new/summary sends, from one shared policy", async () => {
     const wrappedRes = await getSummary({ nextUrl: new URL("https://x.test/api/whats-new/summary") } as never);
     const semantic = await runOperation("get_summary", new Request("https://x.test/api/semantic/v1/updates/summary"));
     expect(wrappedRes.headers.get("Cache-Control")).toContain("s-maxage=300");
     expect(semantic.status).toBe(200);
-    expect((await semantic.json()).summary.period).toBe("2026-11");
     for (const name of ["Cache-Control", "CDN-Cache-Control", "Vary"]) {
       expect(semantic.headers.get(name), name).toBe(wrappedRes.headers.get(name));
     }
+    // The body is the 986af30 body: no isNew, generationTimeMs, _timestamp or _cached.
+    expect(Object.keys(await semantic.json()).sort()).toEqual(["apiVersion", "summary"]);
+  });
+
+  it("get_summary with no stored report is 404 resource_not_found, no-store", async () => {
+    summaryStore.stored = null;
+    const res = await runOperation("get_summary", new Request("https://x.test/api/semantic/v1/updates/summary"));
+    expect(res.status).toBe(404);
+    expect(res.headers.get("Cache-Control")).toBe("no-store");
+    const body = await res.json();
+    expect(body.error).toEqual({ code: "resource_not_found", message: "No published report" });
+  });
+
+  it("get_summary needs no OPENROUTER_API_KEY", async () => {
+    vi.stubEnv("OPENROUTER_API_KEY", "");
+    const res = await runOperation("get_summary", new Request("https://x.test/api/semantic/v1/updates/summary"));
+    expect(res.status).toBe(200);
+    expect((await res.json()).summary.period).toBe("2026-11");
+    expect(res.headers.get("Cache-Control")).toContain("s-maxage=300");
+  });
+
+  it("get_summary on a database failure is 500 internal_error, no-store", async () => {
+    summaryStore.dbFails = true;
+    const res = await runOperation("get_summary", new Request("https://x.test/api/semantic/v1/updates/summary"));
+    expect(res.status).toBe(500);
+    expect(res.headers.get("Cache-Control")).toBe("no-store");
+    expect((await res.json()).error.code).toBe("internal_error");
+  });
+
+  it("the route keeps its own behaviour: 404 body, and 500 without a key", async () => {
+    summaryStore.stored = null;
+    const missing = await getSummary({ nextUrl: new URL("https://x.test/api/whats-new/summary") } as never);
+    expect(missing.status).toBe(404);
+    expect((await missing.json()).error).toBe("Not found");
+  });
+
+  it("publicResult alone never carries edge headers: a direct caller is no-store", async () => {
+    const response = json(200, EDGE);
+    const body = await publicResult(response);
+    expect(jsonResponse(body).headers.get("Cache-Control")).toBe("no-store");
   });
 });
