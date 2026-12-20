@@ -7,7 +7,7 @@
  * network, no database and no paid call.
  * What: `replayRun` takes one run of tests/fixtures/discovery-replay-516.json and applies either
  * logic. OLD is the pre-#516 selection, written out here: index-page rule, coding-scope rule on
- * recency-only results (title only: the snippet is not in the fixture), the freshness gate, a
+ * recency-only results on title and snippet (the snippet is not in the fixture; see replayRun), the freshness gate, a
  * raw-URL rejected memory, and the page date read only at insert. NEW calls the shipped
  * functions: prefilterCandidates, dedupeByIdentity, RejectedUrlMemory and stalePageDate. Drops
  * the fixture cannot recompute (a URL already ingested, a semantic duplicate) are taken as
@@ -60,6 +60,13 @@ export interface ReplayResult {
   previouslyRejected: number;
   previouslyRejectedReassessed: number;
   llmCalls: { quality: number; analysis: number };
+  /**
+   * Paid calls. `search`: one per recorded pass, identical for both logics (the replay does not change
+   * what a pass asks). `extractMax`: a ceiling on Tavily Extract calls, taking every candidate that reaches
+   * content prep as lacking a usable search snippet (snippet length is not recorded). The page-date probe is a
+   * plain HTTP GET and is not counted: it calls no paid provider.
+   */
+  paid: { search: number; extractMax: number };
   /** Rows dropped before assessment by the coding-scope rule (recorded scores where the run assessed them). */
   scopeDrops: ReplayRow[];
   /** Rows the replay assessed, for the caller's own checks. */
@@ -118,9 +125,8 @@ export function replayRun(runIndex: number, logic: ReplayLogic, runs: readonly R
   const note = (rows: readonly ReplayRow[], stage: string): void => rows.forEach((r) => droppedBy.set(r, stage));
 
   // 1. Index pages and the coding-scope rule.
-  // The fixture has no snippets. A recency result is scope-checked on its snippet too, so its recorded
-  // outcome stands in for that evidence: recorded as dropped off-topic = no snippet match (OLD drops it);
-  // recorded as anything else = the snippet matched (OLD and NEW keep it, the rule being a superset).
+  // OLD read the snippet for a recency result; the fixture has none, so the recorded outcome stands in for
+  // that evidence: recorded as dropped off-topic = no snippet match; anything else = the snippet matched.
   const snippetMatched = (row: ReplayRow): boolean => row.discoveredVia === "recency" && row.outcome !== "skipped_off_topic";
   let kept: ReplayRow[];
   if (logic === "old") {
@@ -143,13 +149,13 @@ export function replayRun(runIndex: number, logic: ReplayLogic, runs: readonly R
     const out = prefilterCandidates(run.candidates, TOOL_NAMES);
     counts.droppedIndexPage = out.dropped.filter((d) => d.outcome === "skipped_index_page").length;
     note(out.dropped.filter((d) => d.outcome === "skipped_index_page").map((d) => d.item), "index_page");
-    const offTopic = out.dropped.filter((d) => d.outcome === "skipped_off_topic" && !snippetMatched(d.item));
+    // #516: the new rule reads title and URL words only; the snippet no longer rescues a recency item.
+    const offTopic = out.dropped.filter((d) => d.outcome === "skipped_off_topic");
     for (const drop of offTopic) scopeDrops.push(drop.item);
     note(offTopic.map((d) => d.item), "scope");
     counts.droppedOffTopic = scopeDrops.length;
     const dropped = new Set(out.dropped.map((d) => d.item));
-    const rescued = new Set(out.dropped.filter((d) => d.outcome === "skipped_off_topic" && snippetMatched(d.item)).map((d) => d.item));
-    kept = run.candidates.filter((row) => !dropped.has(row) || rescued.has(row));
+    kept = run.candidates.filter((row) => !dropped.has(row));
   }
 
   // 2. Freshness gate on the provider date (unchanged).
@@ -223,6 +229,7 @@ export function replayRun(runIndex: number, logic: ReplayLogic, runs: readonly R
     previouslyRejected,
     previouslyRejectedReassessed,
     llmCalls: { quality: assessedRows.length, analysis },
+    paid: { search: new Set(run.candidates.map((row) => row.pass)).size, extractMax: assessedRows.length },
     scopeDrops,
     assessedRows,
     droppedBy,
@@ -239,7 +246,7 @@ export function renderReplay(runs: readonly ReplayRun[] = FIXTURE_RUNS): string 
   const lines: string[] = [];
   runs.forEach((run, index) => {
     lines.push(`run ${run.runId} (${run.runDate})`);
-    lines.push("  logic  candidates assessed rel<5 unknown median  prevRej reassessed llm(quality+analysis)");
+    lines.push("  logic  candidates assessed rel<5 unknown median  prevRej reassessed llm(quality+analysis) search extract(max)");
     for (const logic of ["old", "new"] as const) {
       const r = replayRun(index, logic, runs);
       lines.push(
@@ -247,7 +254,7 @@ export function renderReplay(runs: readonly ReplayRun[] = FIXTURE_RUNS): string 
           r.unknownAssessed
         ).padStart(7)} ${r.medianRelevance.padEnd(7)} ${String(r.previouslyRejected).padStart(7)} ${String(r.previouslyRejectedReassessed).padStart(10)} ${r.llmCalls.quality}+${r.llmCalls.analysis}=${
           r.llmCalls.quality + r.llmCalls.analysis
-        }`
+        } ${String(r.paid.search).padStart(14)} ${String(r.paid.extractMax).padStart(11)}`
       );
     }
     const dropped = replayRun(index, "new", runs).scopeDrops;
@@ -261,6 +268,14 @@ export function renderReplay(runs: readonly ReplayRun[] = FIXTURE_RUNS): string 
       lines.push(`    - [${row.pass}] ${bucket(row)} | ${score} | ${row.sourceHost} | ${row.title.slice(0, 64)}`);
     }
     const result = replayRun(index, "new", runs);
+    const oldResult = replayRun(index, "old", runs);
+    lines.push("  recency items (old -> new; A = assessed, - = not assessed):");
+    for (const row of run.candidates.filter((r) => r.discoveredVia === "recency")) {
+      const score = row.relevance !== null ? `rel ${row.relevance}` : isPassed(row) ? "bound >=7" : `outcome ${row.outcome}`;
+      lines.push(
+        `    ${oldResult.assessedRows.includes(row) ? "A" : "-"} -> ${result.assessedRows.includes(row) ? "A" : "-"} ${score.padEnd(22)} ${row.title.slice(0, 66)}`
+      );
+    }
     const lost = run.candidates.filter((row) => (isPassed(row) || row.outcome === "ingested") && result.droppedBy.has(row));
     lines.push(`  ingested or passed quality in the run, dropped by the new logic: ${lost.length}`);
     for (const row of lost) lines.push(`    - ${row.outcome} | dropped by ${result.droppedBy.get(row)} | ${row.sourceHost} | ${row.title.slice(0, 64)}`);
