@@ -43,6 +43,8 @@ vi.mock("../../lib/db/connection", () => ({
 }));
 
 import { AutomatedIngestionService } from "../../lib/services/automated-ingestion.service";
+import { loggers } from "../../lib/logger";
+import { REJECTED_CANDIDATES_MSG } from "../../lib/services/rejected-candidate-log";
 
 const HOUR = 60 * 60 * 1000;
 function candidate(url: string, title = "Vendor ships a coding agent release") {
@@ -176,5 +178,21 @@ describe("one URL identity in the daily pipeline (#516)", () => {
 
     expect(assessed(batchAssess)).toEqual([REJECTED_RAW]);
     expect(result.persistedRunCounts?.intake).toMatchObject({ rejectedMemoryReadFailed: true, previouslyRejectedQuality: 0 });
+  });
+
+  it("logs one Rejected candidates line with title, host, pass, scores and reason, and no URL path (#516 point 8)", async () => {
+    const warn = vi.spyOn(loggers.api, "warn");
+    const { service } = setup([candidate("https://a.example/secret-path/coding-agent-news", "Coding agent news")]);
+
+    await service.runDailyDiscovery({ days: 14 });
+
+    const lines = warn.mock.calls.filter((c) => c[0] === REJECTED_CANDIDATES_MSG);
+    expect(lines).toHaveLength(1);
+    const payload = lines[0]?.[1] as { rejectedCandidates: Array<Record<string, unknown>>; omitted: number };
+    expect(payload.rejectedCandidates).toEqual([
+      expect.objectContaining({ title: "Coding agent news", host: "a.example", outcome: "quality", reason: "both_low", relevance: 3, average: 3 }),
+    ]);
+    expect(JSON.stringify(payload)).not.toContain("secret-path");
+    warn.mockRestore();
   });
 });

@@ -84,6 +84,7 @@ import { loggers } from "@/lib/logger";
 // #516: one URL identity for the in-run dedup, the duplicate-article check and the rejected-URL memory.
 import { dedupeByIdentity, stripUserinfo, UrlIdentityIndex } from "./url-identity";
 import { gateStalePages } from "./page-date-gate"; // #516
+import { logRejectedCandidates } from "./rejected-candidate-log"; // #516
 
 // Unified search result type
 type SearchResult = BraveSearchResult | TavilySearchResult;
@@ -1128,6 +1129,7 @@ export class AutomatedIngestionService {
       ]);
       // #172: logged after the race settles, so it runs once and before the route answers.
       logRunSummary({ ...result, dryRun: isDryRun }, runCounts);
+      logRejectedCandidates(result.candidateOutcomes); // #516
       return result;
     } catch (error) {
       const errorMsg = error instanceof Error ? error.message : "Unknown pipeline error";
