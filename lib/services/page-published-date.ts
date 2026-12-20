@@ -78,3 +78,26 @@ export function extractPagePublishedDate(html: string): PagePublishedDate | null
   if (first && days.size === 1) return { value: first.toISOString(), strength: "time_element" };
   return null;
 }
+
+const MS_PER_DAY = 86_400_000;
+/** Mirrors FUTURE_SKEW_MS in published-date-resolver.ts: a later date is a bad extraction, not a date. */
+const FUTURE_SKEW_MS = MS_PER_DAY;
+
+/**
+ * Why: #516 — five stale openai.com pages passed the quality LLM on 2026-12-19 and were refused
+ * only at insert, after the analysis call, because the page date was read only there.
+ * What: The ISO page date when the page states a `structured` date that is in the past and
+ * older than `windowDays`, else null. Only a structured date: at insert it outranks the LLM's
+ * date, so refusing on it here decides what insert would decide. A `<time>` element date, an
+ * unreadable page (PAGE_DATE_UNAVAILABLE), no date and a future date all return null, and the
+ * candidate goes on as before.
+ * Test: `tests/unit/page-date-gate-516.test.ts`.
+ */
+export function stalePageDate(signal: PageDateSignal, nowMs: number, windowDays: number): string | null {
+  if (signal === null || signal === PAGE_DATE_UNAVAILABLE || signal.strength !== "structured") return null;
+  const ms = new Date(signal.value).getTime();
+  if (Number.isNaN(ms)) return null;
+  const ageMs = nowMs - ms;
+  if (ageMs < -FUTURE_SKEW_MS) return null;
+  return ageMs > windowDays * MS_PER_DAY ? signal.value : null;
+}

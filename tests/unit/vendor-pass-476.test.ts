@@ -105,7 +105,8 @@ describe("daily Tavily discovery passes (#476)", () => {
 
   it("recency and primary request bodies are unchanged", async () => {
     const { raw } = await dailyTavilyBodies();
-    const primaryQuery = buildToolAnchoredQueries(TOOL_NAMES, NOW, 2)[0];
+    // #516: one rotated query with the vendor pass on, so the slot advances by 1 a day.
+    const primaryQuery = buildToolAnchoredQueries(TOOL_NAMES, NOW, 1)[0];
     const common = {
       api_key: "test-key",
       query: primaryQuery,

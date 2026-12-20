@@ -184,6 +184,8 @@ function pipeline(analyzer: unknown) {
       identifyNewEntities: () => ({ newTools: [], newCompanies: [] }),
     },
   });
+  // #516: the page-date check before assessment would fetch the candidate page; this test has no network.
+  Object.defineProperty(ingestion, "probePageDate", { value: async () => "unavailable" });
   Object.defineProperty(ingestion, "getCurrentState", {
     value: async () => ({ currentRankings: [], existingTools: [], existingCompanies: [] }),
   });

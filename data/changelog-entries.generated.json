@@ -99,6 +99,17 @@
     "changeType": "fix"
   },
   {
+    "id": "unreleased-d6c8aab055bd",
+    "version": "Unreleased",
+    "date": "2026-12-20T09:56:24.000Z",
+    "dateSource": "commit",
+    "section": "Fixed",
+    "scope": "ingestion",
+    "title": "daily discovery stops paying to assess off-topic, repeated and stale candidates (#516)",
+    "description": "daily discovery stops paying to assess off-topic, repeated and stale candidates (#516). (1) The coding-scope rule now runs on every discovery pass: a candidate reaches the assessor only when its title or URL words name a tracked tool or an AI-coding term, or its host is a tool vendor domain. The snippet is never read, so a recency item whose title is general business news no longer passes on a snippet match (14 such items scored 0-3 on 12-18 and 12-19). (2) The tool query rotation reaches every group: with the vendor pass on, the recency and primary passes no longer skip every second group when the group count is even. (3) One URL identity (fragment, tracking and referral parameters, `src`/`cmid`/`hl`, trailing slash, a conservative locale prefix and userinfo ignored; `?id=` and `?p=` kept) serves the in-run dedup, the duplicate-article check and the rejected-URL memory. The same article published under two dates and a locale path (the JetBrains `/blog/2026/12/15/` and `/zh-hans/blog/2026/12/16/` pair) is one article; a date-shifted slug merges only when the locale prefix differs, so a daily column keeps every issue. An archived article blocks its own re-ingestion. (4) A page whose own structured date is outside the freshness window is rejected before any quality or analysis call, later runs skip it, and the fetched page is reused at insert. The read contacts public hosts only, checked on every redirect hop, stops at 2 MB and skips blocked domains; a refused read keeps the candidate and counts in `pageDateUnreadable`. (5) Tavily Extract no longer retries a 400 `Invalid URL format` and sends no URL userinfo. (6) The Run summary and persisted run counts gain per-pass `vendorDomain`, `namesTrackedTool`, `a2Denominator`, `staleBeforeAssessment`, `staleAtInsert`, plus `previouslyRejectedQuality`, `previouslyRejectedStale`, `rememberedByIdentityOnly` and `previouslyRejectedReassessed`; a second log line, `Rejected candidates`, lists up to 40 rejected candidates (title, host, pass, scores, reason). Tests: `tests/unit/discovery-rotation-516.test.ts`, `url-identity-516.test.ts`, `url-identity-pipeline-516.test.ts`, `coding-scope-all-passes-516.test.ts`, `page-date-gate-516.test.ts`, `public-page-fetch-516.test.ts`, `check-duplicates-identity-516.test.ts`, `rejected-candidate-log-516.test.ts`, `discovery-replay-516.test.ts` (#516)",
+    "changeType": "fix"
+  },
+  {
     "id": "unreleased-19855d8a2c67",
     "version": "Unreleased",
     "date": "2026-12-13T15:40:52.000Z",

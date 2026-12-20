@@ -9,14 +9,15 @@
  * was rejected.
  * What: two pure rules, run on the merged results before any LLM call.
  * `indexPageRule` drops listing pages from every pass. The coding-scope rule
- * drops a result only the recency pass returned when its title and snippet
- * name no tracked tool and no AI-coding term. A result a window pass also
- * returned (`alsoInWindowPass`, set by the Tavily merge) and every window or
- * vendor result are left to the scorer. Each drop carries its own reason so the
- * caller records it in candidate_outcomes.
+ * (#516: every pass, not only recency) drops a result unless its title or URL names
+ * a tracked tool or an AI-coding term, or its host is a vendor domain. The snippet is
+ * not read: a snippet that names a coding term made general business news pass the
+ * recency rule (#516). Each drop carries its
+ * own reason so the caller records it in candidate_outcomes.
  * Test: `tests/unit/candidate-prefilter-537.test.ts`.
  */
 
+import { TOOL_VENDOR_DOMAINS } from "./discovery-domains"; // #516
 import { isAmbiguousToolName, searchTermsFor } from "./discovery-queries";
 
 /** Why `indexPageRule` classed a result as a listing page, not an article. */
@@ -38,12 +39,13 @@ export interface PrefilterCandidate {
   description?: string;
   content?: string;
   discoveredVia?: "recency" | "window";
-  /** #537: a window pass also returned this URL; the off-topic rule skips it. */
+  /** #537: set by the Tavily merge. #516: no longer read; the scope rule applies to every pass. */
   alsoInWindowPass?: boolean;
 }
 
 export type PrefilterOutcome = "skipped_index_page" | "skipped_off_topic";
-export const OFF_TOPIC_REASON = "recency_not_coding_scoped";
+// #516: the rule applies to every pass now, so the reason no longer says "recency".
+export const OFF_TOPIC_REASON = "not_coding_scoped";
 
 /** Words a site uses as the title or path of a section front page. Lowercase. */
 const SECTION_WORDS: ReadonlySet<string> = new Set([
@@ -228,20 +230,21 @@ function phrasePattern(phrases: readonly string[], flags: string): RegExp | null
   return new RegExp(`(?<![\\w])(?:${clean.map(escapeRegExp).join("|")})(?![\\w])`, flags);
 }
 
+type ScopeText = Pick<PrefilterCandidate, "title" | "description" | "content">;
+
 /**
- * Why: #537 — the recency pass must keep tracked-tool news ("Cursor 3.0") and
- * drop general AI business news, using only what discovery returned.
- * What: Builds a predicate over title, description and snippet. It is true when
- * the text names an AI-coding term, a tracked tool by a phrase the discovery
- * queries use (`searchTermsFor`), a tracked name written as a capitalised
- * proper noun ("Cursor ships ..."), or a tracked name followed by a version
- * ("Warp 2.0"). A name in COMMON_WORD_TOOL_NAMES matches bare only as the
- * first word of the title or before a TOOL_NEWS_VERBS verb (#537).
+ * Why: #516 A2 needs "names a tracked tool" counted apart from "names an AI-coding term",
+ * and the scope rule needs their union.
+ * What: Builds two predicates over title, description and snippet: `namesTool` (a tracked
+ * tool by a phrase the discovery queries use, a capitalised proper noun, a name with a
+ * version, or a common-word name as the title's first word or before a release verb) and
+ * `codingTerm` (a generic AI-coding term).
  * Test: `buildCodingScopeMatcher` cases in tests/unit/candidate-prefilter-537.test.ts.
  */
-export function buildCodingScopeMatcher(
-  toolNames: readonly string[]
-): (candidate: Pick<PrefilterCandidate, "title" | "description" | "content">) => boolean {
+export function buildScopeClassifier(toolNames: readonly string[]): {
+  namesTool: (candidate: ScopeText) => boolean;
+  codingTerm: (candidate: ScopeText) => boolean;
+} {
   const phrases = new Set<string>();
   const bareNames = new Set<string>();
   const commonNames = new Set<string>(); // #537
@@ -269,16 +272,52 @@ export function buildCodingScopeMatcher(
       ? new RegExp(`(?<![\\w])(?:${commonAlternation})\\s+(?:${TOOL_NEWS_VERBS})(?![\\w])`)
       : null;
 
-  return (candidate) => {
-    const text = [candidate.title, candidate.description, candidate.content]
+  const textOf = (candidate: ScopeText): string =>
+    [candidate.title, candidate.description, candidate.content]
       .filter((t): t is string => typeof t === "string")
       .join("\n");
-    if (text.length === 0) return false;
-    if ([CODING_TERMS, toolPhrase, bareName, versioned, commonVerb].some((pattern) => pattern?.test(text) ?? false)) {
-      return true;
-    }
-    return typeof candidate.title === "string" && (commonLead?.test(candidate.title.trim()) ?? false);
+
+  return {
+    namesTool: (candidate) => {
+      const text = textOf(candidate);
+      if (text.length === 0) return false;
+      if ([toolPhrase, bareName, versioned, commonVerb].some((pattern) => pattern?.test(text) ?? false)) return true;
+      return typeof candidate.title === "string" && (commonLead?.test(candidate.title.trim()) ?? false);
+    },
+    codingTerm: (candidate) => CODING_TERMS.test(textOf(candidate)),
   };
+}
+
+/**
+ * Why: #537 — the recency pass must keep tracked-tool news ("Cursor 3.0") and
+ * drop general AI business news, using only what discovery returned.
+ * What: A predicate over title, description and snippet that is true when the text names an
+ * AI-coding term or a tracked tool (see buildScopeClassifier).
+ * Test: `buildCodingScopeMatcher` cases in tests/unit/candidate-prefilter-537.test.ts.
+ */
+export function buildCodingScopeMatcher(toolNames: readonly string[]): (candidate: ScopeText) => boolean {
+  const { namesTool, codingTerm } = buildScopeClassifier(toolNames);
+  return (candidate) => codingTerm(candidate) || namesTool(candidate);
+}
+
+/** #516: the URL as words (`/index/gpt-5-6` becomes `index gpt 5 6`), so the scope matcher can read a slug. */
+function urlWords(url: string): string {
+  try {
+    const parsed = new URL(url);
+    return decodeURIComponent(`${parsed.hostname} ${parsed.pathname}`).replace(/[-_/.]+/g, " ").trim();
+  } catch {
+    return "";
+  }
+}
+
+/** #516: true when the URL's host is a vendor first-party domain (or a subdomain of one). */
+export function isVendorHost(url: string): boolean {
+  try {
+    const host = new URL(url).hostname.toLowerCase();
+    return TOOL_VENDOR_DOMAINS.some((domain) => hostIs(host, domain));
+  } catch {
+    return false;
+  }
 }
 
 export interface PrefilterDrop<T> {
@@ -288,32 +327,63 @@ export interface PrefilterDrop<T> {
   reason: string;
 }
 
+/** #516: one candidate the scope rule evaluated, with the two signals A2 counts. */
+export interface ScopeEvaluation<T> {
+  item: T;
+  vendorDomain: boolean;
+  namesTrackedTool: boolean;
+}
+
 /**
  * Why: #537 — both rules must run before any LLM call and every drop must be
- * recorded, never lost.
- * What: Splits `items` into `kept` and `dropped`, both in input order. The
- * index-page rule applies to every item; the coding-scope rule only to items
- * tagged `recency` that no window pass also returned. Pure: the caller records
- * outcomes and counts.
- * Test: `prefilterCandidates` cases in tests/unit/candidate-prefilter-537.test.ts.
+ * recorded, never lost. #516: the 2026-12-19 run assessed 18 candidates and 11 scored below
+ * 5 on relevance; primary and vendor results were never scope-checked.
+ * What: Splits `items` into `kept` and `dropped`, both in input order. The index-page rule
+ * applies to every item. The coding-scope rule applies to every item that passes it: kept
+ * when the title or URL words name a tracked tool or an AI-coding term (the snippet is never
+ * read, for any pass), or the host is a vendor domain. A vendor host is kept without a text match
+ * because the vendor pass and the vendor domain list exist to feed the scorer first-party
+ * pages. Fail open: if the scope rule throws for an item, the item is kept and counted in
+ * `scopeErrors`. `evaluated` lists each item the scope rule saw, for the per-pass A2 counts.
+ * Test: `prefilterCandidates` cases in tests/unit/candidate-prefilter-537.test.ts and
+ * tests/unit/coding-scope-all-passes-516.test.ts.
  */
 export function prefilterCandidates<T extends PrefilterCandidate>(
   items: readonly T[],
   toolNames: readonly string[]
-): { kept: T[]; dropped: Array<PrefilterDrop<T>> } {
-  const isCodingScoped = buildCodingScopeMatcher(toolNames);
+): { kept: T[]; dropped: Array<PrefilterDrop<T>>; evaluated: Array<ScopeEvaluation<T>>; scopeErrors: number } {
   const kept: T[] = [];
   const dropped: Array<PrefilterDrop<T>> = [];
+  const evaluated: Array<ScopeEvaluation<T>> = [];
+  let scopeErrors = 0;
+  let classifier: ReturnType<typeof buildScopeClassifier> | null = null;
+  try {
+    classifier = buildScopeClassifier(toolNames);
+  } catch {
+    classifier = null; // every item below counts as a scope error and is kept
+  }
   for (const item of items) {
     const rule = indexPageRule(item);
     if (rule) {
       dropped.push({ item, outcome: "skipped_index_page", reason: rule });
-    } else if (item.discoveredVia === "recency" && item.alsoInWindowPass !== true && !isCodingScoped(item)) {
-      // #537: recency-only; a URL a window pass also returned goes to the scorer.
-      dropped.push({ item, outcome: "skipped_off_topic", reason: OFF_TOPIC_REASON });
-    } else {
+      continue;
+    }
+    try {
+      if (!classifier) throw new Error("scope classifier unavailable");
+      const vendorDomain = typeof item.url === "string" && isVendorHost(item.url);
+      // #516: title and URL words only, for every pass. The recency snippet is no longer read: a
+      // 2026-12-18/19 replay kept 14 business-news items on a snippet match, all scoring 0-3.
+      const text: ScopeText = {
+        title: [item.title, typeof item.url === "string" ? urlWords(item.url) : ""].filter(Boolean).join("\n"),
+      };
+      const namesTrackedTool = classifier.namesTool(text);
+      evaluated.push({ item, vendorDomain, namesTrackedTool });
+      if (vendorDomain || namesTrackedTool || classifier.codingTerm(text)) kept.push(item);
+      else dropped.push({ item, outcome: "skipped_off_topic", reason: OFF_TOPIC_REASON });
+    } catch {
+      scopeErrors++;
       kept.push(item);
     }
   }
-  return { kept, dropped };
+  return { kept, dropped, evaluated, scopeErrors };
 }

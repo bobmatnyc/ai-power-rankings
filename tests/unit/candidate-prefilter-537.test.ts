@@ -210,7 +210,8 @@ describe("replay of the 2026-12-05 and 2026-12-08 index pages (#537 AC2)", () =>
 });
 
 describe("prefilterCandidates (#537)", () => {
-  it("applies the coding-scope rule to recency-only candidates, and the index rule to every pass", () => {
+  // #516: the coding-scope rule applies to every pass, a recency URL a window pass also returned included.
+  it("applies the coding-scope rule to every pass, and the index rule to every pass", () => {
     const items = [
       { url: "https://a.example/1", title: OFF_TOPIC_TITLE, discoveredVia: "recency" as const },
       { url: "https://a.example/2", title: OFF_TOPIC_TITLE, discoveredVia: "window" as const },
@@ -223,11 +224,13 @@ describe("prefilterCandidates (#537)", () => {
 
     const { kept, dropped } = prefilterCandidates(items, TOOL_NAMES);
 
-    expect(kept.map((k) => k.url)).toEqual(["https://a.example/2", "https://a.example/5", "https://a.example/6"]);
+    expect(kept.map((k) => k.url)).toEqual(["https://a.example/5"]);
     expect(dropped.map((d) => [d.item.url, d.outcome, d.reason])).toEqual([
-      ["https://a.example/1", "skipped_off_topic", "recency_not_coding_scoped"],
+      ["https://a.example/1", "skipped_off_topic", "not_coding_scoped"],
+      ["https://a.example/2", "skipped_off_topic", "not_coding_scoped"],
       ["https://a.example/3", "skipped_index_page", "archive_title"],
       ["https://a.example/4", "skipped_index_page", "archive_title"],
+      ["https://a.example/6", "skipped_off_topic", "not_coding_scoped"],
     ]);
   });
 });
@@ -286,7 +289,7 @@ const RUN_DROPS = {
   primary: [
     result("primary-archive", ARCHIVE_TITLE, ON_TOPIC),
     { ...result("primary-home", "Anthropic", ON_TOPIC), url: "https://www.anthropic.com/" },
-    // A window-pass item the coding-scope rule must leave to the scorer.
+    // #516: a window-pass item outside the coding scope is dropped like a recency one.
     result("primary-window-off", OFF_TOPIC_TITLE, OFF_TOPIC),
   ],
 };
@@ -347,26 +350,24 @@ describe("daily run with the prefilter (#537)", () => {
     const run = await service.runDailyDiscovery({ days: 14 });
 
     const scored = batchAssess.mock.calls.flatMap((c) => c[0].map((a) => a.url));
-    expect(scored.sort()).toEqual([
-      "https://primary-window-off.example.com/story",
-      "https://recency-cognition.example.com/story",
-    ]);
+    expect(scored.sort()).toEqual(["https://recency-cognition.example.com/story"]);
 
     const outcomes = run.candidateOutcomes.map((o) => [o.url, o.discoveredVia, o.outcome, o.reason]);
     expect(outcomes).toEqual(
       expect.arrayContaining([
-        ["https://recency-off.example.com/story", "recency", "skipped_off_topic", "recency_not_coding_scoped"],
+        ["https://recency-off.example.com/story", "recency", "skipped_off_topic", "not_coding_scoped"],
+        ["https://primary-window-off.example.com/story", "window", "skipped_off_topic", "not_coding_scoped"],
         ["https://primary-archive.example.com/story", "window", "skipped_index_page", "archive_title"],
         ["https://www.anthropic.com/", "window", "skipped_index_page", "homepage"],
       ])
     );
 
     const summary = warn.mock.calls.find((c) => c[0] === RUN_SUMMARY_MSG)?.[1] as Record<string, unknown>;
-    expect(summary.droppedOffTopic).toBe(1);
+    expect(summary.droppedOffTopic).toBe(2);
     expect(summary.droppedIndexPage).toBe(2);
     const passes = summary.passes as Record<string, Record<string, number>>;
     expect(passes.recency).toMatchObject({ discovered: 2, droppedOffTopic: 1, droppedIndexPage: 0, candidates: 1, rejected: 1 });
-    expect(passes.primary).toMatchObject({ discovered: 3, droppedOffTopic: 0, droppedIndexPage: 2, candidates: 1, rejected: 1 });
+    expect(passes.primary).toMatchObject({ discovered: 3, droppedOffTopic: 1, droppedIndexPage: 2, candidates: 0, rejected: 0 });
     for (const stage of ["droppedOffTopic", "droppedIndexPage"]) {
       const sum = Object.values(passes).reduce((total, p) => total + p[stage], 0);
       expect(sum, stage).toBe(summary[stage]);
@@ -378,7 +379,7 @@ describe("daily run with the prefilter (#537)", () => {
     expect(persisted["passes"]).toEqual(summary.passes);
   });
 
-  it("sends an off-topic URL the primary pass also returned to the scorer, still tagged recency", async () => {
+  it("drops an off-topic URL the primary pass also returned, still tagged recency (#516)", async () => {
     fakeTavily(RUN_OVERLAP);
     const warn = vi.spyOn(loggers.api, "warn");
     const { service, batchAssess } = newService();
@@ -386,11 +387,11 @@ describe("daily run with the prefilter (#537)", () => {
     const run = await service.runDailyDiscovery({ days: 14 });
 
     const scored = batchAssess.mock.calls.flatMap((c) => c[0].map((a) => a.url));
-    expect(scored).toEqual(["https://both-off.example.com/story"]);
+    expect(scored).toEqual([]);
     const outcomes = run.candidateOutcomes.map((o) => [o.url, o.discoveredVia, o.outcome]);
-    expect(outcomes).toEqual([["https://both-off.example.com/story", "recency", "quality_rejected"]]);
+    expect(outcomes).toEqual([["https://both-off.example.com/story", "recency", "skipped_off_topic"]]);
     const summary = warn.mock.calls.find((c) => c[0] === RUN_SUMMARY_MSG)?.[1] as Record<string, unknown>;
-    expect(summary.droppedOffTopic).toBe(0);
+    expect(summary.droppedOffTopic).toBe(1);
   });
 
   it("records social, section-front and slugless-root drops as index pages, and scores the article", async () => {

@@ -142,7 +142,7 @@ describe("daily pipeline - duplicate source URL (#476)", () => {
   it("skips the trailing-slash variant before scoring or ingest", async () => {
     db.storedSourceUrls.push(STORED);
     const ingestArticle = vi.fn();
-    const { service, batchAssess } = newService([candidate(VARIANT, "Agent ships release")], ingestArticle);
+    const { service, batchAssess } = newService([candidate(VARIANT, "Coding agent ships release")], ingestArticle);
 
     const result = await service.runDailyDiscovery({ maxArticles: 5 });
 
@@ -158,7 +158,7 @@ describe("daily pipeline - duplicate source URL (#476)", () => {
       return { id: "article-2", rankingChangesApplied: 0 };
     });
     const { service } = newService(
-      [candidate(VARIANT, "Agent ships release"), candidate(OTHER, "Editors compete on latency")],
+      [candidate(VARIANT, "Coding agent ships release"), candidate(OTHER, "Code editors compete on latency")],
       ingestArticle
     );
 
@@ -175,7 +175,7 @@ describe("daily pipeline - duplicate source URL (#476)", () => {
 
   it("completes a zero-yield run whose only insert error is the duplicate", async () => {
     const ingestArticle = vi.fn().mockRejectedValue(new DuplicateSourceUrlError(VARIANT, "a1"));
-    const { service } = newService([candidate(VARIANT, "Agent ships release")], ingestArticle);
+    const { service } = newService([candidate(VARIANT, "Coding agent ships release")], ingestArticle);
 
     const result = await service.runDailyDiscovery({ skipQualityCheck: true, maxArticles: 5 });
 
@@ -191,7 +191,7 @@ describe("daily pipeline - duplicate source URL (#476)", () => {
     ["a plain Error carrying the duplicate message text", new Error(DUPLICATE_TEXT)],
   ])("still fails the run on %s", async (_label, error) => {
     const ingestArticle = vi.fn().mockRejectedValue(error);
-    const { service } = newService([candidate(VARIANT, "Agent ships release")], ingestArticle);
+    const { service } = newService([candidate(VARIANT, "Coding agent ships release")], ingestArticle);
 
     const result = await service.runDailyDiscovery({ skipQualityCheck: true, maxArticles: 5 });
 

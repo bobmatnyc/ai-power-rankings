@@ -19,7 +19,7 @@ const DAY_MS = 86_400_000;
 
 function result(ageDays: number) {
   return {
-    title: "Vendor ships agent mode",
+    title: "Vendor ships coding agent mode",
     url: `https://example.com/${ageDays}`,
     description: "d",
     source: "example.com",

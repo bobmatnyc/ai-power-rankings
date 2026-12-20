@@ -103,10 +103,10 @@ const CONTENT = "A coding agent release with background tasks and code review. "
 const TITLES: Record<string, string> = {
   "recency-0": "Zephyr compiler gains incremental builds TITLE_MARKER",
   "recency-1": "Quasar editor adds pair programming mode TITLE_MARKER",
-  "primary-1": "Nimbus terminal ships vector search TITLE_MARKER",
+  "primary-1": "Nimbus terminal ships vector search for developers TITLE_MARKER",
   "primary-2": "Orion debugger exits beta TITLE_MARKER",
-  "primary-3": "Pulsar linter supports monorepos TITLE_MARKER",
-  "primary-4": "Vortex agent learns database migrations TITLE_MARKER",
+  "primary-3": "Pulsar linter supports monorepos for developers TITLE_MARKER",
+  "primary-4": "Vortex agent learns database migrations for developers TITLE_MARKER",
 };
 
 function item(pass: string, i: number, ageDays = 1) {
@@ -195,7 +195,12 @@ const zeroStages = {
   discovered: 0,
   droppedIndexPage: 0, // #537
   droppedOffTopic: 0, // #537
+  vendorDomain: 0, // #516
+  namesTrackedTool: 0,
+  a2Denominator: 0,
   stale: 0,
+  staleBeforeAssessment: 0,
+  staleAtInsert: 0,
   candidates: 0,
   urlDuplicates: 0,
   previouslyRejected: 0,
@@ -312,6 +317,7 @@ describe("per-pass counts in a daily run (#516)", () => {
       results: 2,
       queryGroup: "0/1",
       discovered: 2,
+      a2Denominator: 2, // #516
       candidates: 2,
       assessed: 2,
       passed: 1,
@@ -322,7 +328,9 @@ describe("per-pass counts in a daily run (#516)", () => {
       results: 5,
       queryGroup: "0/1",
       discovered: 4,
+      a2Denominator: 4, // #516
       stale: 1,
+      staleBeforeAssessment: 1,
       candidates: 3,
       urlDuplicates: 1,
       previouslyRejected: 1,

@@ -1,0 +1,135 @@
+/**
+ * Bounded HTML fetch of an unvetted search-result URL, public hosts only (#516).
+ *
+ * Why: the page-date probe fetches up to four search-result pages at once, before any filter
+ * has read them. A plain `fetch` read a 60 MB body in full and followed a redirect to a
+ * private address.
+ * What: `fetchPublicHtml` checks every hop's host before it contacts it: each address the
+ * host resolves to must be public (IPv4 and IPv6), or the fetch is refused. It follows
+ * redirects itself, at most MAX_REDIRECTS, and cancels the body once it passes
+ * PAGE_FETCH_MAX_BYTES (decompressed). One time limit covers DNS, every hop and the body.
+ * It throws on any refusal, network error or non-2xx status.
+ * Known gap: `fetch` resolves the host again when it connects, so a DNS server that changes
+ * its answer between the check and the connection (DNS rebinding) is not stopped.
+ * Test: `tests/unit/public-page-fetch-516.test.ts`.
+ */
+
+import { lookup } from "node:dns/promises";
+import { BlockList, isIP } from "node:net";
+
+export const PAGE_FETCH_MAX_BYTES = 2 * 1024 * 1024;
+const MAX_REDIRECTS = 5;
+const REDIRECT_STATUSES: ReadonlySet<number> = new Set([301, 302, 303, 307, 308]);
+
+/** The fetch was stopped by this module's own rules, not by the network or the site. */
+export class PageFetchRefusedError extends Error {
+  constructor(reason: string) {
+    super(`Page fetch refused: ${reason}`);
+    this.name = "PageFetchRefusedError";
+  }
+}
+
+/** IANA special-purpose ranges: private, loopback, link-local, shared, documentation, multicast, reserved. */
+const NON_PUBLIC = new BlockList();
+for (const [net, prefix] of [
+  ["0.0.0.0", 8],
+  ["10.0.0.0", 8],
+  ["100.64.0.0", 10],
+  ["127.0.0.0", 8],
+  ["169.254.0.0", 16],
+  ["172.16.0.0", 12],
+  ["192.0.0.0", 24],
+  ["192.0.2.0", 24],
+  ["192.88.99.0", 24],
+  ["192.168.0.0", 16],
+  ["198.18.0.0", 15],
+  ["198.51.100.0", 24],
+  ["203.0.113.0", 24],
+  ["224.0.0.0", 4],
+  ["240.0.0.0", 4],
+] as const) {
+  NON_PUBLIC.addSubnet(net, prefix, "ipv4");
+}
+for (const [net, prefix] of [
+  ["2001::", 23], // Teredo and other protocol assignments
+  ["2001:db8::", 32],
+  ["2002::", 16], // 6to4 embeds an IPv4 address
+  ["3fff::", 20],
+] as const) {
+  NON_PUBLIC.addSubnet(net, prefix, "ipv6");
+}
+/** Only 2000::/3 is global unicast, so ::1, fc00::/7, fe80::/10 and IPv4-mapped addresses are refused. */
+const GLOBAL_UNICAST_V6 = new BlockList();
+GLOBAL_UNICAST_V6.addSubnet("2000::", 3, "ipv6");
+
+/** True when `address` is a public IP address; false for a special-purpose one or a value that is not an IP. */
+export function isPublicAddress(address: string): boolean {
+  const family = isIP(address);
+  if (family === 4) return !NON_PUBLIC.check(address, "ipv4");
+  if (family === 6) return GLOBAL_UNICAST_V6.check(address, "ipv6") && !NON_PUBLIC.check(address, "ipv6");
+  return false;
+}
+
+/** Rejects when `signal` aborts; `dns.lookup` takes no signal of its own. */
+function abortOf(signal: AbortSignal): Promise<never> {
+  return new Promise((_, reject) => {
+    if (signal.aborted) reject(signal.reason);
+    else signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+  });
+}
+
+/** Throws unless `url` is http(s) and every address of its host is public. */
+async function assertPublicHost(url: URL, signal: AbortSignal): Promise<void> {
+  if (url.protocol !== "http:" && url.protocol !== "https:") {
+    throw new PageFetchRefusedError(`protocol ${url.protocol}`);
+  }
+  // `URL` has already normalised forms such as 0x7f.1 and 2130706433 to dotted IPv4.
+  const host = url.hostname.replace(/^\[|\]$/g, "");
+  const addresses = isIP(host)
+    ? [host]
+    : (await Promise.race([lookup(host, { all: true }), abortOf(signal)])).map((entry) => entry.address);
+  if (addresses.length === 0 || !addresses.every(isPublicAddress)) {
+    throw new PageFetchRefusedError("host is not public");
+  }
+}
+
+/** Reads at most PAGE_FETCH_MAX_BYTES of the body; cancels it and throws when there is more. */
+async function readCapped(response: Response): Promise<string> {
+  if (!response.body) return "";
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let bytes = 0;
+  let html = "";
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) return html + decoder.decode();
+    bytes += value.byteLength;
+    if (bytes > PAGE_FETCH_MAX_BYTES) {
+      await reader.cancel().catch(() => undefined);
+      throw new PageFetchRefusedError(`body over ${PAGE_FETCH_MAX_BYTES} bytes`);
+    }
+    html += decoder.decode(value, { stream: true });
+  }
+}
+
+/** See this file's header. */
+export async function fetchPublicHtml(
+  url: string,
+  options: { headers: Record<string, string>; timeoutMs: number }
+): Promise<string> {
+  const signal = AbortSignal.timeout(options.timeoutMs);
+  let target = new URL(url);
+  for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+    await assertPublicHost(target, signal);
+    const response = await fetch(target.href, { headers: options.headers, redirect: "manual", signal });
+    const location = REDIRECT_STATUSES.has(response.status) ? response.headers.get("location") : null;
+    if (location === null) {
+      if (response.ok) return readCapped(response);
+      await response.body?.cancel().catch(() => undefined);
+      throw new Error(`Failed to fetch URL: ${response.status} ${response.statusText}`);
+    }
+    await response.body?.cancel().catch(() => undefined);
+    target = new URL(location, target);
+  }
+  throw new PageFetchRefusedError(`more than ${MAX_REDIRECTS} redirects`);
+}

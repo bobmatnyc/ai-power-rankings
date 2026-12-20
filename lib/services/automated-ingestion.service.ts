@@ -75,10 +75,16 @@ import {
   noteToolMapping, // #187
   noteAddedArticle, // #530
   domainOf, // #530
+  pickIntakeCounts, // #516
   type IngestionRunCounts,
+  type IntakeCounts,
 } from "./ingestion-run-summary";
 import type { ToolMappingReport } from "./tool-mention-catalogue"; // #187
 import { loggers } from "@/lib/logger";
+// #516: one URL identity for the in-run dedup, the duplicate-article check and the rejected-URL memory.
+import { dedupeByIdentity, stripUserinfo, UrlIdentityIndex } from "./url-identity";
+import { gateStalePages } from "./page-date-gate"; // #516
+import { logRejectedCandidates } from "./rejected-candidate-log"; // #516
 
 // Unified search result type
 type SearchResult = BraveSearchResult | TavilySearchResult;
@@ -429,36 +435,72 @@ export const TEASER_EXPANSION_BUDGET = {
 
 export type TeaserExpansionBudget = { [K in keyof typeof TEASER_EXPANSION_BUDGET]: number };
 
+/** #516: why a URL is remembered: the quality LLM rejected it, or its article date was stale. */
+export type RejectionReason = "quality" | "stale";
+
 /**
  * Why: #476 — the same rejected candidates were re-scored by the LLM every day.
- * What: The set of URLs recorded as `quality_rejected`, or as `skipped_stale` at
- * insert (`stale_article_date`), in runs created within
- * `lookbackDays` of `nowMs`. URLs compare exactly, as checkDuplicates() does,
- * after the same 300-char cut recordOutcome() applies. Malformed rows are ignored.
+ * What: The URLs recorded as `quality_rejected`, or as `skipped_stale` at insert or at the
+ * page-date check (`stale_article_date`), in runs created within `lookbackDays` of `nowMs`,
+ * each with its reason (#516). URLs are the raw stored strings, after the 300-char cut
+ * recordOutcome() applies. Malformed rows are ignored.
  * Test: `tests/unit/ingestion-rejected-url-memory-476.test.ts`,
  * `tests/unit/ingestion-stale-url-memory.test.ts`.
  */
-export function collectRejectedUrls(
+export function collectRejectedEntries(
   runs: ReadonlyArray<{ createdAt: Date | string | null; candidateOutcomes: unknown }>,
   nowMs: number,
   lookbackDays: number = REJECTED_URL_LOOKBACK_DAYS
-): Set<string> {
+): Array<{ url: string; reason: RejectionReason }> {
   const cutoffMs = nowMs - lookbackDays * 24 * 60 * 60 * 1000;
-  const rejected = new Set<string>();
+  const rejected: Array<{ url: string; reason: RejectionReason }> = [];
   for (const run of runs) {
     const createdMs = run.createdAt ? new Date(run.createdAt).getTime() : Number.NaN;
     if (!(createdMs >= cutoffMs)) continue;
     if (!Array.isArray(run.candidateOutcomes)) continue;
     for (const entry of run.candidateOutcomes as Array<Partial<CandidateOutcome> | null>) {
-      if (
-        (entry?.outcome === "quality_rejected" || isInsertStaleOutcome(entry)) &&
-        typeof entry?.url === "string"
-      ) {
-        rejected.add(entry.url);
-      }
+      if (typeof entry?.url !== "string") continue;
+      if (entry.outcome === "quality_rejected") rejected.push({ url: entry.url, reason: "quality" });
+      else if (isInsertStaleOutcome(entry)) rejected.push({ url: entry.url, reason: "stale" });
     }
   }
   return rejected;
+}
+
+/** The raw URLs of {@link collectRejectedEntries}; an exact-match set, as before #516. */
+export function collectRejectedUrls(
+  runs: ReadonlyArray<{ createdAt: Date | string | null; candidateOutcomes: unknown }>,
+  nowMs: number,
+  lookbackDays: number = REJECTED_URL_LOOKBACK_DAYS
+): Set<string> {
+  return new Set(collectRejectedEntries(runs, nowMs, lookbackDays).map((entry) => entry.url));
+}
+
+/**
+ * #516: the rejected-URL memory, matched by URL identity. `readFailed` marks an empty
+ * memory that is empty because the read failed, not because nothing was rejected.
+ */
+export class RejectedUrlMemory {
+  private readonly byReason: Record<RejectionReason, UrlIdentityIndex> = {
+    quality: new UrlIdentityIndex(),
+    stale: new UrlIdentityIndex(),
+  };
+
+  constructor(
+    entries: ReadonlyArray<{ url: string; reason: RejectionReason }> = [],
+    readonly readFailed = false
+  ) {
+    for (const { url, reason } of entries) this.byReason[reason].add(url);
+  }
+
+  /** The reason `url` is remembered under (quality first), and whether only its identity matched. */
+  match(url: string): { reason: RejectionReason; identityOnly: boolean } | null {
+    for (const reason of ["quality", "stale"] as const) {
+      const index = this.byReason[reason];
+      if (index.has(url)) return { reason, identityOnly: index.hasOnlyByIdentity(url) };
+    }
+    return null;
+  }
 }
 
 /**
@@ -522,6 +564,8 @@ export interface PersistedRunCounts {
   discoveryPasses?: DiscoveryPassCounts;
   /** #516: the Run summary's `passes`; absent before #516, with no pass, or when counting failed. */
   passes?: DiscoveryPassStatsByPass;
+  /** #516: run-level intake counts (memory by reason, stale before assessment vs at insert, A2 terms). */
+  intake?: IntakeCounts;
 }
 
 export interface RunCountsRecord extends PersistedRunCounts {
@@ -1085,6 +1129,7 @@ export class AutomatedIngestionService {
       ]);
       // #172: logged after the race settles, so it runs once and before the route answers.
       logRunSummary({ ...result, dryRun: isDryRun }, runCounts);
+      logRejectedCandidates(result.candidateOutcomes); // #516
       return result;
     } catch (error) {
       const errorMsg = error instanceof Error ? error.message : "Unknown pipeline error";
@@ -1254,7 +1299,8 @@ export class AutomatedIngestionService {
         await this.discoverArticles(options, billingFailures, noteDiscoveryPass); // #476
 
       // #476: unwrap google.com/url?... redirects to the publisher URL before fetch and dedup.
-      for (const result of searchResults) result.url = resolvePublisherUrl(result.url);
+      // #516: userinfo (`https://press@openai.com/...`) is dropped before any fetch; Tavily Extract refuses it.
+      for (const result of searchResults) result.url = stripUserinfo(resolvePublisherUrl(result.url));
       passFunnel.attribute(searchResults); // #516: after the rewrite, so later stages match by URL
       // #537: first object per URL wins, as in the funnel; empty fields are omitted.
       for (const result of searchResults) {
@@ -1392,15 +1438,24 @@ export class AutomatedIngestionService {
         });
       }
 
-      // #537: drop index/archive/homepage results (every pass) and off-topic
-      // results only the recency pass returned (not `alsoInWindowPass`) before
-      // the freshness gate and every LLM call. Each is
-      // recorded with its own reason and counted per pass.
-      const needsToolNames = resolvableResults.some((r) => discoveredViaOf(r) === "recency");
-      const prefilter = prefilterCandidates(
-        resolvableResults,
-        needsToolNames ? await loadTrackedToolNames() : []
-      );
+      // #537: drop index/archive/homepage results (every pass) and, since #516, results outside the
+      // coding scope from every pass (not only recency) before the freshness gate and every LLM
+      // call. A vendor-domain host is in scope. Each drop is recorded with its own reason and
+      // counted per pass.
+      const prefilter = prefilterCandidates(resolvableResults, await loadTrackedToolNames());
+      // #516: A2 terms per pass, over the candidates the scope rule evaluated.
+      passFunnel.count("a2Denominator", prefilter.evaluated.map((e) => e.item));
+      passFunnel.count("vendorDomain", prefilter.evaluated.filter((e) => e.vendorDomain).map((e) => e.item));
+      passFunnel.count("namesTrackedTool", prefilter.evaluated.filter((e) => e.namesTrackedTool).map((e) => e.item));
+      runCounts.a2Denominator = prefilter.evaluated.length;
+      runCounts.vendorDomain = prefilter.evaluated.filter((e) => e.vendorDomain).length;
+      runCounts.namesTrackedTool = prefilter.evaluated.filter((e) => e.namesTrackedTool).length;
+      runCounts.scopeFilterErrors = prefilter.scopeErrors;
+      if (prefilter.scopeErrors > 0) {
+        loggers.api.warn("[AutomatedIngestion] Coding-scope rule failed; candidates kept", {
+          kept: prefilter.scopeErrors,
+        });
+      }
       const indexPageDrops = prefilter.dropped.filter((d) => d.outcome === "skipped_index_page");
       const offTopicDrops = prefilter.dropped.filter((d) => d.outcome === "skipped_off_topic");
       for (const drop of prefilter.dropped) recordOutcome(drop.item, drop.outcome, drop.reason);
@@ -1410,7 +1465,7 @@ export class AutomatedIngestionService {
       passFunnel.count("droppedOffTopic", offTopicDrops.map((d) => d.item));
       const prefilterDropCount = prefilter.dropped.length;
       if (prefilterDropCount > 0) {
-        loggers.api.info("[AutomatedIngestion] Dropped index pages and off-topic recency results", {
+        loggers.api.info("[AutomatedIngestion] Dropped index pages and out-of-scope results", {
           indexPages: indexPageDrops.length,
           offTopic: offTopicDrops.length,
           remaining: prefilter.kept.length,
@@ -1432,6 +1487,8 @@ export class AutomatedIngestionService {
       runCounts.stale = articlesSkippedStale; // #172
       runCounts.candidates = freshResults.length; // #172
       passFunnel.count("stale", staleResults); // #516
+      runCounts.staleBeforeAssessment = staleResults.length; // #516: the page-date check adds to it
+      passFunnel.count("staleBeforeAssessment", staleResults); // #516
       passFunnel.count("candidates", freshResults); // #516
 
       if (articlesSkippedStale > 0) {
@@ -1474,14 +1531,21 @@ export class AutomatedIngestionService {
       }
 
       // Step 3: Filter URL duplicates
-      const urls = freshResults.map((r) => r.url);
+      // #516: one article under several URLs (locale, tracking parameter, date path) is kept once.
+      const identity = dedupeByIdentity(freshResults);
+      for (const duplicate of identity.dropped) {
+        recordOutcome(duplicate, "skipped_duplicate", "same article as another candidate (URL identity)");
+      }
+      const uniqueResults = identity.kept;
+      const urls = uniqueResults.map((r) => r.url);
       const existingUrls = await this.checkDuplicates(urls);
-      const articlesWithoutUrlDuplicates = freshResults.filter((r) => !existingUrls.has(r.url));
+      const articlesWithoutUrlDuplicates = uniqueResults.filter((r) => !existingUrls.has(r.url));
       const urlDuplicatesCount = freshResults.length - articlesWithoutUrlDuplicates.length;
       runCounts.urlDuplicates = urlDuplicatesCount; // #172
-      passFunnel.count("urlDuplicates", freshResults.filter((r) => existingUrls.has(r.url))); // #516
+      const urlDuplicateItems = [...identity.dropped, ...uniqueResults.filter((r) => existingUrls.has(r.url))];
+      passFunnel.count("urlDuplicates", urlDuplicateItems); // #516
       // #132: record which candidate died where, not just how many.
-      for (const duplicate of freshResults.filter((r) => existingUrls.has(r.url))) {
+      for (const duplicate of uniqueResults.filter((r) => existingUrls.has(r.url))) {
         recordOutcome(duplicate, "skipped_duplicate", "source URL already ingested");
       }
       loggers.api.info("[AutomatedIngestion] Filtered URL duplicates", {
@@ -1490,22 +1554,34 @@ export class AutomatedIngestionService {
       });
 
       // #476: a URL the LLM rejected in a recent run is not re-assessed.
-      const rejectedUrls = await this.getRecentlyRejectedUrls(nowMs);
-      const wasRejected = (r: { url: string }): boolean =>
+      // #516: matched by URL identity, so a locale or tracking-parameter variant of a rejected URL
+      // is skipped too. A hit the raw URL would have missed is counted as `rememberedByIdentityOnly`.
+      const rejectedMemory = await this.getRecentlyRejectedUrls(nowMs);
+      runCounts.rejectedMemoryReadFailed = rejectedMemory.readFailed;
+      const memoryHitOf = (r: { url: string }) =>
         // #550: same cut as recordOutcome's url, so a stored key still matches.
-        rejectedUrls.has(cutWithoutLoneSurrogate(r.url, 300));
-      const notPreviouslyRejected = articlesWithoutUrlDuplicates.filter((r) => !wasRejected(r));
-      for (const skipped of articlesWithoutUrlDuplicates.filter(wasRejected)) {
+        rejectedMemory.match(cutWithoutLoneSurrogate(r.url, 300));
+      const rejectedHits = articlesWithoutUrlDuplicates.flatMap((r) => {
+        const hit = memoryHitOf(r);
+        return hit ? [{ item: r, ...hit }] : [];
+      });
+      const hitUrls = new Set(rejectedHits.map((h) => h.item.url));
+      const notPreviouslyRejected = articlesWithoutUrlDuplicates.filter((r) => !hitUrls.has(r.url));
+      for (const { item, reason } of rejectedHits) {
         recordOutcome(
-          skipped,
+          item,
           "skipped_previously_rejected",
-          `quality_rejected within ${REJECTED_URL_LOOKBACK_DAYS}d`
+          reason === "quality"
+            ? `quality_rejected within ${REJECTED_URL_LOOKBACK_DAYS}d`
+            : `stale_article_date within ${REJECTED_URL_LOOKBACK_DAYS}d`
         );
       }
-      const previouslyRejectedCount =
-        articlesWithoutUrlDuplicates.length - notPreviouslyRejected.length;
+      const previouslyRejectedCount = rejectedHits.length;
       runCounts.previouslyRejected = previouslyRejectedCount;
-      passFunnel.count("previouslyRejected", articlesWithoutUrlDuplicates.filter(wasRejected)); // #516
+      runCounts.previouslyRejectedQuality = rejectedHits.filter((h) => h.reason === "quality").length; // #516
+      runCounts.previouslyRejectedStale = rejectedHits.filter((h) => h.reason === "stale").length; // #516
+      runCounts.rememberedByIdentityOnly = rejectedHits.filter((h) => h.identityOnly).length; // #516
+      passFunnel.count("previouslyRejected", rejectedHits.map((h) => h.item)); // #516
 
       // Step 3b: Filter semantic duplicates (same story, different source)
       // "First wins" - keep only the first article per topic
@@ -1585,7 +1661,42 @@ export class AutomatedIngestionService {
       // #555: URLs whose full-text fetch started (cap and time budget not hit).
       const attemptedUrls = new Set<string>();
 
-      const fetchCandidates = newArticles.slice(0, maxArticles * 2);
+      // #516: the page's own date, read before any extract or LLM call. A page dated outside the
+      // window is recorded as stale (remembered for the lookback, so every variant of it is skipped
+      // later) and its slot goes to the next candidate. An unreadable page, or a collaborator with
+      // no probe, keeps today's path: the insert-time check decides.
+      const probePage = this.articleIngestionService.probePageDate?.bind(this.articleIngestionService);
+      const pageGate = probePage
+        ? await gateStalePages(newArticles, {
+            cap: maxArticles * 2,
+            windowDays: freshnessWindowDays,
+            nowMs,
+            // #516: a blocked domain is never contacted. It is kept here without a date, so the
+            // loop below records it as `blocked_domain` and it uses the slot it always used.
+            probe: async (url) => (isDomainBlocked(url) ? null : probePage(url)),
+          })
+        : { kept: newArticles.slice(0, maxArticles * 2), stale: [], unreadable: 0, unprobed: 0 };
+      for (const { item, pageDate } of pageGate.stale) {
+        recordOutcome(
+          item,
+          "skipped_stale",
+          `stale_article_date: page date ${pageDate.slice(0, 10)} outside ${freshnessWindowDays}d window (before assessment)`
+        );
+      }
+      articlesSkipped += pageGate.stale.length;
+      articlesSkippedStale += pageGate.stale.length;
+      runCounts.stale += pageGate.stale.length;
+      runCounts.staleBeforeAssessment += pageGate.stale.length; // #516
+      runCounts.pageDateUnreadable = pageGate.unreadable;
+      passFunnel.count("staleBeforeAssessment", pageGate.stale.map((entry) => entry.item)); // #516
+      if (pageGate.stale.length > 0 || pageGate.unreadable > 0) {
+        loggers.api.warn("[AutomatedIngestion] Page-date check before assessment", {
+          stale: pageGate.stale.length,
+          unreadable: pageGate.unreadable,
+          unprobed: pageGate.unprobed,
+        });
+      }
+      const fetchCandidates = pageGate.kept;
       for (const article of fetchCandidates) {
         // Check if domain is known to block scrapers
         if (isDomainBlocked(article.url)) {
@@ -1723,7 +1834,7 @@ export class AutomatedIngestionService {
           articlesDiscovered,
           articlesPassedQuality: 0,
           articlesIngested: 0,
-          articlesSkipped: articlesSkipped + newArticles.length,
+          articlesSkipped: articlesSkipped + newArticles.length - pageGate.stale.length, // #516: stale pages already counted
           articlesSkippedSemantic,
           articlesSkippedStale,
           candidateOutcomes,
@@ -1832,6 +1943,8 @@ export class AutomatedIngestionService {
         );
         runCounts.rejected = rejectedArticles.length;
         passFunnel.count("assessed", articlesWithContent); // #516
+        // #516: canary for the skip above; a URL the memory holds must never reach the assessor.
+        runCounts.previouslyRejectedReassessed = articlesWithContent.filter((a) => memoryHitOf(a) !== null).length;
         passFunnel.count("rejected", rejectedArticles); // #516
         // #172: counts-only reasons for `rejected` and `assessmentFailed`; reads, never decides.
         Object.assign(
@@ -1984,6 +2097,8 @@ export class AutomatedIngestionService {
             if (error.reason === "stale_article_date") {
               articlesSkippedStale++;
               runCounts.stale++;
+              runCounts.staleAtInsert++; // #516
+              passFunnel.count("staleAtInsert", [article]); // #516
               // ar-Tij@1215: this reason carries "stale_article_date", the key collectRejectedUrls remembers.
               recordOutcome(article, "skipped_stale", error.message);
             } else {
@@ -2183,6 +2298,7 @@ export class AutomatedIngestionService {
             ? { discoveryPasses: { ...discoveryPassCounts } }
             : {}),
           ...(passes ? { passes } : {}), // #516
+          intake: pickIntakeCounts(runCounts), // #516
         };
       }
       if (!isDryRun && runId && !runId.startsWith("dry-run") && pipelineResult) {
@@ -2576,14 +2692,16 @@ export class AutomatedIngestionService {
   /**
    * Why: #476 — remember LLM rejections across runs from the persisted
    * candidate_outcomes, so no new table is needed.
-   * What: Reads runs created within REJECTED_URL_LOOKBACK_DAYS and returns the
-   * URLs they recorded as `quality_rejected`. Fails open: on any error or with
-   * no database it returns an empty set and every candidate is assessed.
-   * Test: `tests/unit/ingestion-rejected-url-memory-476.test.ts`.
+   * What: Reads runs created within REJECTED_URL_LOOKBACK_DAYS and returns the URLs they
+   * recorded as `quality_rejected` or stale at insert (#516: matched by URL identity, each
+   * with its reason). Fails open: on any error or with no database it returns an empty memory
+   * with `readFailed` set, and every candidate is assessed. The run summary reports the flag.
+   * Test: `tests/unit/ingestion-rejected-url-memory-476.test.ts`,
+   * `tests/unit/url-identity-pipeline-516.test.ts`.
    */
-  async getRecentlyRejectedUrls(nowMs: number = Date.now()): Promise<Set<string>> {
+  async getRecentlyRejectedUrls(nowMs: number = Date.now()): Promise<RejectedUrlMemory> {
     const db = getDb();
-    if (!db) return new Set();
+    if (!db) return new RejectedUrlMemory([], true);
     try {
       const cutoff = new Date(nowMs - REJECTED_URL_LOOKBACK_DAYS * 24 * 60 * 60 * 1000);
       const runs = await db
@@ -2593,12 +2711,12 @@ export class AutomatedIngestionService {
         })
         .from(automatedIngestionRuns)
         .where(gte(automatedIngestionRuns.createdAt, cutoff));
-      return collectRejectedUrls(Array.isArray(runs) ? runs : [], nowMs);
+      return new RejectedUrlMemory(collectRejectedEntries(Array.isArray(runs) ? runs : [], nowMs));
     } catch (error) {
       loggers.api.warn("[AutomatedIngestion] Could not read prior rejections; assessing all", {
         error: error instanceof Error ? error.message : String(error),
       });
-      return new Set();
+      return new RejectedUrlMemory([], true);
     }
   }
 
@@ -2611,7 +2729,12 @@ export class AutomatedIngestionService {
    * or `lower(source_url)` equals its canonical form) and returns the INPUT URLs that
    * match, so callers keep testing `has(candidate.url)`. Fails open to an empty set,
    * as before; the insert check still refuses a duplicate.
-   * Test: `checkDuplicates` cases in tests/unit/ingestion-dup-insert-476.test.ts.
+   * #516: archived rows match too, on purpose, in both reads below: neither filters on
+   * `status`. An article removed by an admin must not return through a later search, under
+   * its own URL or (for REJECTED_URL_LOOKBACK_DAYS after ingestion) another spelling of it.
+   * This check only reads; it never changes or revives a row.
+   * Test: `checkDuplicates` cases in tests/unit/ingestion-dup-insert-476.test.ts and
+   * tests/unit/check-duplicates-identity-516.test.ts.
    */
   async checkDuplicates(urls: string[]): Promise<Set<string>> {
     const db = getDb();
@@ -2645,6 +2768,25 @@ export class AutomatedIngestionService {
       const existingUrls = new Set(
         urls.filter((url) => storedExact.has(url) || storedLower.has(canonicalOf.get(url) ?? ""))
       );
+
+      // #516: the same article under another locale, tracking parameter or date path.
+      // Compared by URL identity against recently stored rows; a failed read keeps the exact result.
+      try {
+        const recent = await db
+          .select({ sourceUrl: articles.sourceUrl })
+          .from(articles)
+          .where(
+            gte(articles.ingestedAt, new Date(Date.now() - REJECTED_URL_LOOKBACK_DAYS * 24 * 60 * 60 * 1000))
+          );
+        const stored = new UrlIdentityIndex(
+          (Array.isArray(recent) ? recent : []).flatMap((row) => (row.sourceUrl ? [row.sourceUrl] : []))
+        );
+        for (const url of urls) if (stored.has(url)) existingUrls.add(url);
+      } catch (error) {
+        loggers.api.warn("[AutomatedIngestion] Could not read recent article URLs; exact duplicate check only", {
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }
 
       console.log(`[AutomatedIngestion] Found ${existingUrls.size} existing URLs`);
       return existingUrls;
