@@ -314,8 +314,7 @@ describe("per-pass counts in a daily run (#516)", () => {
   const EXPECTED_PASSES = {
     recency: {
       ...zeroStages,
-      results: 2,
-      queryGroup: "0/1",
+      results: 2, // #516: no queryGroup, the recency query is fixed
       discovered: 2,
       a2Denominator: 2, // #516
       candidates: 2,

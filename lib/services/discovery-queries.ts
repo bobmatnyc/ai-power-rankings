@@ -96,6 +96,14 @@ export const VENDOR_RELEASE_QUERY =
   "AI coding assistant or coding agent announces, launches new release, changelog or new feature for developers";
 
 /**
+ * #516: the recency pass's own fixed query. It sent the primary pass's rotated tool query, so on most
+ * days it asked the last 24 hours about four tools only.
+ * Test: `tests/unit/recency-query-516.test.ts`.
+ */
+export const RECENCY_RELEASE_QUERY =
+  "new AI coding assistant, coding agent or AI code editor release, update or launch for software developers";
+
+/**
  * #476: tracked tools whose name is a common word, a person's or place's name,
  * or a sport. Bare in an OR chain, `"Cursor"`, `"Devin"` or `"Windsurf"` matched
  * sports, robotics, markets and gadget stories on 2026-11-25 (relevance 0-6).

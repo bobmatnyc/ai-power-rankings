@@ -30,6 +30,7 @@ vi.mock("../../lib/db/connection", () => ({
   },
 }));
 
+import { RECENCY_RELEASE_QUERY } from "../../lib/services/discovery-queries"; // #516
 import { TavilySearchService } from "../../lib/services/tavily-search.service";
 import { BraveSearchService } from "../../lib/services/brave-search.service";
 
@@ -80,10 +81,12 @@ describe("tool-anchored discovery queries (#476)", () => {
     vi.restoreAllMocks();
   });
 
-  it("Tavily: every query names 3-4 tracked tools, 3 searches per run", async () => {
+  // #516: the recency search (the first) sends its own fixed query; the other two stay tool-anchored.
+  it("Tavily: the recency query is fixed, every other query names 3-4 tracked tools, 3 searches per run", async () => {
     const queries = await tavilyQueries(0);
     expect(queries).toHaveLength(3);
-    for (const q of queries) {
+    expect(queries[0]).toBe(RECENCY_RELEASE_QUERY);
+    for (const q of queries.slice(1)) {
       const named = TOOLS.filter((t) => q.includes(`"${t}"`));
       expect(named.length).toBeGreaterThanOrEqual(3);
       expect(named.length).toBeLessThanOrEqual(4);
@@ -119,6 +122,6 @@ describe("tool-anchored discovery queries (#476)", () => {
     dbState.fail = true;
     const queries = await tavilyQueries(0);
     expect(queries).toHaveLength(3);
-    for (const q of queries) expect(q).toMatch(/"(GitHub Copilot|Cursor|Claude Code|Windsurf|Devin|Replit Agent|Amazon Q Developer|OpenAI Codex)"/);
+    for (const q of queries.slice(1)) expect(q).toMatch(/"(GitHub Copilot|Cursor|Claude Code|Windsurf|Devin|Replit Agent|Amazon Q Developer|OpenAI Codex)"/);
   });
 });
