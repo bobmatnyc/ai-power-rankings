@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- #516: claude.com feed, snapshot of 2026-12-20, trimmed to title, link, date and the first 300 characters of the description; items dated 12-16 or later, at least two. -->
+<rss version="2.0"><channel>
+<item><title>Seven security projects for defenders to start now</title><link>https://claude.com/resources/articles/seven-security-projects-defenders-start-now</link><pubDate>Fri, 18 Dec 2026 18:08:46 GMT</pubDate><description></description></item>
+<item><title>Salesforce’s Meir Amiel on why safeguards belong in architecture</title><link>https://claude.com/resources/articles/salesforce-meir-amiel-on-why-safeguards-belong-in-architecture</link><pubDate>Fri, 18 Dec 2026 17:17:04 GMT</pubDate><description></description></item>
+<item><title>Morgan Stanley works with Claude to investigate financial differences and help fund administration</title><link>https://claude.com/resources/articles/morgan-stanley-works-with-claude</link><pubDate>Fri, 18 Dec 2026 15:00:08 GMT</pubDate><description></description></item>
+<item><title>Offer zero data retention with Enterprise Frontier Safeguards to your eligible customers</title><link>https://claude.com/resources/articles/offer-zero-data-retention-with-enterprise-frontier-safeguards</link><pubDate>Thu, 17 Dec 2026 18:59:39 GMT</pubDate><description></description></item>
+<item><title>How to evaluate new models: four best practices from six teams</title><link>https://claude.com/resources/articles/how-teams-evaluate-new-models</link><pubDate>Thu, 17 Dec 2026 18:38:58 GMT</pubDate><description></description></item>
+<item><title>How T-Mobile uses Claude to reimagine the customer experience</title><link>https://claude.com/resources/articles/how-t-mobile-uses-claude</link><pubDate>Thu, 17 Dec 2026 18:07:37 GMT</pubDate><description></description></item>
+<item><title>The path to an AI-native SDLC: where and how to start</title><link>https://claude.com/resources/articles/the-path-to-an-ai-native-sdlc-where-and-how-to-start</link><pubDate>Thu, 17 Dec 2026 17:57:25 GMT</pubDate><description></description></item>
+<item><title>Talk instead of type with Claude in more apps and languages</title><link>https://claude.com/resources/articles/talk-instead-of-type</link><pubDate>Thu, 17 Dec 2026 17:56:52 GMT</pubDate><description></description></item>
+<item><title>How the Claude Code team uses Artifacts</title><link>https://claude.com/resources/articles/how-the-claude-code-team-uses-artifacts</link><pubDate>Wed, 16 Dec 2026 17:28:45 GMT</pubDate><description></description></item>
+<item><title>Advancing Claude for Microsoft 365</title><link>https://claude.com/resources/articles/claude-for-microsoft-365-enterprise</link><pubDate>Wed, 16 Dec 2026 17:09:17 GMT</pubDate><description></description></item>
+<item><title>Let users sign up and connect to your plugin with their Claude account</title><link>https://claude.com/resources/articles/connect-plugins-with-claude-account</link><pubDate>Wed, 16 Dec 2026 16:44:43 GMT</pubDate><description></description></item>
+</channel></rss>

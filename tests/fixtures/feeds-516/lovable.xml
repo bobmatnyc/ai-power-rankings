@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- #516: lovable.dev feed, snapshot of 2026-12-20, trimmed to title, link, date and the first 300 characters of the description; items dated 12-16 or later, at least two. -->
+<rss version="2.0"><channel>
+<item><title>Create native mobile apps with Lovable</title><link>https://lovable.dev/blog/native-mobile-apps-in-lovable</link><pubDate>Thu, 17 Dec 2026 14:00:00 GMT</pubDate><description>Create iOS and Android apps by chatting with Lovable, test them in cloud device previews or on your own phone, and send them to the App Store and Google Play.</description></item>
+<item><title>Lovable’s first tender offer: sharing the value our team has built</title><link>https://lovable.dev/blog/first-tender-offer</link><pubDate>Wed, 16 Dec 2026 10:00:00 GMT</pubDate><description>Lovable has completed its first tender offer. Existing investors increased their stake, and eligible team members, including alumni, could sell part of their vested equity at our Series C share price.</description></item>
+</channel></rss>

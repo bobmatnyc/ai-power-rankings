@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- #516: blog.replit.com feed, snapshot of 2026-12-20, trimmed to title, link, date and the first 300 characters of the description; items dated 12-16 or later, at least two. -->
+<rss version="2.0"><channel>
+<item><title>Replit Cloud Agents now keep your apps safe with OpenAI Daybreak Trusted Access</title><link>https://replit.com/blog/openai-daybreak-early-access</link><pubDate>Thu, 17 Dec 2026 16:00:00 GMT</pubDate><description>In October, critical vulnerabilities surfaced across software that much of the internet depends on. AI is making flaws faster to find and faster to exploit, and every company now faces the same two questions about its own code: what is vulnerable, and how quickly can it be fixed? As teams ship code</description></item>
+<item><title>Replit Cloud Agents can now review pull requests</title><link>https://replit.com/blog/cloud-agents-code-review</link><pubDate>Wed, 16 Dec 2026 17:00:00 GMT</pubDate><description>Software development is moving to the cloud. A coding agent needs more than a copy of your code. It needs the right dependencies, a database and the services your app runs on. Run several agents at once and each needs room to build and test changes without interfering with the others. With Replit</description></item>
+</channel></rss>
