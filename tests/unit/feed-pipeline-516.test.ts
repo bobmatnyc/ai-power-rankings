@@ -12,8 +12,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 vi.unmock("../../lib/services/feed-discovery");
 vi.mock("node:dns/promises", () => ({ lookup: async () => [{ address: "93.184.215.14", family: 4 }] }));
 
+vi.mock("../../lib/cache/invalidation.service", () => ({
+  invalidateArticleCache: vi.fn(async () => ({
+    pathsRevalidated: [], tagsRevalidated: [], memoryCacheCleared: [], success: true,
+  })),
+}));
+
 const db = vi.hoisted(() => ({
   rejected: [] as string[],
+  storedUrls: [] as string[],
   setPayloads: [] as Array<Record<string, unknown>>,
   poisonScope: false,
 }));
@@ -47,6 +54,7 @@ vi.mock("../../lib/db/connection", () => ({
           limit: () => Promise.resolve([{ status: "running" }]),
           then: (resolve: (value: unknown[]) => void) => {
             const keys = Object.keys(fields ?? {}).join();
+            if (keys === "sourceUrl") return resolve(db.storedUrls.map((sourceUrl) => ({ sourceUrl })));
             if (!keys.includes("candidateOutcomes")) return resolve([]);
             const candidateOutcomes = db.rejected.map((url) => ({ url, outcome: "quality_rejected" }));
             return resolve([{ createdAt: new Date(), candidateOutcomes }]);
@@ -61,7 +69,9 @@ import { AutomatedIngestionService } from "../../lib/services/automated-ingestio
 import { DISCOVERY_FEEDS } from "../../lib/services/feed-discovery";
 import { RUN_SUMMARY_MSG } from "../../lib/services/ingestion-run-summary";
 import { loggers } from "../../lib/logger";
-import { formatDiscoveryPassesLine } from "../../scripts/check-ingestion-gap.mjs";
+import { GET } from "../../app/api/cron/daily-news/route";
+import { invalidateArticleCache } from "../../lib/cache/invalidation.service";
+import { evaluateIngestionRuns, formatDiscoveryPassesLine } from "../../scripts/check-ingestion-gap.mjs";
 
 const HOUR = 3_600_000;
 const BODY = "The coding agent release adds background tasks and code review for developers. ".repeat(6);
@@ -143,10 +153,14 @@ const summary = (warn: { mock: { calls: unknown[][] } }) =>
 
 beforeEach(() => {
   db.rejected.length = 0;
+  db.storedUrls.length = 0;
   db.setPayloads.length = 0;
   db.poisonScope = false;
 });
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.restoreAllMocks();
+});
 
 describe("feed items in the daily run (#516)", () => {
   it("a feed item is assessed beside the search results and counted as its own pass", async () => {
@@ -246,16 +260,75 @@ describe("failures stay apart (#516 AC2)", () => {
   it("every search failing still processes the feed items, and the run reports the outage", async () => {
     stubFeeds({ github: rss(FEED_ITEM) });
     const passing = setup(new Error("Tavily down"), { pass: true });
-    const partial = await passing.service.runDailyDiscovery({ days: 7 });
+    const stored = await passing.service.runDailyDiscovery({ days: 7 });
     expect(passing.ingestArticle).toHaveBeenCalledTimes(1);
-    expect(partial.status).toBe("partial");
-    expect(partial.errors[0]).toContain("All search providers failed");
+    // Failed although an article was stored; the article stays counted on the run.
+    expect(stored).toMatchObject({ status: "failed", articlesIngested: 1, ingestedArticleIds: ["a1"] });
+    expect(stored.errors[0]).toContain("All search providers failed");
 
     // Also on an early return, which builds its result with no errors.
     db.rejected.push(FEED_URL);
     const none = await setup(new Error("Tavily down")).service.runDailyDiscovery({ days: 7 });
     expect(none.status).toBe("failed");
     expect(none.errors[0]).toContain("All search providers failed");
+  });
+
+  it("a search outage with a stored feed article: the cron answers 500, refreshes the site, and the gap detector alerts", async () => {
+    stubFeeds({ github: rss(FEED_ITEM) });
+    const { service, ingestArticle } = setup(new Error("Tavily down"), { pass: true });
+    const run = service.runDailyDiscovery.bind(service);
+    vi.spyOn(AutomatedIngestionService.prototype, "runDailyDiscovery").mockImplementation((o) => run(o));
+    vi.stubEnv("CRON_SECRET", "fixture-secret");
+    vi.stubEnv("ALERT_WEBHOOK_URL", "");
+    vi.mocked(invalidateArticleCache).mockClear();
+
+    const response = await GET(
+      new Request("https://site.example/api/cron/daily-news", { headers: { authorization: "Bearer fixture-secret" } })
+    );
+
+    expect(ingestArticle).toHaveBeenCalledTimes(1);
+    expect(response.status).toBe(500);
+    expect(await response.json()).toMatchObject({ success: false, data: { status: "failed", articlesIngested: 1 } });
+    expect(invalidateArticleCache).toHaveBeenCalledTimes(1);
+
+    const row = db.setPayloads.at(-1) as Record<string, unknown>;
+    const verdict = evaluateIngestionRuns([
+      {
+        started_at: new Date(),
+        status: row.status,
+        articles_ingested: row.articlesIngested,
+        error_log: row.errorLog,
+      },
+    ]);
+    expect(verdict.exitCode).toBe(1);
+    expect(verdict.lines.join("\n")).toContain("ALERT[RUN_FAILED]");
+  });
+
+  it("a feed article stored by a failed run is not inserted again by the next run", async () => {
+    stubFeeds({ github: rss(FEED_ITEM) });
+    db.storedUrls.push(FEED_URL); // the article row carries no run status
+    const { service, ingestArticle, assessed } = setup([searchResult(SEARCH_URL)], { pass: true });
+    const result = await service.runDailyDiscovery({ days: 7 });
+    expect(outcomes(result, FEED_URL)).toEqual(["skipped_duplicate"]);
+    expect(assessed()).toEqual([SEARCH_URL]);
+    expect(ingestArticle.mock.calls.map(([call]) => call.input)).toEqual([SEARCH_URL]);
+  });
+
+  it.each([
+    ["with every search failing", true],
+    ["with the searches healthy", false],
+  ])("a pipeline exception after an insert ends failed, %s", async (_label, outage) => {
+    stubFeeds({ github: rss(FEED_ITEM) });
+    const { service } = setup(outage ? new Error("Tavily down") : [searchResult(SEARCH_URL)], { pass: true });
+    const info = loggers.api.info.bind(loggers.api);
+    vi.spyOn(loggers.api, "info").mockImplementation((message: string, ...rest: unknown[]) => {
+      if (message.includes("Daily discovery completed")) throw new Error("late fault");
+      return (info as (...args: unknown[]) => void)(message, ...rest);
+    });
+    const result = await service.runDailyDiscovery({ days: 7 });
+    expect(result.status).toBe("failed");
+    expect(result.articlesIngested).toBe(outage ? 1 : 2);
+    expect(result.errors.join()).toContain("late fault");
   });
 
   it("every search failing with no feed item fails the run as before", async () => {

@@ -2314,9 +2314,10 @@ export class AutomatedIngestionService {
       if (pipelineResult && fetchFailureSummary) {
         pipelineResult.errors.push(fetchFailureSummary);
       }
-      // #516: feed items do not hide a search outage: the run is never `completed` without a search.
+      // #516: a search outage fails the run whatever the feeds added: no alert reads `partial`, and the
+      // run row stores it as `completed`.
       if (pipelineResult && searchFailure) {
-        pipelineResult.status = pipelineResult.articlesIngested > 0 ? "partial" : "failed";
+        pipelineResult.status = "failed";
         pipelineResult.errors.unshift(searchFailure);
       }
       // #367: billingFailures also holds provider auth (401/403) reasons; same fail path.
