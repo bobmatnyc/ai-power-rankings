@@ -19,6 +19,7 @@
 
 import { TOOL_VENDOR_DOMAINS } from "./discovery-domains"; // #516
 import { isAmbiguousToolName, searchTermsFor } from "./discovery-queries";
+import { canonicalHost } from "./url-identity"; // #516
 
 /** Why `indexPageRule` classed a result as a listing page, not an article. */
 export type IndexPageRule =
@@ -300,11 +301,14 @@ export function buildCodingScopeMatcher(toolNames: readonly string[]): (candidat
   return (candidate) => codingTerm(candidate) || namesTool(candidate);
 }
 
-/** #516: the URL as words (`/index/gpt-5-6` becomes `index gpt 5 6`), so the scope matcher can read a slug. */
-function urlWords(url: string): string {
+/**
+ * #516: the URL as words (`/index/gpt-5-6` becomes `index gpt 5 6`), so the scope matcher can read a
+ * slug. `pathOnly` leaves the host out.
+ */
+function urlWords(url: string, pathOnly = false): string {
   try {
     const parsed = new URL(url);
-    return decodeURIComponent(`${parsed.hostname} ${parsed.pathname}`).replace(/[-_/.]+/g, " ").trim();
+    return decodeURIComponent(pathOnly ? parsed.pathname : `${parsed.hostname} ${parsed.pathname}`).replace(/[-_/.]+/g, " ").trim();
   } catch {
     return "";
   }
@@ -313,11 +317,23 @@ function urlWords(url: string): string {
 /** #516: true when the URL's host is a vendor first-party domain (or a subdomain of one). */
 export function isVendorHost(url: string): boolean {
   try {
-    const host = new URL(url).hostname.toLowerCase();
+    const host = canonicalHost(new URL(url).hostname); // #516: blog.github.com is github.blog
     return TOOL_VENDOR_DOMAINS.some((domain) => hostIs(host, domain));
   } catch {
     return false;
   }
+}
+
+/**
+ * Why: #516 — every item of a vendor feed is on a vendor host, so the host says nothing about the item;
+ * 110 of 146 feed items in one week passed on it, mostly customer stories.
+ * What: A predicate that is true when the title or the URL path names a tracked tool or an AI-coding
+ * term. The host name is not read: `github` or `replit` in it would pass every item of that feed.
+ * Test: `feed scope` cases in tests/unit/feed-discovery-516.test.ts.
+ */
+export function buildFeedScopeRule(toolNames: readonly string[]): (item: { title: string; url: string }) => boolean {
+  const matches = buildCodingScopeMatcher(toolNames);
+  return ({ title, url }) => matches({ title: `${title}\n${urlWords(url, true)}` });
 }
 
 export interface PrefilterDrop<T> {

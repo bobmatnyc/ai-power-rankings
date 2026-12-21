@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- #516: mistral.ai feed, snapshot of 2026-12-20, trimmed to title, link, date and the first 300 characters of the description; items dated 12-16 or later, at least two. -->
+<rss version="2.0"><channel>
+<item><title>Mistral 5. Nano and Flash</title><link>https://mistral.ai/news/mistral-5/</link><pubDate>Thu, 17 Dec 2026 12:00:06 GMT</pubDate><description></description></item>
+<item><title>Introducing Mistral Crash Dynamics.</title><link>https://mistral.ai/news/mistral-crash-dynamics/</link><pubDate>Thu, 03 Dec 2026 12:00:09 GMT</pubDate><description>Mistral Crash Dynamics, aka Crashtral, predicts full-vehicle crash trajectories in seconds with millimeter-scale accuracy.</description></item>
+</channel></rss>

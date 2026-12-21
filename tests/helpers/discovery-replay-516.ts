@@ -17,10 +17,14 @@
  * Test: `tests/unit/discovery-replay-516.test.ts`; print with `npx tsx scripts/replay-discovery-516.ts`.
  */
 
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import fixture from "../fixtures/discovery-replay-516.json";
 import { buildCodingScopeMatcher, indexPageRule, prefilterCandidates } from "../../lib/services/candidate-prefilter";
 import { passesFreshnessGate, RejectedUrlMemory, type RejectionReason } from "../../lib/services/automated-ingestion.service";
 import { stalePageDate } from "../../lib/services/page-published-date";
+import { DISCOVERY_FEEDS, readFeedItems, selectFeedCandidates, type FeedReports } from "../../lib/services/feed-discovery";
+import { parseRss } from "../../lib/services/feed-parser";
 import { dedupeByIdentity, UrlIdentityIndex } from "../../lib/services/url-identity";
 
 export interface ReplayRow {
@@ -281,6 +285,90 @@ export function renderReplay(runs: readonly ReplayRun[] = FIXTURE_RUNS): string 
     for (const row of lost) lines.push(`    - ${row.outcome} | dropped by ${result.droppedBy.get(row)} | ${row.sourceHost} | ${row.title.slice(0, 64)}`);
   });
   return lines.join("\n");
+}
+
+/** One run's candidate list with the feed pass added, and what the feed stage did for it. */
+export interface FeedReplay {
+  run: ReplayRun;
+  reports: FeedReports;
+  /** Snapshot items dated after the run; the feed did not list them yet, so they are left out. */
+  notYetPublished: number;
+}
+
+const FEED_SNAPSHOT_DIR = join(__dirname, "../fixtures/feeds-516");
+
+/**
+ * Adds the feed pass (#516 PR 2) to each recorded run with the shipped functions: parseRss,
+ * readFeedItems and selectFeedCandidates. The snapshot was taken on 2026-12-20, so for the earlier
+ * runs it is approximate: an item edited or removed since is not seen, and `items` counts the trimmed
+ * snapshot (or the bodies in `dir`), not the live feed of that day. No run scored a feed item; each is
+ * given the outcome `quality_rejected` without a score, the worst case for the memory of the next runs.
+ */
+export function withFeedPass(
+  runs: readonly ReplayRun[] = FIXTURE_RUNS,
+  bodyOf: (feedName: string) => string = (name) => readFileSync(join(FEED_SNAPSHOT_DIR, `${name}.xml`), "utf8")
+): FeedReplay[] {
+  const parsed = new Map(DISCOVERY_FEEDS.map((feed) => [feed.name, parseRss(bodyOf(feed.name))]));
+  return runs.map((run) => {
+    const nowMs = Date.parse(run.runDate);
+    let notYetPublished = 0;
+    const read = DISCOVERY_FEEDS.map((feed) => {
+      const all = parsed.get(feed.name) ?? [];
+      const published = all.filter((item) => !(Date.parse(item.pubDate ?? "") > nowMs));
+      notYetPublished += all.length - published.length;
+      return { name: feed.name, ...readFeedItems(feed, published, nowMs) };
+    });
+    const reports: FeedReports = Object.fromEntries(read.map((r) => [r.name, r.report]));
+    const { merged } = selectFeedCandidates(
+      { items: read.flatMap((r) => r.items), reports },
+      run.candidates,
+      TOOL_NAMES,
+      (row) => prefilterCandidates([row], TOOL_NAMES).kept.length === 1 && passesFreshnessGate(row, nowMs, WINDOW_DAYS)
+    );
+    const candidates = merged.map((row): ReplayRow =>
+      "feed" in row
+        ? {
+            url: row.url,
+            title: row.title,
+            sourceHost: row.source,
+            pass: "feed",
+            discoveredVia: "window",
+            publishedDate: row.publishedDate,
+            pageDate: null,
+            relevance: null,
+            average: null,
+            outcome: "quality_rejected",
+            reason: null,
+          }
+        : row
+    );
+    return { run: { ...run, candidates }, reports, notYetPublished };
+  });
+}
+
+/** Sum of one report field over the feeds. */
+export const feedTotal = (reports: FeedReports, field: Exclude<keyof FeedReports[string], "status">): number =>
+  Object.values(reports).reduce((sum, report) => sum + report[field], 0);
+
+/** A printable feed-pass replay; the quality-call delta is a ceiling, since nothing scored these items. */
+export function renderFeedReplay(replays: readonly FeedReplay[] = withFeedPass()): string {
+  const runs = replays.map((r) => r.run);
+  return replays
+    .map(({ run, reports, notYetPublished }, index) => {
+      const [before, after] = [replayRun(index, "new"), replayRun(index, "new", runs)];
+      const n = (field: Parameters<typeof feedTotal>[1]): number => feedTotal(reports, field);
+      return [
+        `run ${run.runId} (${run.runDate}) with the feed pass`,
+        `  snapshot items ${n("items")} (left out, dated after the run: ${notYetPublished}), read ${n("read")}, entered ${n("entered")}`,
+        `  dropped: tooOld ${n("tooOld")} badLink ${n("badLink")} undated ${n("undated")} offTopic ${n("offTopic")} duplicate ${n("duplicate")} overCap ${n("overCap")}`,
+        `  previouslyRejected ${before.previouslyRejected} -> ${after.previouslyRejected}, reassessed ${after.previouslyRejectedReassessed}`,
+        `  quality calls ${before.llmCalls.quality} -> at most ${after.llmCalls.quality}`,
+        ...run.candidates
+          .filter((row) => row.pass === "feed")
+          .map((row) => `    ${after.droppedBy.get(row) ?? "assessed"} | ${row.sourceHost} | ${row.title.slice(0, 70)}`),
+      ].join("\n");
+    })
+    .join("\n");
 }
 
 export { UrlIdentityIndex };

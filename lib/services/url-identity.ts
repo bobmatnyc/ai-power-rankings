@@ -9,7 +9,7 @@
  * comparisons in the in-run dedup, the duplicate-article check and the rejected-URL
  * memory missed all of them.
  * What: two URLs are the same article when their `urlIdentityKey` is equal. The
- * key ignores scheme, `www.`, userinfo, fragment, trailing slash, letter case,
+ * key ignores scheme, `www.`, a host alias (`blog.github.com` is `github.blog`), userinfo, fragment, trailing slash, letter case,
  * tracking and referral parameters and a leading locale path segment. A query
  * parameter that is not a tracking parameter (`?id=`, `?p=`) stays in the key.
  * They are also the same article when one post was re-dated and re-localised:
@@ -19,6 +19,15 @@
  * URL: the stored `source_url` keeps its own case, locale and path.
  * Test: `tests/unit/url-identity-516.test.ts`.
  */
+
+/** One site under two hosts: github.blog redirects to blog.github.com. */
+const HOST_ALIASES: ReadonlyMap<string, string> = new Map([["blog.github.com", "github.blog"]]);
+
+/** `host` in lowercase, with an alias replaced by the site's main host. */
+export function canonicalHost(host: string): string {
+  const lower = host.toLowerCase();
+  return HOST_ALIASES.get(lower) ?? lower;
+}
 
 /** Tracking and referral parameters dropped from the identity key. `utm_*` is matched by prefix. */
 const TRACKING_PARAMS: ReadonlySet<string> = new Set([
@@ -124,7 +133,7 @@ function parseIdentity(url: string): ParsedIdentity | null {
     return null;
   }
   if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
-  const host = parsed.host.toLowerCase().replace(/^www\./, "");
+  const host = canonicalHost(parsed.host.toLowerCase().replace(/^www\./, "")); // #516: host alias
   let segments = parsed.pathname
     .toLowerCase()
     .split("/")

@@ -84,6 +84,7 @@ import { loggers } from "@/lib/logger";
 // #516: one URL identity for the in-run dedup, the duplicate-article check and the rejected-URL memory.
 import { dedupeByIdentity, stripUserinfo, UrlIdentityIndex } from "./url-identity";
 import { gateStalePages } from "./page-date-gate"; // #516
+import { fetchDiscoveryFeeds, selectFeedCandidates, type FeedFetch, type FeedReports } from "./feed-discovery"; // #516
 import { logRejectedCandidates } from "./rejected-candidate-log"; // #516
 
 // Unified search result type
@@ -356,7 +357,7 @@ export interface CandidateOutcome {
   /** Why the assessed text was or was not expanded; tells "never flagged" from "attempted and failed". */
   expansion?: ExpansionStatus;
   // #537: optional so rows written before these fields existed still parse.
-  /** The query pass that returned the URL (recency, primary, vendor, supplementary, brave); absent when unknown. */
+  /** The pass that returned the URL (recency, primary, vendor, supplementary, brave, feed); absent when unknown. */
   discoveryPass?: DiscoveryPassName;
   /** The search snippet, whitespace collapsed, cut to OUTCOME_SNIPPET_MAX_CHARS; absent when empty. */
   snippet?: string;
@@ -564,6 +565,8 @@ export interface PersistedRunCounts {
   discoveryPasses?: DiscoveryPassCounts;
   /** #516: the Run summary's `passes`; absent before #516, with no pass, or when counting failed. */
   passes?: DiscoveryPassStatsByPass;
+  /** #516: status and item counts per vendor feed; absent when no feed was read. */
+  feeds?: FeedReports;
   /** #516: run-level intake counts (memory by reason, stale before assessment vs at insert, A2 terms). */
   intake?: IntakeCounts;
 }
@@ -1239,6 +1242,8 @@ export class AutomatedIngestionService {
     const billingFailures = new ProviderBillingFailures();
     // #367: the content-fetch failure line, added to `errors` in `finally`.
     let fetchFailureSummary: string | undefined;
+    // #516: set when every search provider failed but feed items kept the run going.
+    let searchFailure: string | undefined;
     let rankingChanges = 0;
     let estimatedCostUsd = 0;
     let runId = "";
@@ -1295,12 +1300,44 @@ export class AutomatedIngestionService {
       // Brave within the same run instead of failing the whole pipeline.
       // `usedProvider` reflects the provider that actually returned results, so
       // downstream discoverySource metadata stays accurate.
-      const { results: searchResults, provider: usedProvider } =
-        await this.discoverArticles(options, billingFailures, noteDiscoveryPass); // #476
+      // #516: the feeds are read beside the searches, outside the provider fallback, so neither can
+      // fail the other. fetchDiscoveryFeeds never rejects.
+      const feedsRead = fetchDiscoveryFeeds();
+      let providerResults: SearchResult[] = [];
+      let usedProvider: SearchProvider | null = null;
+      let searchError: unknown;
+      try {
+        ({ results: providerResults, provider: usedProvider } =
+          await this.discoverArticles(options, billingFailures, noteDiscoveryPass)); // #476
+      } catch (error) {
+        searchError = error; // #516: rethrown below unless a feed item can still be processed
+      }
 
       // #476: unwrap google.com/url?... redirects to the publisher URL before fetch and dedup.
       // #516: userinfo (`https://press@openai.com/...`) is dropped before any fetch; Tavily Extract refuses it.
-      for (const result of searchResults) result.url = stripUserinfo(resolvePublisherUrl(result.url));
+      for (const result of providerResults) result.url = stripUserinfo(resolvePublisherUrl(result.url));
+      // #476: the gate no longer shares the provider window. A short daily
+      // provider window (3) must not narrow the gate below 14; an
+      // operator-widened backfill (`--days=30`) still widens it.
+      const freshnessWindowDays = Math.max(FRESHNESS_WINDOW_DAYS, options?.days ?? 0);
+      const nowMs = Date.now();
+      const trackedToolNames = await loadTrackedToolNames();
+      const { merged: searchResults, entered: feedItems } = this.addFeedCandidates(
+        await feedsRead,
+        providerResults,
+        trackedToolNames,
+        (result) =>
+          unresolvableHostRule(result.url) === null &&
+          prefilterCandidates([result], trackedToolNames).kept.length === 1 &&
+          passesFreshnessGate(result, nowMs, freshnessWindowDays),
+        runCounts,
+        noteDiscoveryPass
+      ); // #516
+      if (searchError !== undefined) {
+        if (feedItems.length === 0) throw searchError;
+        searchFailure = `Pipeline error: ${searchError instanceof Error ? searchError.message : "Unknown error"}`;
+      }
+      const feedUrls = new Set(feedItems.map((item) => item.url)); // #516
       passFunnel.attribute(searchResults); // #516: after the rewrite, so later stages match by URL
       // #537: first object per URL wins, as in the funnel; empty fields are omitted.
       for (const result of searchResults) {
@@ -1354,11 +1391,6 @@ export class AutomatedIngestionService {
       // extraction call and an LLM analysis. Skipping keeps it out of
       // `articlesIngested` and out of the articles table.
       //
-      // #476: the gate no longer shares the provider window. A short daily
-      // provider window (3) must not narrow the gate below 14; an
-      // operator-widened backfill (`--days=30`) still widens it.
-      const freshnessWindowDays = Math.max(FRESHNESS_WINDOW_DAYS, options?.days ?? 0);
-      const nowMs = Date.now();
       // #125: sort freshest-source-date-first BEFORE either downstream cap
       // (content-prep slice below, and the final maxArticles slice) so a
       // same-day article can't be crowded out by an older, higher-relevance
@@ -1442,7 +1474,7 @@ export class AutomatedIngestionService {
       // coding scope from every pass (not only recency) before the freshness gate and every LLM
       // call. A vendor-domain host is in scope. Each drop is recorded with its own reason and
       // counted per pass.
-      const prefilter = prefilterCandidates(resolvableResults, await loadTrackedToolNames());
+      const prefilter = prefilterCandidates(resolvableResults, trackedToolNames);
       // #516: A2 terms per pass, over the candidates the scope rule evaluated.
       passFunnel.count("a2Denominator", prefilter.evaluated.map((e) => e.item));
       passFunnel.count("vendorDomain", prefilter.evaluated.filter((e) => e.vendorDomain).map((e) => e.item));
@@ -1979,7 +2011,11 @@ export class AutomatedIngestionService {
           // Determine the search source used for this run. Reflects the
           // provider that actually produced results (post-fallback), so a
           // Tavily->Brave failover records "brave_search" correctly.
-          const searchSource = usedProvider === "tavily" ? "tavily" : "brave_search";
+          const searchSource = feedUrls.has(article.url)
+            ? "vendor_feed" // #516
+            : usedProvider === "tavily"
+              ? "tavily"
+              : "brave_search";
 
           const ingestionResult = await this.articleIngestionService.ingestArticle({
             type: "url",
@@ -2278,6 +2314,12 @@ export class AutomatedIngestionService {
       if (pipelineResult && fetchFailureSummary) {
         pipelineResult.errors.push(fetchFailureSummary);
       }
+      // #516: a search outage fails the run whatever the feeds added: no alert reads `partial`, and the
+      // run row stores it as `completed`.
+      if (pipelineResult && searchFailure) {
+        pipelineResult.status = "failed";
+        pipelineResult.errors.unshift(searchFailure);
+      }
       // #367: billingFailures also holds provider auth (401/403) reasons; same fail path.
       const billingReasons = billingFailures.reasons();
       if (pipelineResult && billingReasons.length > 0) {
@@ -2298,6 +2340,7 @@ export class AutomatedIngestionService {
             ? { discoveryPasses: { ...discoveryPassCounts } }
             : {}),
           ...(passes ? { passes } : {}), // #516
+          ...(runCounts.feeds ? { feeds: runCounts.feeds } : {}), // #516
           intake: pickIntakeCounts(runCounts), // #516
         };
       }
@@ -2316,6 +2359,38 @@ export class AutomatedIngestionService {
           );
         }
       }
+    }
+  }
+
+  /**
+   * Why: #516 — a fault while choosing feed items must leave the run as it is without feeds.
+   * What: Merges the feed items into the search results (selectFeedCandidates), reports the `feed`
+   * pass (null when no feed answered) and sets `runCounts.feeds`. On an error it warns and returns
+   * the search results alone. With no feed read it reports nothing.
+   * Test: `tests/unit/feed-pipeline-516.test.ts`.
+   */
+  private addFeedCandidates(
+    fetched: FeedFetch,
+    searchResults: SearchResult[],
+    toolNames: readonly string[],
+    searchKeeps: (result: SearchResult) => boolean,
+    runCounts: IngestionRunCounts,
+    onPass: DiscoveryPassListener
+  ): { merged: SearchResult[]; entered: SearchResult[] } {
+    const feedReports = Object.values(fetched.reports);
+    if (feedReports.length === 0) return { merged: searchResults, entered: [] };
+    runCounts.feeds = fetched.reports;
+    try {
+      const { scoped, entered, merged } = selectFeedCandidates(fetched, searchResults, toolNames, searchKeeps);
+      const answered = feedReports.some((report) => report.status === "ok");
+      onPass("feed", answered ? scoped.length : null, { results: scoped });
+      return { merged, entered };
+    } catch (error) {
+      loggers.api.warn("[AutomatedIngestion] Feed items skipped", {
+        error: error instanceof Error ? error.name : typeof error, // the class only: a message could quote a URL
+      });
+      onPass("feed", null);
+      return { merged: searchResults, entered: [] };
     }
   }
 

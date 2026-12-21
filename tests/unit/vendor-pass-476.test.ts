@@ -28,7 +28,7 @@ vi.mock("../../lib/db/connection", () => ({
 import { AutomatedIngestionService } from "../../lib/services/automated-ingestion.service";
 import { BLOCKED_DOMAINS } from "../../lib/services/blocked-domains.config";
 import { NEWS_INCLUDE_DOMAINS, TOOL_VENDOR_DOMAINS } from "../../lib/services/discovery-domains";
-import { buildToolAnchoredQueries, DAILY_PROVIDER_WINDOW_DAYS } from "../../lib/services/discovery-queries";
+import { buildToolAnchoredQueries, DAILY_PROVIDER_WINDOW_DAYS, RECENCY_RELEASE_QUERY } from "../../lib/services/discovery-queries";
 import { TavilySearchService } from "../../lib/services/tavily-search.service";
 import { UNRESOLVABLE_EXCLUDE_DOMAINS } from "../../lib/services/teaser-detection";
 
@@ -103,7 +103,8 @@ describe("daily Tavily discovery passes (#476)", () => {
     expect(supplementary).toMatchObject({ max_results: 10, search_depth: "basic", topic: "general" });
   });
 
-  it("recency and primary request bodies are unchanged", async () => {
+  // #516: the recency body carries its own fixed query; every other field is as before.
+  it("recency and primary request bodies are exact", async () => {
     const { raw } = await dailyTavilyBodies();
     // #516: one rotated query with the vendor pass on, so the slot advances by 1 a day.
     const primaryQuery = buildToolAnchoredQueries(TOOL_NAMES, NOW, 1)[0];
@@ -112,6 +113,7 @@ describe("daily Tavily discovery passes (#476)", () => {
       query: primaryQuery,
       search_depth: "basic",
     };
+    const recency = { ...common, query: RECENCY_RELEASE_QUERY }; // #516
     const tail = {
       include_answer: false,
       include_raw_content: false,
@@ -119,7 +121,7 @@ describe("daily Tavily discovery passes (#476)", () => {
       exclude_domains: [...UNRESOLVABLE_EXCLUDE_DOMAINS],
       include_domains: [...NEWS_INCLUDE_DOMAINS],
     };
-    expect(raw[0]).toBe(JSON.stringify({ ...common, max_results: 10, ...tail, time_range: "day" }));
+    expect(raw[0]).toBe(JSON.stringify({ ...recency, max_results: 10, ...tail, time_range: "day" }));
     expect(raw[1]).toBe(JSON.stringify({ ...common, max_results: 15, ...tail, days: DAILY_PROVIDER_WINDOW_DAYS }));
   });
 
