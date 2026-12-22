@@ -267,7 +267,7 @@ export async function RankingListPage({
         }}
       />
 
-      <main className="px-3 md:px-6 py-8 max-w-7xl mx-auto">
+      <main className="aipr-reading-pane max-w-7xl">
         <div className="relative">
           <MastheadLines />
           <h1 className="aipr-title">{lang === "en" ? "AI Power Rankings" : dict.common.appName}</h1>

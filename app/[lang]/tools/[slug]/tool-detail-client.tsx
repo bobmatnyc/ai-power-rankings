@@ -148,7 +148,7 @@ export function ToolDetailClient({ slug, lang, dict, profile, version }: ToolDet
 
   if (loading) {
     return (
-      <div className="container mx-auto p-4 md:p-8">
+      <div className="aipr-reading-pane">
         <div className="flex items-center justify-center h-64">
           <p className="text-muted-foreground">{dict.common.loading}</p>
         </div>
@@ -160,7 +160,7 @@ export function ToolDetailClient({ slug, lang, dict, profile, version }: ToolDet
 
   if (!tool) {
     return (
-      <div className="container mx-auto p-4 md:p-8">
+      <div className="aipr-reading-pane">
         <div className="flex flex-col items-center justify-center h-64">
           <p className="text-muted-foreground mb-4">{dict.tools.notFound}</p>
           <Button asChild>
@@ -222,7 +222,7 @@ export function ToolDetailClient({ slug, lang, dict, profile, version }: ToolDet
     : undefined;
 
   return (
-    <div className="container mx-auto p-4 md:p-8 max-w-6xl">
+    <div className="aipr-reading-pane max-w-6xl">
       {/* Header */}
       <div className="mb-8">
         <div className="flex items-center gap-2 text-sm text-muted-foreground mb-2">

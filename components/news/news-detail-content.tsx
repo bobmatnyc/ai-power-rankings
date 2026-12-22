@@ -476,7 +476,7 @@ export default function NewsDetailContent({
   };
 
   return (
-    <div className="max-w-4xl mx-auto">
+    <div className="max-w-4xl">
       {/* Back Button */}
       <Button variant="ghost" asChild className="mb-6">
         <Link href={`/${lang}/news`}>

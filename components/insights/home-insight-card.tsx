@@ -20,7 +20,7 @@ import { digestBody, digestRange } from '@/lib/weekly-digest-window';
 export function HomeInsightCard({ lang, digest }: { lang: string; digest: DigestViewData }) {
   const lead = firstSentence(digestBody(digest.content));
   return (
-    <section aria-labelledby="home-this-week" className="px-3 md:px-6 py-8 mx-auto max-w-7xl" data-card="this-week">
+    <section aria-labelledby="home-this-week" className="aipr-reading-pane max-w-7xl" data-card="this-week">
       <div className="rounded-lg border border-ds-border-paper bg-muted/30 p-6 space-y-2">
         <p className="text-sm font-medium uppercase tracking-wide text-muted-foreground">This week</p>
         <h2 id="home-this-week" className="text-2xl font-semibold">

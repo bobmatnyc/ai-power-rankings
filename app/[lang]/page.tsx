@@ -223,7 +223,7 @@ export default async function Home({ params }: PageProps): Promise<React.JSX.Ele
         <HomeInsightSlot lang={lang}>
         {/* Hero Section */}
         <section className="relative overflow-hidden">
-          <div className="relative px-4 md:px-6 py-10 mx-auto max-w-7xl">
+          <div className="relative aipr-gutter py-10 max-w-7xl">
             <MastheadLines />
             <div className="aipr-hero relative lg:w-3/5">
               <Badge className="mb-4 bg-primary/10 text-primary border-primary/20">
@@ -281,9 +281,9 @@ export default async function Home({ params }: PageProps): Promise<React.JSX.Ele
 
         {/* Categories Overview - Lazy loaded for better initial performance */}
         <LazySection fallbackHeight="600px">
-          <section className="px-3 md:px-6 py-12 bg-muted/30">
-            <div className="max-w-7xl mx-auto">
-              <h2 className="text-3xl font-bold text-foreground mb-8 text-center">
+          <section className="py-12 bg-muted/30">
+            <div className="aipr-gutter max-w-7xl">
+              <h2 className="text-3xl font-bold text-foreground mb-8">
                 {dict.home.categories.title}
               </h2>
 
@@ -379,13 +379,13 @@ export default async function Home({ params }: PageProps): Promise<React.JSX.Ele
 
         {/* Trust Signals for T-042 SEO - Lazy loaded */}
         <LazySection fallbackHeight="500px">
-          <section className="px-3 md:px-6 py-12 bg-background">
-            <div className="max-w-7xl mx-auto">
-            <div className="text-center mb-8">
+          <section className="py-12 bg-background">
+            <div className="aipr-gutter max-w-7xl">
+            <div className="mb-8">
               <h2 className="text-2xl font-bold text-foreground mb-4">
                 Trusted by Developers Worldwide
               </h2>
-              <p className="text-muted-foreground max-w-2xl mx-auto">
+              <p className="text-muted-foreground max-w-2xl">
                 Our data-driven methodology and transparent ranking process has earned the trust of
                 the developer community
               </p>
@@ -440,9 +440,9 @@ export default async function Home({ params }: PageProps): Promise<React.JSX.Ele
 
         {/* Methodology Brief - Lazy loaded */}
         <LazySection fallbackHeight="700px">
-          <section id="methodology" className="container mx-auto px-2 md:px-4 py-16">
-          <div className="mx-auto max-w-4xl">
-            <h2 className="mb-8 text-center text-3xl font-bold">{dict.home.methodology.title}</h2>
+          <section id="methodology" className="aipr-gutter py-16">
+          <div className="max-w-4xl">
+            <h2 className="mb-8 text-3xl font-bold">{dict.home.methodology.title}</h2>
 
             <div className="grid gap-6 md:grid-cols-2">
               <Card className="hover:shadow-lg transition-shadow">

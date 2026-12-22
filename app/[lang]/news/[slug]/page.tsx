@@ -110,7 +110,7 @@ export default async function NewsArticlePage({ params }: PageProps): Promise<Re
   // #198: the Article template has its own flag so the Insights launch leaves indexed news pages as they are (#421).
   if (insightsArticleTemplateEnabled()) {
     return (
-      <main className="container mx-auto max-w-3xl px-4 py-8">
+      <main className="aipr-reading-pane max-w-3xl">
         {/* #198: the template's labels come from the locale's dictionary (#421 review). */}
         <ArticleTemplate lang={lang} labels={dict.news.article} article={article} tool={tool} tools={tools} />
       </main>
@@ -118,7 +118,7 @@ export default async function NewsArticlePage({ params }: PageProps): Promise<Re
   }
 
   return (
-    <main className="px-3 md:px-6 py-8 max-w-7xl mx-auto">
+    <main className="aipr-reading-pane max-w-7xl">
       <article>
         <Suspense
           fallback={
