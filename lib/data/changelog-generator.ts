@@ -13,14 +13,8 @@
  * `renderData` prints the generated JSON, which `lib/data/changelog-entries.ts`
  * types and exports. No filesystem, git or clock access happens here;
  * `scripts/generate-changelog-data.ts` supplies them.
- * Public rule (owner ruling 2026-10-26, #303): the feed lists only content or
- * feature changes a reader sees. An entry is public only when its
- * conventional-commit type is in `PUBLIC_TYPES`; infrastructure, lint, tests,
- * refactors, CI and docs, and any bullet with no recognised type, stay out
- * (fail closed). CHANGELOG.md keeps them as the developer record.
- * Example public: `feat(tools): tool pages list linked models`.
- * Example not public: `chore(logos): vendor-logo infrastructure` (use
- * `chore`, `refactor`, `test`, `ci` or `docs` for work a reader does not see).
+ * Only explicitly marked, reader-written summaries enter the public feed.
+ * A conventional type alone cannot distinguish a site change from internal work.
  * Test: `tests/unit/changelog-generated-sync.test.ts`,
  * `tests/unit/changelog-public-filter-303.test.ts`.
  */
@@ -97,10 +91,20 @@ export function bulletType(text: string): string | null {
   return /^([a-z]+)(?:\([^)]*\))?!?:\s/.exec(text)?.[1] ?? null;
 }
 
-/** True when the bullet is a reader-visible content or feature change. */
-export function isPublicBullet(text: string): boolean {
+/** Fail closed. Internal change notes often also use feat, fix and data. */
+function publicNote(text: string) {
   const type = bulletType(text);
-  return type !== null && PUBLIC_TYPES.has(type);
+  if (!type || !PUBLIC_TYPES.has(type)) return null;
+  const match = /^[a-z]+\(public\): (.+?) — (.+)$/.exec(text);
+  const title = match?.[1]?.trim();
+  const description = match?.[2]?.trim();
+  if (!title || !description || title.length > TITLE_MAX || description.length > 280) return null;
+  if (title === description || /`|#\d+|https?:\/\//.test(text)) return null;
+  return { title, description, scope: null };
+}
+
+export function isPublicBullet(text: string): boolean {
+  return publicNote(text) !== null;
 }
 
 /** Lists every top-level change bullet in CHANGELOG.md, in file order. */
@@ -173,6 +177,8 @@ export function buildEntries(
 
 /** Splits a bullet into scope, title and description. */
 export function splitBullet(text: string): Pick<ChangelogEntry, "scope" | "title" | "description"> {
+  const note = publicNote(text);
+  if (note) return note;
   const bold = /^\*\*([^*]+)\*\*:\s*(.+)$/.exec(text);
   if (bold) return { scope: null, title: bold[1]!.trim(), description: bold[2]!.trim() };
 

@@ -37,11 +37,29 @@ describe("public changelog filter (#303)", () => {
 
   it("includes feature, fix and data entries", () => {
     const out = publicTitles([
-      "feat(tools): tool pages list linked models",
-      "fix(news): article dates render in UTC",
-      "data: reconstructed ranking snapshots",
+      "feat(public): Linked models — Tool pages list linked models.",
+      "fix(public): Article dates — Dates now display in UTC.",
+      "data(public): More history — View reconstructed ranking snapshots.",
     ]);
     expect(out).toHaveLength(3);
+  });
+
+  it("keeps developer prose and malformed public notes out of the feed", () => {
+    expect(publicTitles([
+      "feat(ingestion): daily discovery reads ten vendor feeds (#516)",
+      "fix(auth): internal routing changes",
+      "data: refresh database",
+      "feat(public): missing description",
+      "feat(public): Internal — See `lib/services/feed-discovery.ts` (#516)",
+      "fix(public): Repeated — Repeated",
+      "feat(public): Too long — " + "x".repeat(281),
+      "chore(public): Maintenance — Test cleanup",
+    ])).toEqual([]);
+  });
+
+  it("separates the reader title and description without exposing the scope", () => {
+    const entries = buildEntries(parseChangelog("## [Unreleased]\n### Added\n- feat(public): Rankings — Compare scores."), resolve);
+    expect(entries[0]).toMatchObject({ title: "Rankings", description: "Compare scores.", scope: null });
   });
 
   it("excludes an entry with no classification", () => {

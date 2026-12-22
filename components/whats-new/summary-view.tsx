@@ -59,7 +59,7 @@ export function SummaryView({
       <div className="flex items-center justify-between flex-wrap gap-4">
         <div>
           <Heading className="text-2xl font-bold mb-2">{formatPeriod(summary.period)}</Heading>
-          <div className="flex items-center gap-2 text-sm text-muted-foreground">
+          <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
             <Calendar className="h-4 w-4" />
             <span>Generated {formattedGenerated}</span>
             {stats.article_count !== undefined && (
@@ -85,7 +85,7 @@ export function SummaryView({
       <Separator />
 
       {/* Summary Content */}
-      <div className="prose prose-sm max-w-none dark:prose-invert prose-headings:font-semibold prose-a:text-primary hover:prose-a:underline prose-p:leading-relaxed prose-li:my-1">
+      <div className="overflow-x-auto prose prose-sm max-w-none dark:prose-invert prose-headings:font-semibold prose-a:text-primary hover:prose-a:underline prose-p:leading-relaxed prose-li:my-1">
         <ReactMarkdown remarkPlugins={[remarkGfm]}>{summary.content}</ReactMarkdown>
       </div>
 

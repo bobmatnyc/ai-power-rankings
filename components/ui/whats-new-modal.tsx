@@ -7,29 +7,18 @@ import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Separator } from "@/components/ui/separator";
+import dynamic from "next/dynamic";
+import type { SummaryViewData } from "@/components/whats-new/summary-view";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { formatUtcDate } from "@/lib/format-utc-date";
 import { loadList } from "@/lib/load-list";
-import { formatPeriod } from "@/lib/whats-new-period";
+const SummaryView = dynamic(() => import("@/components/whats-new/summary-view").then(m => m.SummaryView), {
+  loading: () => <p role="status">Loading monthly summary…</p>,
+});
 
 interface WhatsNewModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   autoShow?: boolean;
-}
-
-interface MonthlySummary {
-  period: string;
-  content: string;
-  generatedAt: string;
-  metadata: {
-    model?: string;
-    article_count?: number;
-    ranking_change_count?: number;
-    new_tool_count?: number;
-    site_change_count?: number;
-  };
 }
 
 type UnifiedFeedItem =
@@ -75,7 +64,7 @@ export function WhatsNewModal({
   const [feedItems, setFeedItems] = useState<UnifiedFeedItem[]>([]);
   // #152: kept apart from `feedItems.length === 0`, which means "no updates".
   const [feedFailed, setFeedFailed] = useState(false);
-  const [monthlySummary, setMonthlySummary] = useState<MonthlySummary | null>(null);
+  const [monthlySummary, setMonthlySummary] = useState<SummaryViewData | null>(null);
   const [loading, setLoading] = useState(true);
   const [summaryLoading, setSummaryLoading] = useState(false);
   const [activeTab, setActiveTab] = useState("recent");
@@ -167,29 +156,18 @@ export function WhatsNewModal({
   const getItemTypeBadge = (item: UnifiedFeedItem) => {
     if (item.type === "news") {
       return (
-        <Badge variant="secondary" className="bg-purple-100 text-purple-800 border-ds-border-tag-purple">
+        <Badge variant="secondary" className="bg-ds-surface-tag-purple text-ds-text-tag-purple border-ds-border-tag-purple">
           News
         </Badge>
       );
     } else if (item.type === "tool") {
       return (
-        <Badge variant="secondary" className="bg-blue-100 text-blue-800 border-ds-border-tag-blue">
+        <Badge variant="secondary" className="bg-ds-surface-tag-blue text-ds-text-tag-blue border-ds-border-tag-blue">
           Tool Update
         </Badge>
       );
     } else {
-      // Platform updates
-      const typeColors = {
-        feature: "bg-green-100 text-green-800 border-ds-border-tag-green",
-        improvement: "bg-blue-100 text-blue-800 border-ds-border-tag-blue",
-        fix: "bg-orange-100 text-orange-800 border-ds-border-tag-orange",
-        news: "bg-purple-100 text-purple-800 border-ds-border-tag-purple",
-      };
-      return (
-        <Badge variant="secondary" className={typeColors[item.changeType]}>
-          Platform: {item.changeType}
-        </Badge>
-      );
+      return <Badge className="bg-ds-accent-subtle text-ds-accent hover:bg-ds-accent-subtle">AiPR</Badge>;
     }
   };
 
@@ -241,7 +219,7 @@ export function WhatsNewModal({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-3xl max-h-[85vh] overflow-hidden flex flex-col">
+      <DialogContent className="w-[96vw] max-w-3xl max-h-[90dvh] overflow-hidden flex flex-col gap-3 p-3 sm:p-6">
         <DialogHeader className="flex-shrink-0">
           <DialogTitle className="flex items-center gap-2">
             <Sparkles className="h-5 w-5" />
@@ -249,19 +227,19 @@ export function WhatsNewModal({
           </DialogTitle>
         </DialogHeader>
 
-        <Tabs value={activeTab} onValueChange={setActiveTab} className="flex-1 flex flex-col overflow-hidden">
-          <TabsList className="grid w-full grid-cols-2">
-            <TabsTrigger value="recent" className="flex items-center gap-2">
+        <Tabs value={activeTab} onValueChange={setActiveTab} className="min-h-0 flex-1 flex flex-col overflow-hidden">
+          <TabsList className="grid shrink-0 w-full grid-cols-2">
+            <TabsTrigger value="recent" className="flex items-center gap-2 px-1 text-xs sm:text-sm [&_svg]:hidden sm:[&_svg]:block">
               <Clock className="h-4 w-4" />
               Recent (7 Days)
             </TabsTrigger>
-            <TabsTrigger value="summary" className="flex items-center gap-2">
+            <TabsTrigger value="summary" className="flex items-center gap-2 px-1 text-xs sm:text-sm [&_svg]:hidden sm:[&_svg]:block">
               <FileText className="h-4 w-4" />
               Monthly Summary
             </TabsTrigger>
           </TabsList>
 
-          <TabsContent value="recent" className="flex-1 overflow-y-auto scroll-smooth px-1 mt-4">
+          <TabsContent value="recent" className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-1 mt-3 [overflow-wrap:anywhere]">
             <div className="space-y-3 py-2">
             {feedFailed ? (
               // #152: a failed read is an error with a retry, never "no updates".
@@ -297,7 +275,7 @@ export function WhatsNewModal({
                         </div>
                         <div className="flex-1 min-w-0">
                           <div className="flex items-center gap-2 mb-1 flex-wrap">
-                            <h4 className="font-medium text-sm hover:text-primary transition-colors">{item.title}</h4>
+                            <h4 className="m-0 font-semibold text-sm hover:text-primary transition-colors">{item.title}</h4>
                             {getItemTypeBadge(item)}
                           </div>
                           {item.summary && (
@@ -333,7 +311,7 @@ export function WhatsNewModal({
                         </div>
                         <div className="flex-1 min-w-0">
                           <div className="flex items-center gap-2 mb-1 flex-wrap">
-                            <h4 className="font-medium text-sm hover:text-primary transition-colors">{item.name}</h4>
+                            <h4 className="m-0 font-semibold text-sm hover:text-primary transition-colors">{item.name}</h4>
                             {getItemTypeBadge(item)}
                             <Badge variant="secondary" className="text-xs">
                               {item.category}
@@ -361,9 +339,9 @@ export function WhatsNewModal({
                       </div>
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center gap-2 mb-1 flex-wrap">
-                          <h4 className="font-medium text-sm">{item.title}</h4>
+                          <h4 className="m-0 font-semibold text-sm">{item.title}</h4>
                           {getItemTypeBadge(item)}
-                          {item.version && (
+                          {item.version && item.version !== "Unreleased" && (
                             <Badge variant="outline" className="text-xs">
                               v{item.version}
                             </Badge>
@@ -375,8 +353,6 @@ export function WhatsNewModal({
                         <div className="flex items-center gap-2 text-xs text-muted-foreground">
                           <Calendar className="h-3 w-3" />
                           <span>{formatDate(item.date)}</span>
-                          <span>•</span>
-                          <span>{item.category}</span>
                         </div>
                       </div>
                     </div>
@@ -387,7 +363,7 @@ export function WhatsNewModal({
             </div>
           </TabsContent>
 
-          <TabsContent value="summary" className="flex-1 overflow-y-auto scroll-smooth px-1 mt-4">
+          <TabsContent value="summary" className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-1 mt-3 [overflow-wrap:anywhere]">
             <div className="space-y-4 py-2">
               {summaryLoading ? (
                 <div className="animate-pulse space-y-4">
@@ -397,82 +373,7 @@ export function WhatsNewModal({
                   <div className="h-4 bg-ds-surface-skeleton rounded w-4/5"></div>
                 </div>
               ) : monthlySummary ? (
-                <>
-                  <div className="flex items-center justify-between mb-4">
-                    <div>
-                      <h3 className="font-semibold text-lg">
-                        {/* #239: UTC month; "<period>-01" is UTC midnight, the prior month west of UTC. */}
-                        {formatPeriod(monthlySummary.period)}
-                      </h3>
-                      <div className="flex items-center gap-2 text-xs text-muted-foreground mt-1">
-                        <Calendar className="h-3 w-3" />
-                        <span>
-                          {/* #239: UTC day, matching the /whats-new page. */}
-                          Generated {formatUtcDate(monthlySummary.generatedAt, undefined)}
-                        </span>
-                        {monthlySummary.metadata.article_count !== undefined && (
-                          <>
-                            <span>•</span>
-                            <span>{monthlySummary.metadata.article_count} articles analyzed</span>
-                          </>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-
-                  <Separator />
-
-                  <div
-                    className="prose prose-sm max-w-none dark:prose-invert prose-headings:font-semibold prose-a:text-primary hover:prose-a:underline prose-p:leading-relaxed"
-                    dangerouslySetInnerHTML={{
-                      __html: monthlySummary.content
-                        .replace(/\n\n/g, "</p><p>")
-                        .replace(/\n/g, "<br/>")
-                        .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
-                        .replace(/\[([^\]]+)\]\(([^)]+)\)/g, '<a href="$2">$1</a>')
-                        .replace(/^(.+)$/, "<p>$1</p>"),
-                    }}
-                  />
-
-                  {monthlySummary.metadata && (
-                    <div className="mt-6 pt-4 border-t">
-                      <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-sm">
-                        {monthlySummary.metadata.article_count !== undefined && (
-                          <div className="text-center">
-                            <div className="text-2xl font-bold text-primary">
-                              {monthlySummary.metadata.article_count}
-                            </div>
-                            <div className="text-xs text-muted-foreground">Articles</div>
-                          </div>
-                        )}
-                        {monthlySummary.metadata.new_tool_count !== undefined && (
-                          <div className="text-center">
-                            <div className="text-2xl font-bold text-primary">
-                              {monthlySummary.metadata.new_tool_count}
-                            </div>
-                            <div className="text-xs text-muted-foreground">New Tools</div>
-                          </div>
-                        )}
-                        {monthlySummary.metadata.ranking_change_count !== undefined && (
-                          <div className="text-center">
-                            <div className="text-2xl font-bold text-primary">
-                              {monthlySummary.metadata.ranking_change_count}
-                            </div>
-                            <div className="text-xs text-muted-foreground">Ranking Updates</div>
-                          </div>
-                        )}
-                        {monthlySummary.metadata.site_change_count !== undefined && (
-                          <div className="text-center">
-                            <div className="text-2xl font-bold text-primary">
-                              {monthlySummary.metadata.site_change_count}
-                            </div>
-                            <div className="text-xs text-muted-foreground">Site Updates</div>
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  )}
-                </>
+                <SummaryView summary={monthlySummary} headingLevel="h2" />
               ) : (
                 <div className="text-center py-8">
                   <FileText className="h-12 w-12 mx-auto text-muted-foreground mb-3" />
@@ -486,8 +387,8 @@ export function WhatsNewModal({
           </TabsContent>
         </Tabs>
 
-        <div className="flex-shrink-0 flex items-center justify-between pt-4 border-t mt-4">
-          <div className="text-sm text-muted-foreground">
+        <div className="flex-shrink-0 flex items-center justify-end sm:justify-between gap-3 pt-3 border-t">
+          <div className="hidden sm:block text-sm text-muted-foreground">
             Stay updated with the latest AI tool rankings and platform improvements
           </div>
           <div className="flex gap-2">

@@ -102,18 +102,7 @@ function getItemTypeBadge(item: UnifiedFeedItem) {
       </Badge>
     );
   } else {
-    // Platform updates
-    const typeColors = {
-      feature: 'bg-ds-surface-tag-green text-ds-text-tag-green border-ds-border-tag-green',
-      improvement: 'bg-ds-surface-tag-blue text-ds-text-tag-blue border-ds-border-tag-blue',
-      fix: 'bg-ds-surface-tag-orange text-ds-text-tag-orange border-ds-border-tag-orange',
-      news: 'bg-ds-surface-tag-purple text-ds-text-tag-purple border-ds-border-tag-purple',
-    };
-    return (
-      <Badge variant="secondary" className={typeColors[item.changeType]}>
-        Platform: {item.changeType}
-      </Badge>
-    );
+    return <Badge className="bg-ds-accent-subtle text-ds-accent hover:bg-ds-accent-subtle">AiPR</Badge>;
   }
 }
 
@@ -255,7 +244,7 @@ export default async function RecentUpdatesPage({
                 <div className="flex items-center gap-2 mb-2 flex-wrap">
                   <h3 className="font-semibold text-lg">{item.title}</h3>
                   {getItemTypeBadge(item)}
-                  {item.version && (
+                  {item.version && item.version !== "Unreleased" && (
                     <Badge variant="outline" className="text-xs">
                       v{item.version}
                     </Badge>
@@ -267,8 +256,6 @@ export default async function RecentUpdatesPage({
                 <div className="flex items-center gap-2 text-sm text-muted-foreground">
                   <Calendar className="h-4 w-4" />
                   <span>{formatDate(item.date)}</span>
-                  <span>•</span>
-                  <span>{item.category}</span>
                 </div>
               </div>
             </div>

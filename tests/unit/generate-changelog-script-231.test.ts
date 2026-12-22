@@ -66,8 +66,8 @@ beforeAll(() => {
   // Commit k adds bullet k at committer time BASE + k days. Bullets are
   // prepended so each commit leaves the earlier lines untouched in blame.
   for (let k = 1; k <= BULLETS; k++) {
-    const text = readFileSync(changelog, "utf8").replace("### Fixed\n", `### Fixed\n- fix(x): change ${k}\n`);
-    writeFileSync(changelog, k === 1 ? `${text}\n## [1.0.0] - 2023-01-02\n\n### Added\n- feat(x): released\n` : text);
+    const text = readFileSync(changelog, "utf8").replace("### Fixed\n", `### Fixed\n- fix(public): change ${k} — A reader update.\n`);
+    writeFileSync(changelog, k === 1 ? `${text}\n## [1.0.0] - 2023-01-02\n\n### Added\n- feat(public): released — A released change.\n` : text);
     git(repo, ["add", "-A"]);
     git(repo, ["commit", "-q", "-m", `change ${k}`], BASE + k * DAY);
   }

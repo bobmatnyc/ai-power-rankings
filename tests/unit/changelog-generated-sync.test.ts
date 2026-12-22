@@ -47,7 +47,7 @@ describe("generated changelog module (#231)", () => {
   });
 
   it("goes stale when CHANGELOG.md gains an entry the module lacks", () => {
-    const edited = changelog.replace("### Fixed\n", "### Fixed\n- fix(test): a new line\n");
+    const edited = changelog.replace("### Fixed\n", "### Fixed\n- fix(public): New change — A new line.\n");
     expect(edited).not.toBe(changelog);
     expect(regenerate(edited)).not.toBe(committed);
   });
@@ -66,13 +66,13 @@ describe("parseChangelog (#231)", () => {
   const sample = [
     "## [Unreleased]",
     "### Fixed",
-    "- fix(auth): first. More text",
+    "- fix(public): First — More text.",
     "  - nested detail",
     "### Known Issues",
     "- #95 — not a change",
     "## [1.0.0] - 2026-01-02",
     "### Added",
-    "- feat(ui): bold description",
+    "- feat(public): Update — A new description.",
   ].join("\n");
 
   it("keeps [Unreleased] bullets, skips nested bullets and non-change sections", () => {

@@ -154,11 +154,6 @@ const RATCHET_ALLOWLIST: ReadonlyArray<{
   // (migration-190e1.md "Not migrated"), exempted per file and capped at the
   // measured count so the exemption cannot grow.
   {
-    path: /^components\/ui\/whats-new-modal\.tsx$/,
-    colourCap: 12,
-    reason: "Df8: kind badges are bg-<hue>-100 text-<hue>-800 in both modes; the tag tokens switch to 900 at 30 % and 300 in dark.",
-  },
-  {
     path: /^components\/ui\/changelog-modal\.tsx$/,
     colourCap: 5,
     reason:
