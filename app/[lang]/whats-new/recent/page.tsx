@@ -111,6 +111,7 @@ function formatDate(dateString: string) {
   const now = new Date();
   const diffInHours = Math.floor((now.getTime() - date.getTime()) / (1000 * 60 * 60));
 
+  if (diffInHours < 1) return "Within the last hour";
   if (diffInHours < 24) {
     return `${diffInHours}h ago`;
   } else if (diffInHours < 48) {
@@ -214,7 +215,7 @@ export default async function RecentUpdatesPage({
                     </h3>
                     {getItemTypeBadge(item)}
                     <Badge variant="outline" className="text-xs">
-                      {item.category}
+                      {item.category?.replace(/[-_]/g, " ")}
                     </Badge>
                   </div>
                   {item.description && (

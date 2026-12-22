@@ -176,6 +176,7 @@ export function WhatsNewModal({
     const now = new Date();
     const diffInHours = Math.floor((now.getTime() - date.getTime()) / (1000 * 60 * 60));
 
+    if (diffInHours < 1) return "Within the last hour";
     if (diffInHours < 24) {
       return `${diffInHours}h ago`;
     } else if (diffInHours < 48) {
@@ -313,8 +314,8 @@ export function WhatsNewModal({
                           <div className="flex items-center gap-2 mb-1 flex-wrap">
                             <h4 className="m-0 font-semibold text-sm hover:text-primary transition-colors">{item.name}</h4>
                             {getItemTypeBadge(item)}
-                            <Badge variant="secondary" className="text-xs">
-                              {item.category}
+                            <Badge variant="outline" className="text-xs capitalize text-muted-foreground">
+                              {item.category?.replace(/[-_]/g, " ")}
                             </Badge>
                           </div>
                           {item.description && (
