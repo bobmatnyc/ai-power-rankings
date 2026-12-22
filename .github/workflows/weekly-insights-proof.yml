@@ -1,0 +1,27 @@
+name: Preview AiPR Weekly Insights for the owner
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  proof:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Request the fixed owner copy from production
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          set -eu
+          test -n "$CRON_SECRET"
+          code=$(curl --silent --show-error --max-time 60 -o "$RUNNER_TEMP/proof.json" -w "%{http_code}" \
+            --request POST -H "Authorization: Bearer $CRON_SECRET" \
+            https://aipowerranking.com/api/cron/weekly-insights)
+          echo "Proof status $code"
+          if [ "$code" = 502 ]; then
+            jq -c '{error,status,message}' "$RUNNER_TEMP/proof.json"
+          fi
+          test "$code" = 200
+          jq -e '.accepted == true' "$RUNNER_TEMP/proof.json"
