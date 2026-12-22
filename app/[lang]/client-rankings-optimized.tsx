@@ -284,7 +284,7 @@ function ClientRankings({
       />
 
       {/* News Update Card - Shows latest AI news headlines */}
-      <div className="px-3 md:px-6 max-w-7xl mx-auto">
+      <div className="w-full">
         <NewsUpdateCard lang={lang} limit={5} />
       </div>
 
@@ -306,8 +306,8 @@ function ClientRankings({
       />
 
       {/* Recently Updated Section */}
-      <section className="px-3 md:px-6 py-12">
-        <div className="max-w-7xl mx-auto">
+      <section className="py-12">
+        <div className="w-full">
           <div className="flex items-center justify-between mb-8">
             <div>
               <h2 className="text-3xl font-bold text-foreground mb-2 flex items-center">

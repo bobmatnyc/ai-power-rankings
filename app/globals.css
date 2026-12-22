@@ -1447,9 +1447,10 @@
 .aipr-site h1 { font-weight: 700; letter-spacing: -.05em; text-wrap: balance; }
 .aipr-site h2 { letter-spacing: -.035em; }
 .aipr-site .prose { max-width: 68ch; }
-.aipr-reading-pane { padding: 2rem 1rem; }
+.aipr-reading-pane { padding-block: 2rem; }
+.aipr-reading-pane, .aipr-gutter { padding-inline: 1rem; }
 @media (min-width: 768px) {
-  .aipr-reading-pane { padding-inline: 2rem; }
+  .aipr-reading-pane, .aipr-gutter { padding-inline: 2rem; }
 }
 
 .aipr-site footer a { color: inherit; }

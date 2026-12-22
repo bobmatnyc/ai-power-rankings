@@ -81,7 +81,7 @@ export async function generateMetadata({ params }: Pick<PageProps, "params">): P
  */
 function TrendingPageSkeleton() {
   return (
-    <div className="container mx-auto py-8 px-4">
+    <div className="aipr-reading-pane max-w-7xl">
       <div className="space-y-8">
         {/* Header skeleton */}
         <div className="space-y-4">
@@ -156,7 +156,7 @@ export default async function TrendingPage({ params }: PageProps) {
 
   return (
     <div className="min-h-screen bg-background">
-      <div className="container mx-auto py-8 px-4">
+      <div className="aipr-reading-pane max-w-7xl">
         <div className="space-y-8">
           {/* Page Header */}
           <div className="space-y-4">
