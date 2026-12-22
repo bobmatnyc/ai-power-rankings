@@ -22,7 +22,7 @@ export async function GET(request: Request) {
   try {
     const digest = await getStoredDigest(week);
     if (!digest || digest.week !== week) return new Response(null, { status: 204 });
-    const mail = new Resend(process.env.RESEND_API_KEY);
+    const mail = new Resend(process.env.RESEND_API_KEY?.trim());
     const { users } = await clerkClient();
     const seen = new Set<string>();
     for (let offset = 0; ; ) {
@@ -58,4 +58,27 @@ export async function GET(request: Request) {
   }
   if (failures) console.error("[weekly-insights] Delivery incomplete", { week, sent, failures });
   return Response.json({ week, sent, failures }, { status: failures ? 502 : 200 });
+}
+
+// An authenticated owner can request a proof without enabling the weekly mailing.
+// The request cannot specify a recipient or select a subscriber.
+export async function POST(request: Request) {
+  const secret = process.env.CRON_SECRET;
+  if (!secret || request.headers.get("authorization") !== `Bearer ${secret}`) return new Response(null, { status: 401 });
+  if (process.env.VERCEL_ENV !== "production" || process.env.INSIGHTS_PREVIEW !== "true") {
+    return new Response(null, { status: 204 });
+  }
+  const { week } = previousIsoWeek(new Date());
+  const digest = await getStoredDigest(week);
+  if (!digest) return new Response(null, { status: 404 });
+  const mail = new Resend(process.env.RESEND_API_KEY?.trim());
+  const { data, error } = await mail.emails.send({
+    ...weeklyInsightsEmail(digest), to: "bob@matsuoka.com",
+  }, { idempotencyKey: `aipr-insights-proof-${week}` });
+  if (error) {
+    // Only the authenticated operator sees the provider's diagnostic. Never log request data.
+    return Response.json({ error: error.name, status: error.statusCode,
+      message: error.message.replace(/re_[\w-]+/g, "[redacted]").slice(0, 180) }, { status: 502 });
+  }
+  return Response.json({ accepted: Boolean(data?.id) }, { status: data?.id ? 200 : 502 });
 }

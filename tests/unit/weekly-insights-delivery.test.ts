@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { GET as deliver } from "../../app/api/cron/weekly-insights/route";
+import { GET as deliver, POST as proof } from "../../app/api/cron/weekly-insights/route";
 import { GET as view, POST as unsubscribe } from "../../app/api/public/weekly-unsubscribe/route";
 import { unsubscribeUrl } from "../../lib/email/weekly-unsubscribe";
 
@@ -101,4 +101,15 @@ it("never changes consent on a GET or a tampered or stale unsubscribe request", 
 it("honors one-click unsubscribe without changing any other preferences", async () => {
   expect((await post()).status).toBe(200);
   expect(mocks.users.updateUserMetadata).toHaveBeenCalledWith(reader.id, { unsafeMetadata: { newsletter_subscribed: false } });
+});
+
+it("only sends an authorized proof to the fixed owner, with subscriber mail disabled", async () => {
+  vi.stubEnv("WEEKLY_INSIGHTS_EMAIL_ENABLED", undefined);
+  const endpoint = "https://aipowerranking.com/api/cron/weekly-insights?to=other@example.com";
+  expect((await proof(new Request(endpoint, { method: "POST" }))).status).toBe(401);
+  expect((await proof(new Request(endpoint, { method: "POST", headers: { authorization: "Bearer test" } }))).status).toBe(200);
+  expect(mocks.users.getUserList).not.toHaveBeenCalled();
+  expect(mocks.send).toHaveBeenCalledTimes(1);
+  expect(mocks.send).toHaveBeenCalledWith(expect.objectContaining({ to: "bob@matsuoka.com", subject: expect.stringContaining("[TEST]") }),
+    { idempotencyKey: "aipr-insights-proof-2026-W51" });
 });
