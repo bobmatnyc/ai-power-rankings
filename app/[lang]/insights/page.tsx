@@ -67,7 +67,7 @@ export default async function InsightsPage({ params }: PageProps) {
   const latest = digests[0];
 
   return (
-    <div className="container mx-auto max-w-3xl px-4 py-8 space-y-10">
+    <div className="aipr-reading-pane max-w-3xl space-y-10">
       <header className="space-y-2">
         <h1 className="text-3xl font-bold">Insights</h1>
         <p className="text-muted-foreground">
@@ -77,10 +77,10 @@ export default async function InsightsPage({ params }: PageProps) {
 
       {/* #198: the empty state only when neither cadence has a stored row. */}
       {!latest && periods.length === 0 && (
-        <div className="text-center py-16" data-state="empty">
-          <FileText className="h-16 w-16 mx-auto text-muted-foreground mb-4" />
+        <div className="py-16" data-state="empty">
+          <FileText className="h-16 w-16 text-muted-foreground mb-4" />
           <h2 className="text-xl font-semibold mb-2">No insights yet</h2>
-          <p className="text-muted-foreground max-w-md mx-auto">
+          <p className="text-muted-foreground max-w-md">
             The first weekly insight is published after the week it covers closes. Check back on Monday.
           </p>
         </div>
@@ -102,7 +102,7 @@ export default async function InsightsPage({ params }: PageProps) {
             <h2 id="insights-weeks" className="text-lg font-semibold mb-3">
               Weekly insights
             </h2>
-            <ul className="space-y-1 text-sm">
+            <ul className="list-none pl-0 space-y-1 text-sm">
               {digests.map((digest) => (
                 <li key={digest.week}>
                   <Link
@@ -122,7 +122,7 @@ export default async function InsightsPage({ params }: PageProps) {
           <h2 id="insights-months" className="text-lg font-semibold mb-3">
             Monthly insights
           </h2>
-          <ul className="space-y-1 text-sm">
+          <ul className="list-none pl-0 space-y-1 text-sm">
             {periods.map(({ period }) => (
               <li key={period}>
                 <Link href={`/${lang}${monthlyInsightPath(period)}`} className="text-ds-accent-fixed hover:underline">

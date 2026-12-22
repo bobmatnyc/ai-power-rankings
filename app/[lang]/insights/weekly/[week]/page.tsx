@@ -72,7 +72,7 @@ export default async function WeeklyInsightPage({ params }: PageProps) {
   const { lang, week } = await params;
   const digest = await loadDigest(week);
   return (
-    <div className="container mx-auto max-w-3xl px-4 py-8">
+    <div className="aipr-reading-pane max-w-3xl">
       <script
         type="application/ld+json"
         // biome-ignore lint/security/noDangerouslySetInnerHtml: #198: JSON-LD with every `<` escaped
