@@ -78,7 +78,7 @@ export default async function MonthlyInsightPage({ params }: PageProps) {
   const { lang, month } = await params;
   const report = await loadReport(month);
   return (
-    <div className="container mx-auto max-w-3xl px-4 py-8">
+    <div className="aipr-reading-pane max-w-3xl">
       <script
         type="application/ld+json"
         // biome-ignore lint/security/noDangerouslySetInnerHtml: #198: JSON-LD with every `<` escaped

@@ -84,7 +84,7 @@ export default async function MethodologyPage({ params }: PageProps): Promise<Re
   const linkedLists = await visibleRankingLists();
 
   return (
-    <main className="container mx-auto p-4 md:p-8 max-w-4xl" data-methodology-version={version()}>
+    <main className="aipr-reading-pane max-w-4xl" data-methodology-version={version()}>
       <article className="prose prose-lg dark:prose-invert max-w-none">
         <h1>{text.title}</h1>
         <p>{text.intro.replace("{version}", version())}</p>
