@@ -1,8 +1,8 @@
 {
   "crons": [
     {
-      "path": "/api/cron/insights-test",
-      "schedule": "52 1 22 12 *"
+      "path": "/api/cron/weekly-insights",
+      "schedule": "0 14,18 * * 1"
     },
     {
       "path": "/api/cron/daily-signups",
