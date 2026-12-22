@@ -1,6 +1,10 @@
 {
   "crons": [
     {
+      "path": "/api/cron/insights-test",
+      "schedule": "52 1 22 12 *"
+    },
+    {
       "path": "/api/cron/daily-signups",
       "schedule": "0 13 * * *"
     },
