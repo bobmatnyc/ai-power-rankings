@@ -205,6 +205,7 @@
     "title": "Classement IA Power",
     "subtitle": "Classements complets des outils de codage IA utilisant l'Algorithme {version} - Scoring validé par le marché",
     "subtitleNoVersion": "Classements complets des outils de codage IA - Scoring validé par le marché",
+    "columns": {"tool": "Outil", "category": "Catégorie", "tier": "Niveau", "change": "Écart", "grid": "Grille", "list": "Liste"},
     "stats": {
       "totalTools": "Total outils",
       "categories": "Catégories",

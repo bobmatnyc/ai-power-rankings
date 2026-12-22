@@ -1,18 +1,16 @@
 "use client";
 
-import { Filter, List } from "lucide-react";
-// Note: Using native <img> instead of next/image to avoid Next.js generating invalid preload tags
+import { Filter } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { SearchParamsBoundary } from "@/components/search-params-boundary";
-import { Badge } from "@/components/ui/badge";
+import { AiPRBrand } from "@/components/ui/aipr-brand";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { Sidebar, useSidebar } from "@/components/ui/sidebar";
 import { useI18n } from "@/i18n/client";
 import { pageTypeFromPath, trackEvent } from "@/lib/analytics/track";
 import type { Category } from "@/lib/db/repositories/categories";
-import { CategoryIcon } from "@/lib/category-icons";
 import { cn } from "@/lib/utils";
 
 // Navigation items will be built dynamically with i18n
@@ -105,21 +103,13 @@ function SidebarContent({
 
   return (
     <Sidebar>
-      <div className="p-6 h-full overflow-y-auto">
+      <div className="aipr-directory px-4 h-full overflow-y-auto">
         <Link
           href={`/${lang}`}
           onClick={handleNavClick}
-          className="flex items-end gap-3 mb-6"
+          className="flex items-center h-[72px] mb-6 border-b"
         >
-          <img
-            src="/crown-of-technology-36.webp"
-            alt="AI Power Ranking"
-            width={36}
-            height={36}
-            className="w-9 h-9 object-contain flex-shrink-0"
-            loading="eager"
-          />
-          <h1 className="text-2xl font-bold text-gradient leading-none -mb-1">APR</h1>
+          <AiPRBrand />
         </Link>
 
         <div className="space-y-6">
@@ -129,7 +119,7 @@ function SidebarContent({
             <h3 className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-3">
               {dict.sidebar.categories}
             </h3>
-            <div className="space-y-1">
+            <div className="space-y-0">
               {categories.map((category) => {
                 // Determine if this category is currently active
                 // When no category param: currentCategory = "all"
@@ -146,49 +136,18 @@ function SidebarContent({
                       handleNavClick();
                     }}
                     className={cn(
-                      "group flex items-center justify-between px-3 py-2 text-sm rounded-md transition-all duration-200",
+                      "group flex items-center justify-between gap-2 px-2 py-2 text-[13px] rounded-md transition-all duration-200",
                       isActive
-                        ? "bg-primary/10 text-primary font-medium shadow-sm"
-                        : "text-muted-foreground hover:bg-muted hover:text-foreground hover:shadow-sm"
+                        ? "bg-ds-accent-subtle text-primary font-semibold"
+                        : "text-foreground hover:bg-muted"
                     )}
                   >
-                    <div className="flex items-center gap-2.5">
-                      {category.id !== "all" ? (
-                        <CategoryIcon
-                          category={category.id}
-                          className={cn(
-                            "transition-colors",
-                            isActive
-                              ? "text-primary"
-                              : "text-muted-foreground group-hover:text-foreground"
-                          )}
-                          size={16}
-                        />
-                      ) : (
-                        <List
-                          className={cn(
-                            "h-4 w-4 transition-colors",
-                            isActive
-                              ? "text-primary"
-                              : "text-muted-foreground group-hover:text-foreground"
-                          )}
-                        />
-                      )}
-                      <span className="transition-colors">
-                        {category.id === "all"
+                    <span className="transition-colors">
+                      {category.id === "all"
                           ? (dict.navigation?.allCategories ?? category.name)
                           : (dict.tools?.categories?.[category.id as keyof typeof dict.tools.categories] ?? category.name)}
-                      </span>
-                    </div>
-                    <Badge
-                      variant={isActive ? "default" : "secondary"}
-                      className={cn(
-                        "text-xs transition-all",
-                        isActive ? "bg-primary/20" : ""
-                      )}
-                    >
-                      {category.count}
-                    </Badge>
+                    </span>
+                    <small>{category.count}</small>
                   </Link>
                 );
               })}
@@ -202,7 +161,7 @@ function SidebarContent({
             <h3 className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-3">
               {dict.sidebar.features}
             </h3>
-            <div className="space-y-1">
+            <div className="space-y-0">
               {tagFilters.map((tag) => {
                 const isActive = currentTags.includes(tag.id);
 
@@ -218,22 +177,14 @@ function SidebarContent({
                       handleNavClick();
                     }}
                     className={cn(
-                      "group w-full flex items-center justify-between px-3 py-2 text-sm rounded-md transition-all duration-200 text-left",
+                      "group w-full flex items-center justify-between gap-2 px-2 py-2 text-[13px] rounded-md transition-all duration-200 text-left",
                       isActive
-                        ? "bg-primary/10 text-primary font-medium shadow-sm"
-                        : "text-muted-foreground hover:bg-muted hover:text-foreground hover:shadow-sm"
+                        ? "bg-ds-accent-subtle text-primary font-semibold"
+                        : "text-foreground hover:bg-muted"
                     )}
                   >
                     <span className="transition-colors">{tag.name}</span>
-                    <Badge
-                      variant={isActive ? "default" : "outline"}
-                      className={cn(
-                        "text-xs transition-all",
-                        isActive ? "bg-primary/20 border-primary/30" : ""
-                      )}
-                    >
-                      {tag.count}
-                    </Badge>
+                    <small>{tag.count}</small>
                   </button>
                 );
               })}

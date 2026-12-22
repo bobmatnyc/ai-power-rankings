@@ -75,7 +75,10 @@ export function ToolIcon({ name, slug, logo, size = 48, className, context = "de
   // always gets the monogram; the legacy `logo` prop is for vendors the manifest does not cover.
   const permitted = vendor ? permittedLogoUrl(manifest, vendor.vendor) : null;
   const covered = vendor ? hasManifestEntry(manifest, vendor.vendor) : false;
-  const legacy = !covered && logo?.startsWith("/") ? logo : null;
+  // These two legacy thumbnails show unrelated imagery. Prefer the vendor initials
+  // until a permitted mark is present in the manifest.
+  const mismatched = logo === "/tool-icons/claude-code.png" || logo === "/tool-icons/cursor.png";
+  const legacy = !covered && !mismatched && logo?.startsWith("/") ? logo : null;
   const src = imageError ? null : (permitted ?? legacy);
 
   if (src) {
@@ -95,7 +98,7 @@ export function ToolIcon({ name, slug, logo, size = 48, className, context = "de
     );
   }
 
-  const label = (vendor?.vendor_name ?? name ?? "").trim();
+  const label = (mismatched ? name : vendor?.vendor_name ?? name ?? "").trim();
   if (!label) {
     // No name to abbreviate: the news fallback keeps its glyph, any other context draws nothing.
     return context === "news" ? (
@@ -119,6 +122,7 @@ export function ToolIcon({ name, slug, logo, size = 48, className, context = "de
       className={cn(
         "flex items-center justify-center rounded-lg font-bold text-ds-text-on-fill select-none",
         colourFor(slug || label),
+        "aipr-monogram",
         className
       )}
       style={{ width: size, height: size, fontSize: size * 0.4 }}

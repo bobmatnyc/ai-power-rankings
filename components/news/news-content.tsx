@@ -147,23 +147,6 @@ export default function NewsContent({ lang, dict }: NewsContentProps): React.JSX
     };
   }, [page, totalPages, loading]);
 
-  const getEventColor = (eventType: string): string => {
-    switch (eventType) {
-      case "milestone":
-        return "bg-primary/10 text-primary border-primary/20";
-      case "feature":
-        return "bg-secondary/10 text-secondary border-secondary/20";
-      case "partnership":
-        return "bg-accent/10 text-accent border-accent/20";
-      case "update":
-        return "bg-ds-accent-cat-blue/10 text-ds-accent-cat-blue border-ds-accent-cat-blue/20";
-      case "announcement":
-        return "bg-ds-accent-cat-orange/10 text-ds-accent-cat-orange border-ds-accent-cat-orange/20";
-      default:
-        return "bg-muted text-muted-foreground";
-    }
-  };
-
   const getSourceIcon = (sourceName: string): React.JSX.Element => {
     const source = sourceName?.toLowerCase() || "";
     if (source.includes("github") || source.includes("git")) {
@@ -257,7 +240,7 @@ export default function NewsContent({ lang, dict }: NewsContentProps): React.JSX
       <div className="mb-8">
         <div className="flex items-start justify-between gap-4">
           <div>
-            <h1 className="text-4xl font-bold mb-2">{dict.news.title}</h1>
+            <h1 className="aipr-title">{dict.news.title}</h1>
             <p className="text-muted-foreground text-lg">{dict.news.subtitle}</p>
           </div>
           <Link
@@ -297,7 +280,7 @@ export default function NewsContent({ lang, dict }: NewsContentProps): React.JSX
       </div>
 
       {/* News List */}
-      <div className="space-y-2 md:space-y-4">
+      <div className="space-y-3">
         {loadFailed ? (
           // #152: a failed read is an error with a retry, never "no news".
           <Card className="p-8 text-center" role="alert">
@@ -314,7 +297,7 @@ export default function NewsContent({ lang, dict }: NewsContentProps): React.JSX
           paginatedNews.map((item) => (
             <Card
               key={item.id}
-              className="hover:shadow-lg transition-shadow duration-200 cursor-pointer"
+              className="hover:border-primary transition-colors cursor-pointer"
               onClick={(e) => {
                 // Check if the click was on an interactive element
                 const target = e.target as HTMLElement;
@@ -350,7 +333,7 @@ export default function NewsContent({ lang, dict }: NewsContentProps): React.JSX
                       </div>
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center gap-2 mb-1 flex-wrap">
-                          <Badge className={getEventColor(item.event_type)}>
+                          <Badge className="bg-ds-accent-subtle text-ds-accent hover:bg-ds-accent-subtle">
                             <span>{item.event_type}</span>
                           </Badge>
                           {item.source_name && (

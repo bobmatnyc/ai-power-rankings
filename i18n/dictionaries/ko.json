@@ -205,6 +205,7 @@
     "title": "AI 파워 랭킹",
     "subtitle": "알고리즘 {version}을 사용한 AI 코딩 도구의 종합적인 랭킹",
     "subtitleNoVersion": "AI 코딩 도구의 종합적인 랭킹",
+    "columns": {"tool": "도구", "category": "카테고리", "tier": "등급", "change": "변동", "grid": "그리드", "list": "목록"},
     "stats": {
       "totalTools": "총 툴",
       "categories": "카테고리",

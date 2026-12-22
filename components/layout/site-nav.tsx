@@ -75,7 +75,7 @@ function useDisclosure(pathname: string) {
 }
 
 const linkBase =
-  "rounded-md px-3 py-2 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+  "rounded-md px-2 py-2 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 const linkIdle = "text-muted-foreground hover:bg-muted hover:text-foreground";
 const linkActive = "bg-primary/10 text-primary font-medium";
 
@@ -151,7 +151,7 @@ export function DesktopSiteNav({ className, insights = false }: { className?: st
   const section = currentSection(pathname, lang);
 
   return (
-    <nav aria-label={dict.sidebar.navigation} className={cn("hidden xl:block", className)}>
+    <nav aria-label={dict.sidebar.navigation} className={cn("aipr-nav hidden xl:block", className)}>
       {/* #323: reset the globals.css list margins/padding, which pushed the links above the header's centre line */}
       <ul className="m-0 flex items-center gap-1 p-0">
         {menus.map((menu) => (

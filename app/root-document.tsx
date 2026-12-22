@@ -47,6 +47,8 @@ export function rootTitled(title: string): string {
 }
 
 export const rootMetadata: Metadata = {
+  applicationName: "AiPR",
+  icons: { icon: "/aipr.svg" },
   title: {
     default: "AI Power Rankings - Top AI Coding Tools Monthly",
     template: ROOT_TITLE_TEMPLATE,
@@ -91,7 +93,7 @@ export function RootDocument({ lang, children }: { lang: string; children: React
   const organizationSchema = generateOrganizationSchema({
     name: "AI Power Rankings",
     url: baseUrl,
-    logo: `${baseUrl}/logo.png`,
+    logo: `${baseUrl}/aipr.svg`,
     description: "The definitive monthly rankings and analysis of agentic AI coding tools, trusted by developers worldwide.",
   });
 
@@ -101,14 +103,7 @@ export function RootDocument({ lang, children }: { lang: string; children: React
     // #443: the caller's locale, e.g. `fr` under /fr/; non-locale roots pass "en".
     <html lang={lang} suppressHydrationWarning>
       <head>
-        {/* Lighthouse Performance: Preload LCP image - single size to avoid attribute issues */}
-        <link
-          rel="preload"
-          as="image"
-          type="image/webp"
-          href="/crown-of-technology-64.webp"
-          fetchPriority="high"
-        />
+        <link rel="preload" href="/fonts/Inter-Regular.woff2" as="font" type="font/woff2" crossOrigin="anonymous" />
 
         {/* Google Tag Manager */}
         <Script

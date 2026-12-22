@@ -2,7 +2,7 @@
 @tailwind components;
 @tailwind utilities;
 
-/* AI Power Rankings Design System v2 */
+/* AiPR design system */
 
 /* ========================================================================
    Design Tokens & CSS Variables
@@ -85,34 +85,34 @@
 
     /* Core Colors */
     --background: 0 0% 100%;
-    --foreground: 222.2 84% 4.9%;
+    --foreground: 219.47 48.72% 15.29%;
     --card: 0 0% 100%;
-    --card-foreground: 222.2 84% 4.9%;
+    --card-foreground: 219.47 48.72% 15.29%;
     --popover: 0 0% 100%;
-    --popover-foreground: 222.2 84% 4.9%;
+    --popover-foreground: 219.47 48.72% 15.29%;
 
     /* Primary Colors */
-    --primary: 217 91% 59%;
+    --primary: 225.63 68.16% 48.04%;
     --primary-foreground: 210 40% 98%;
-    --primary-hover: 217 91% 54%;
-    --primary-active: 217 91% 49%;
+    --primary-hover: 225.11 71.57% 38.63%;
+    --primary-active: 225.00 69.14% 31.76%;
 
     /* Secondary Colors */
-    --secondary: 142 71% 45%;
+    --secondary: 225.63 68.16% 48.04%;
     --secondary-foreground: 0 0% 100%;
 
     /* Accent Colors */
-    --accent: 199 89% 48%;
+    --accent: 225.63 68.16% 48.04%;
     --accent-foreground: 0 0% 100%;
 
     /* Muted Colors */
-    --muted: 210 40% 96.1%;
-    --muted-foreground: 215.4 16.3% 46.9%;
+    --muted: 220.00 50.00% 97.65%;
+    --muted-foreground: 216.67 16.98% 41.57%;
 
     /* Border & Ring */
-    --border: 214.3 31.8% 91.4%;
-    --input: 214.3 31.8% 91.4%;
-    --ring: 217 91% 59%;
+    --border: 216.00 30.61% 90.39%;
+    --input: 216.00 30.61% 90.39%;
+    --ring: 225.63 68.16% 48.04%;
 
     /* Status Colors */
     --success: 142 71% 45%;
@@ -125,7 +125,7 @@
     --info-foreground: 0 0% 100%;
 
     /* Radius */
-    --radius: 0.5rem;
+    --radius: 0.375rem;
     --radius-sm: 0.25rem;
     --radius-md: 0.375rem;
     --radius-lg: 0.5rem;
@@ -252,16 +252,16 @@
     /* Surface */
     --ds-surface: 0 0% 100%;
     --ds-surface-raised: 0 0% 100%;
-    --ds-surface-muted: 210 40% 96.1%;
+    --ds-surface-muted: 220.00 50.00% 97.65%;
     --ds-surface-inverse: 222.2 84% 4.9%;
 
     /* Text */
-    --ds-text: 222.2 84% 4.9%;
-    --ds-text-muted: 215.3 19.3% 34.5%;
+    --ds-text: 219.47 48.72% 15.29%;
+    --ds-text-muted: 216.67 16.98% 41.57%;
     --ds-text-inverse: 210 40% 98%;
 
     /* Border */
-    --ds-border: 214.3 31.8% 91.4%;
+    --ds-border: 216.00 30.61% 90.39%;
     /* #190: --ds-border stays a decorative divider and card edge (below 3:1,
        listed in tests/unit/design-contrast-190.test.ts). --ds-border-strong
        is the form-control edge and meets 3:1 on every surface. */
@@ -269,12 +269,12 @@
     --ds-focus-ring: 221.2 83.2% 53.3%;
 
     /* Accent */
-    --ds-accent: 221.2 83.2% 53.3%;
-    --ds-accent-hover: 224.3 76.3% 48%;
+    --ds-accent: 225.63 68.16% 48.04%;
+    --ds-accent-hover: 225.11 71.57% 38.63%;
     --ds-accent-fg: 0 0% 100%;
-    --ds-accent-subtle: 214.3 100% 96.9%;
-    /* #190 C2: Autonomous Agents card accent (purple-700). */
-    --ds-accent-agent: 272.09302326 71.66666667% 47.05882353%;
+    --ds-accent-subtle: 222.86 100.00% 95.88%;
+    /* Autonomous Agents uses the same accent as its peers. */
+    --ds-accent-agent: 225.63 68.16% 48.04%;
 
     /* Status: the base colour passes AA as text on surface and on -subtle. */
     --ds-success: 142.4 71.8% 29.2%;
@@ -537,9 +537,10 @@
    ======================================================================== */
 
 @layer base {
-  /* Font Family Stack (System Fonts for Performance) */
+  /* Local Inter with platform fallbacks */
   html {
     font-family:
+      Inter,
       -apple-system,
       BlinkMacSystemFont,
       "Segoe UI",
@@ -565,8 +566,8 @@
       "liga" 1,
       "calt" 1;
 
-    /* Fluid base font size */
-    font-size: clamp(16px, 1rem + 0.1vw, 18px);
+    /* Respect the reader’s preferred base size. */
+    font-size: 100%;
     line-height: var(--line-height-normal);
   }
 
@@ -665,19 +666,10 @@
       color var(--duration-fast) var(--ease-out),
       background-color var(--duration-fast) var(--ease-out);
 
-    /* Underline animation preparation */
-    background-image: linear-gradient(to right, hsl(var(--primary)) 0%, hsl(var(--primary)) 100%);
-    background-size: 0% 2px;
-    background-repeat: no-repeat;
-    background-position: left bottom;
   }
 
   a:hover {
     color: hsl(var(--primary-hover));
-    background-size: 100% 2px;
-    transition:
-      background-size var(--duration-normal) var(--ease-out),
-      color var(--duration-fast) var(--ease-out);
   }
 
   a:focus-visible {
@@ -1427,4 +1419,171 @@
       transition-duration: 0.01ms !important;
     }
   }
+}
+
+@font-face {
+  font-family: Inter;
+  src: url("/fonts/Inter-Regular.woff2") format("woff2");
+  font-weight: 400;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: Inter;
+  src: url("/fonts/Inter-SemiBold.woff2") format("woff2");
+  font-weight: 600;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: Inter;
+  src: url("/fonts/Inter-Bold.woff2") format("woff2");
+  font-weight: 700;
+  font-display: swap;
+}
+
+/* AiPR shell and directory */
+.aipr-site { --font-geist-sans: Inter; }
+.aipr-site h1 { font-weight: 700; letter-spacing: -.05em; text-wrap: balance; }
+.aipr-site h2 { letter-spacing: -.035em; }
+.aipr-site .prose { max-width: 68ch; }
+
+.aipr-site footer a { color: inherit; }
+.aipr-site footer a:hover { text-decoration: underline; }
+.aipr-site [data-sidebar="sidebar"] { background: hsl(var(--ds-surface)); }
+.aipr-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  color: hsl(var(--ds-text));
+  font: 700 34px/1 Inter,sans-serif;
+  letter-spacing: -.07em;
+}
+.aipr-brand svg { color: hsl(var(--ds-accent)); }
+footer .aipr-brand, footer .aipr-brand svg { color: inherit; }
+.aipr-directory h3 { font-size: 11px; letter-spacing: .12em; padding-left: 8px; }
+.aipr-directory small { color: hsl(var(--ds-text-muted)); font-size: 11px; font-weight: 400; font-variant-numeric: tabular-nums; }
+.aipr-directory a, .aipr-directory button { line-height: 1.5; }
+.aipr-header { min-height: 72px; padding: 0 20px; }
+.aipr-header .aipr-register { font-size: 13px; font-weight: 600; }
+.aipr-mobile-brand { display: none; }
+[data-state="collapsed"] + main .aipr-mobile-brand { display: flex; }
+.aipr-nav > ul { list-style: none; }
+.aipr-nav > ul > li > a, .aipr-nav > ul > li > div > button { font-size: 13px; font-weight: 600; }
+.aipr-nav > ul > li > a[aria-current], .aipr-nav > ul > li > div > button[aria-current] {
+  background: transparent;
+  border-radius: 0;
+  box-shadow: inset 0 -3px hsl(var(--ds-accent));
+}
+.aipr-title { font-size: clamp(38px,3.5vw,54px); margin: 0 0 12px; line-height: 1.12; }
+.aipr-lines {
+  pointer-events: none;
+  position: absolute;
+  top: -22px;
+  right: 0;
+  width: 43%;
+  height: 144px;
+  stroke: hsl(var(--ds-accent));
+  fill: none;
+  stroke-width: 1.2;
+  mask-image: linear-gradient(90deg,transparent,black 80%);
+  opacity: .6;
+}
+
+/* Board controls and snapshot metadata */
+.aipr-board { container-type: inline-size; }
+.aipr-board-meta { max-width: 59%; margin-bottom: 16px; }
+.aipr-board-meta p { margin: 0; font-size: 13px; line-height: 1.6; }
+.aipr-board-meta p + p { color: hsl(var(--ds-accent)); }
+.aipr-tabs { display: flex; flex-wrap: wrap; gap: 0 24px; border-bottom: 1px solid hsl(var(--ds-border)); margin-bottom: 12px; }
+.aipr-tabs a { color: hsl(var(--ds-text-muted)); padding: 12px 0; font-size: 15px; }
+.aipr-tabs a[aria-current], .aipr-tabs a:hover { color: hsl(var(--ds-accent)); box-shadow: inset 0 -3px currentColor; }
+.aipr-stats, .aipr-controls { display: flex; align-items: center; gap: 16px; margin: 12px 0; }
+.aipr-stats { flex-wrap: wrap; color: hsl(var(--ds-text-muted)); font-size: 13px; font-variant-numeric: tabular-nums; }
+.aipr-stats > div { display: flex; flex-direction: row-reverse; gap: 5px; }
+.aipr-stats > div:last-of-type { display: none; }
+.aipr-stats .text-2xl { color: hsl(var(--ds-text)); font: 600 1em/1.65 Inter,sans-serif; }
+.aipr-stats a { margin-left: auto; font-weight: 600; }
+.aipr-controls :is(button,input) { height: 36px; font-size: 13px; }
+.aipr-controls button[aria-pressed] { width: 36px; }
+
+/* Standings stay within the available column, including alongside the open sidebar. */
+.aipr-standings { font-size: 13px; font-variant-numeric: tabular-nums; color: hsl(var(--ds-text-muted)); }
+.aipr-standings :is(th,td) { padding: 6px 12px; border-bottom: 1px solid hsl(var(--ds-border)); }
+.aipr-standings th { font-size: 11px; height: 38px; letter-spacing: .08em; text-transform: uppercase; background: hsl(var(--ds-surface-muted)); }
+.aipr-standings td { height: 62px; }
+.aipr-standings tbody tr:hover { background: hsl(var(--ds-surface-muted)); }
+.aipr-standings :is(th,td):is(:first-child,:nth-child(4),:nth-child(5)) { text-align: center; width: 7%; }
+.aipr-standings th:last-child { text-align: right; }
+.aipr-tool, .aipr-score, .aipr-standings td:first-child { color: hsl(var(--ds-text)); font-size: 16px; font-weight: 600; letter-spacing: -.025em; }
+.aipr-tool, .aipr-score { display: flex; align-items: center; gap: 12px; line-height: 1.35; }
+.aipr-tool > div { flex-shrink: 0; }
+.aipr-tool span { overflow-wrap: anywhere; }
+.aipr-tool small { display: block; color: hsl(var(--ds-text-muted)); font-size: 12px; font-weight: 400; }
+.aipr-mobile-category { display: none; }
+.aipr-score { justify-content: end; }
+.aipr-score span { width: 12cqw; background: hsl(var(--ds-accent-subtle)); }
+.aipr-score span, .aipr-score i { display: block; height: 5px; border-radius: 4px; }
+.aipr-score i { background: hsl(var(--ds-accent)); }
+.aipr-tier { display: inline-block; text-align: center; font-size: 12px; font-weight: 600; line-height: 24px; width: 24px; border-radius: 6px; background: hsl(var(--ds-surface-muted)); }
+.aipr-tier[data-tier="S"] { color: hsl(var(--ds-accent)); background: hsl(var(--ds-accent-subtle)); }
+@container (max-width: 780px) {
+  .aipr-standings :is(td,th):nth-child(3) { display: none; }
+  .aipr-mobile-category { display: block; margin-left: 40px; overflow-wrap: anywhere; font-size: 11px; line-height: 1.25; }
+  .aipr-tool { gap: 8px; }
+  .aipr-standings :is(th,td):nth-child(2) { width: 100%; }
+  .aipr-score span { display: none; }
+  .aipr-standings :is(th,td) { padding: 6px 4px; }
+  .aipr-standings td { height: 58px; }
+  .aipr-standings th { font-size: 9px; letter-spacing: .02em; hyphens: auto; }
+  .aipr-tool, .aipr-score, .aipr-standings td:first-child { font-size: 14px; }
+  .aipr-stats, .aipr-controls { gap: 8px; }
+  .aipr-stats { font-size: 11px; }
+  .aipr-tabs { gap: 0 10px; justify-content: space-between; }
+  .aipr-tabs a { font-size: 12px; }
+  .aipr-board-meta { max-width: 100%; }
+}
+@media (max-width: 1060px) {
+  .aipr-lines { display: none; }
+}
+@media (max-width: 767px) {
+  .aipr-header { min-height: 58px; padding: 0 8px; }
+  .aipr-mobile-brand { display: flex; }
+  .aipr-brand { font-size: 26px; gap: 5px; }
+  .aipr-brand svg { width: 24px; }
+  .aipr-title { font-size: clamp(26px,8vw,36px); }
+  .aipr-header .aipr-register { font-size: 11px; padding: 0 7px; }
+  .aipr-header [role="combobox"] { width: 50px; padding: 0; }
+  .aipr-header [role="combobox"] .lucide-globe { display: none; }
+}
+@media (max-width: 365px) {
+  .aipr-header .aipr-brand svg { display: none; }
+}
+
+.aipr-site .aipr-monogram { background: hsl(var(--ds-accent-subtle)); color: hsl(var(--ds-accent)); }
+.aipr-site .aipr-register:hover { transform: none; }
+.aipr-header .aipr-register:hover { color: hsl(var(--primary-foreground)); }
+.aipr-site .gradient-primary { background: hsl(var(--ds-accent)); color: hsl(var(--ds-accent-fg)); }
+.aipr-site .gradient-primary:hover { background: hsl(var(--ds-accent-hover)); }
+.aipr-site .aipr-hero { margin-bottom: 36px; }
+
+.aipr-site .aipr-catalog { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,310px),1fr)); gap: 16px; }
+.aipr-catalog > a { min-width: 0; overflow-wrap: anywhere; }
+.aipr-catalog > a:hover > div { border-color: hsl(var(--ds-accent)); }
+.aipr-site .aipr-catalog [role="img"] { flex-shrink: 0; }
+.aipr-site [data-template] > header { border-color: hsl(var(--ds-border)); }
+.aipr-site [data-template] > header > p:first-child { color: hsl(var(--ds-accent)); }
+@container (max-width: 400px) {
+  .aipr-standings td:nth-child(5) span { font-size: 11px; }
+  .aipr-tier { width: 20px; line-height: 20px; }
+}
+@container (max-width: 344px) {
+  .aipr-tool > div { display: none; }
+  .aipr-mobile-category { margin-left: 0; }
+}
+@media (max-width: 430px) {
+  .aipr-header .aipr-register { max-width: 126px; white-space: normal; text-align: center; line-height: 1.25; }
+}
+@media (max-width: 365px) {
+  .aipr-header .aipr-register { max-width: 85px; }
 }

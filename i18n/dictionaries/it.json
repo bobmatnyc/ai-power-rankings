@@ -205,6 +205,7 @@
     "title": "Classifiche AI Power",
     "subtitle": "Classifiche complete di strumenti di codifica AI usando l'Algoritmo {version} - Scoring validato dal mercato",
     "subtitleNoVersion": "Classifiche complete di strumenti di codifica AI - Scoring validato dal mercato",
+    "columns": {"tool": "Strumento", "category": "Categoria", "tier": "Livello", "change": "Variazione", "grid": "Griglia", "list": "Elenco"},
     "stats": {
       "totalTools": "Strumenti Totali",
       "categories": "Categorie",

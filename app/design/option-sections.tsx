@@ -119,7 +119,7 @@ export function AgentCardSample({ mode, dict }: { mode: Mode; dict: Dictionary }
       <div>
         <h3 className="text-lg font-semibold">Autonomous Agents card accent (C2)</h3>
         <p className="text-sm text-muted-foreground">
-          The home page category card on --ds-accent-agent: purple-700 light, purple-400 dark. Ratios: link text on the
+          The home page category card on --ds-accent-agent: AiPR cobalt light, purple-400 dark. Ratios: link text on the
           card, and badge text on its 10% tint.
         </p>
       </div>

@@ -8,7 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { LazySection } from "@/components/ui/lazy-section";
-import { ResponsiveCrownIcon } from "@/components/ui/crown-icon-server";
+import { MastheadLines } from "@/components/ui/aipr-brand";
 import { RankingsTableSkeleton } from "@/components/ui/skeleton";
 import type { Locale } from "@/i18n/config";
 import { getDictionary } from "@/i18n/get-dictionary";
@@ -223,28 +223,18 @@ export default async function Home({ params }: PageProps): Promise<React.JSX.Ele
         <HomeInsightSlot lang={lang}>
         {/* Hero Section */}
         <section className="relative overflow-hidden">
-          {/* Background gradient */}
-          <div className="absolute inset-0 bg-gradient-to-br from-primary/5 via-secondary/5 to-accent/5" />
-
-          <div className="relative px-3 md:px-6 py-12 mx-auto max-w-7xl">
-            <div className="text-center mb-12">
+          <div className="relative px-4 md:px-6 py-10 mx-auto max-w-7xl">
+            <MastheadLines />
+            <div className="aipr-hero relative lg:w-3/5">
               <Badge className="mb-4 bg-primary/10 text-primary border-primary/20">
                 <Star className="h-3 w-3 mr-1" />
                 {dict.home.hero.badge}
               </Badge>
-              <h1 className="text-4xl md:text-6xl font-bold text-foreground mb-4 flex items-center justify-center gap-3">
-                <ResponsiveCrownIcon priority={true} />
-                <span>
-                  {dict.common.appName.split(" ")[0]}{" "}
-                  <span className="text-gradient">
-                    {dict.common.appName.split(" ").slice(1).join(" ")}
-                  </span>
-                </span>
-              </h1>
-              <p className="text-xl text-muted-foreground max-w-3xl mx-auto mb-8">
+              <h1 className="aipr-title">{lang === "en" ? "AI Power Rankings" : dict.common.appName}</h1>
+              <p className="text-base text-muted-foreground max-w-xl mb-6">
                 {dict.home.hero.description}
               </p>
-              <div className="flex flex-col sm:flex-row gap-4 justify-center items-center">
+              <div className="flex flex-col sm:flex-row flex-wrap gap-3 items-center">
                 <Button
                   size="lg"
                   className="gradient-primary text-ds-text-on-fill hover:opacity-90 transition-opacity px-8 py-3 w-full sm:w-auto min-w-[200px]"
@@ -269,11 +259,11 @@ export default async function Home({ params }: PageProps): Promise<React.JSX.Ele
               </div>
 
               {/* Secondary CTA for newsletter signup */}
-              <div className="mt-6">
-                <p className="text-sm text-muted-foreground mb-3">
-                  Get weekly updates on the latest AI tool rankings
+              <div className="mt-4 flex flex-wrap items-center gap-1">
+                <p className="text-sm text-muted-foreground mb-0">
+                  Get updates on AI tool rankings
                 </p>
-                <SignupUpdatesButton className="text-primary hover:text-primary/80" />
+                <SignupUpdatesButton lang={lang} />
               </div>
             </div>
 
@@ -297,7 +287,7 @@ export default async function Home({ params }: PageProps): Promise<React.JSX.Ele
                 {dict.home.categories.title}
               </h2>
 
-            <div className="grid md:grid-cols-2 lg:grid-cols-4 gap-3 md:gap-6">
+            <div className="grid sm:grid-cols-2 2xl:grid-cols-4 gap-4">
               <Link href={`/${lang}/rankings?category=ide-assistant`} className="block h-full">
                 <Card className="group hover:shadow-lg transition-all duration-200 cursor-pointer border-border/50 hover:border-primary/20 h-full">
                   <CardHeader className="pb-3">

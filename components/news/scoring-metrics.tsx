@@ -128,7 +128,7 @@ export default function ScoringMetrics(): React.JSX.Element {
     <TooltipProvider>
       <Card className="mb-6">
         <CardHeader>
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap gap-2 items-center justify-between">
             <div>
               <CardTitle className="flex items-center gap-2">
                 <Info className="h-5 w-5 text-primary" />
@@ -162,7 +162,7 @@ export default function ScoringMetrics(): React.JSX.Element {
         <CardContent>
           {/* Primary Factors */}
           <div className="mb-6">
-            <div className="flex items-center justify-between mb-3">
+            <div className="flex flex-wrap gap-2 items-center justify-between mb-3">
               <h4 className="font-semibold text-sm text-muted-foreground uppercase tracking-wide">
                 Primary Factors
               </h4>
@@ -211,7 +211,7 @@ export default function ScoringMetrics(): React.JSX.Element {
 
           {/* Secondary Factors */}
           <div>
-            <div className="flex items-center justify-between mb-3">
+            <div className="flex flex-wrap gap-2 items-center justify-between mb-3">
               <h4 className="font-semibold text-sm text-muted-foreground uppercase tracking-wide">
                 Secondary Factors
               </h4>

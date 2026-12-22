@@ -243,7 +243,7 @@ export function ToolDetailClient({ slug, lang, dict, profile, version }: ToolDet
           )}
         </div>
 
-        <div className="flex flex-col md:flex-row md:items-start md:justify-between">
+        <div className="flex flex-col gap-3 xl:flex-row xl:items-start xl:justify-between">
           <div className="flex items-start gap-4">
             <ToolIcon
               name={tool.name}
@@ -253,7 +253,7 @@ export function ToolDetailClient({ slug, lang, dict, profile, version }: ToolDet
               className="flex-shrink-0 mt-1"
             />
             <div>
-              <h1 className="text-2xl md:text-4xl font-bold mb-2">{tool.name}</h1>
+              <h1 className="aipr-title break-words">{tool.name}</h1>
               <div className="flex items-center gap-2 flex-wrap">
                 <Badge className="capitalize hidden md:inline-flex">
                   {tool.category.replace(/-/g, " ")}

@@ -72,10 +72,10 @@ const root = join(__dirname, "..", "..");
 const REQUIRED: Record<string, { states: string[]; signature: string }> = {
   card: { states: ["default", "hover", "focus"], signature: ".bg-card" },
   table: { states: ["default", "hover", "selected"], signature: "table" },
-  badge: { states: ["default", "hover", "focus"], signature: ".rounded-full" },
+  badge: { states: ["default", "hover", "focus"], signature: ".rounded-md" },
   nav: { states: ["default", "hover", "focus", "active"], signature: "nav a" },
   footer: { states: ["default", "hover", "focus"], signature: "footer" },
-  "score-pill": { states: ["default", "hover"], signature: ".rounded-full" },
+  "score-pill": { states: ["default", "hover"], signature: ".rounded-md" },
   "rank-change": { states: ["new", "up", "down", "steady"], signature: "[class*='text-ds-rank-']" },
   // #190 PR C1
   alert: { states: ["default", "destructive"], signature: "[role='alert']" },

@@ -1,3 +1,4 @@
+import { MastheadLines } from "@/components/ui/aipr-brand";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -202,6 +203,51 @@ export async function RankingListPage({
   ];
   const breadcrumbSchema = generateBreadcrumbSchema(breadcrumbs, structuredDataBaseUrl);
 
+  const listNavigation = (
+    <>
+      {/* #186: one page per list; the navigation names every visible list (D6e). */}
+      <nav aria-label={listText.navLabel} className="aipr-tabs" data-ranking-list={list}>
+        {navLists.map((item) => (
+          <Link
+            key={item}
+            href={`/${locale}${rankingListPath(item)}`}
+            aria-current={item === list ? "page" : undefined}
+            className="font-semibold"
+          >
+            {listText[item].title}
+          </Link>
+        ))}
+      </nav>
+      <p className="mb-2 text-sm text-muted-foreground">{listText[list].description}</p>
+
+      {/* #186: D54 — the productivity list ships with provisional weights and says so. */}
+      {listHasProvisionalNote(list) && (
+        <p role="note" data-note="provisional-weights" className="mb-4 rounded-md border px-4 py-3 text-sm">
+          {listText.provisionalNote}
+        </p>
+      )}
+      {/* #186: D53 — a short list's tiers are S/A/B by thirds. */}
+      {/* #329: D63 — the models list keeps the note until 10+ active rows carry metrics; an unknown count keeps it. */}
+      {listHasMetricsPendingNote(list, metricRowsOf(meta)) && (
+        <p role="note" data-note="metrics-pending" className="mb-4 rounded-md border px-4 py-3 text-sm">
+          {listText.modelsMetricsPendingNote}
+        </p>
+      )}
+      {/* #561: D59 — open-weight models with no Vals Terminal-Bench 4.0 score stay unscored, so the open-weight list says some are absent. */}
+      {openWeightOnly && list === "model" && (
+        <p role="note" data-note="open-weight-unscored" className="mb-4 text-sm text-muted-foreground">
+          {listText.openWeightUnscoredNote}
+        </p>
+      )}
+      {meta && meta.tier_scheme === "thirds" && (
+        <p role="note" data-note="short-list" className="mb-4 text-sm text-muted-foreground">
+          {listText.smallListNote.replace("{min}", String(INDEX_MIN_ENTRIES))}
+        </p>
+      )}
+
+    </>
+  );
+
   return (
     <>
       <Script
@@ -222,48 +268,11 @@ export async function RankingListPage({
       />
 
       <main className="px-3 md:px-6 py-8 max-w-7xl mx-auto">
-        {/* #186: one page per list; the navigation names every visible list (D6e). */}
-        <nav aria-label={listText.navLabel} className="mb-6 flex flex-wrap gap-2" data-ranking-list={list}>
-          {navLists.map((item) => (
-            <Link
-              key={item}
-              href={`/${locale}${rankingListPath(item)}`}
-              aria-current={item === list ? "page" : undefined}
-              className={`rounded-md border px-3 py-1 text-sm ${
-                item === list ? "bg-primary text-primary-foreground" : "text-muted-foreground"
-              }`}
-            >
-              {listText[item].title}
-            </Link>
-          ))}
-        </nav>
-        <p className="mb-4 text-muted-foreground">{listText[list].description}</p>
-
-        {/* #186: D54 — the productivity list ships with provisional weights and says so. */}
-        {listHasProvisionalNote(list) && (
-          <p role="note" data-note="provisional-weights" className="mb-4 rounded-md border px-4 py-3 text-sm">
-            {listText.provisionalNote}
-          </p>
-        )}
-        {/* #186: D53 — a short list's tiers are S/A/B by thirds. */}
-        {/* #329: D63 — the models list keeps the note until 10+ active rows carry metrics; an unknown count keeps it. */}
-        {listHasMetricsPendingNote(list, metricRowsOf(meta)) && (
-          <p role="note" data-note="metrics-pending" className="mb-4 rounded-md border px-4 py-3 text-sm">
-            {listText.modelsMetricsPendingNote}
-          </p>
-        )}
-        {/* #561: D59 — open-weight models with no Vals Terminal-Bench 4.0 score stay unscored, so the open-weight list says some are absent. */}
-        {openWeightOnly && list === "model" && (
-          <p role="note" data-note="open-weight-unscored" className="mb-4 text-sm text-muted-foreground">
-            {listText.openWeightUnscoredNote}
-          </p>
-        )}
-        {meta && meta.tier_scheme === "thirds" && (
-          <p role="note" data-note="short-list" className="mb-4 text-sm text-muted-foreground">
-            {listText.smallListNote.replace("{min}", String(INDEX_MIN_ENTRIES))}
-          </p>
-        )}
-
+        <div className="relative">
+          <MastheadLines />
+          <h1 className="aipr-title">{lang === "en" ? "AI Power Rankings" : dict.common.appName}</h1>
+        </div>
+        {initialRankings.length === 0 && (category || openWeightOnly) ? listNavigation : null}
         {/* #195: an empty open-weight board says so; an empty grid would fetch the full board client-side. */}
         {openWeightOnly && initialRankings.length === 0 ? (
           <p data-note="open-weight-empty" className="text-muted-foreground">
@@ -289,7 +298,9 @@ export async function RankingListPage({
             list={list}
             header={header}
             modelsListed={modelsVisible}
-          />
+          >
+            {listNavigation}
+          </RankingsGrid>
         </Suspense>
         )}
 

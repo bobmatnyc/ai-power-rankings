@@ -32,6 +32,7 @@ import {
   rankingListPath,
 } from "@/lib/rankings/lists";
 import { AlgorithmInfoCard } from "./algorithm-info-card";
+import { Standings } from "./standings";
 import { RankingCard } from "./ranking-card";
 import { RankingsStatsCards } from "./rankings-stats-cards";
 import { SearchEmptyState } from "./search-empty-state";
@@ -80,6 +81,7 @@ interface RankingData {
 
 interface RankingsGridProps {
   lang: Locale;
+  children?: React.ReactNode;
   dict: Dictionary;
   initialRankings?: RankingData[];
   /** #186: the list this grid shows; default the coding-harness list (D51). */
@@ -92,6 +94,7 @@ interface RankingsGridProps {
 
 function RankingsGridContent({
   lang,
+  children,
   dict,
   initialRankings = [],
   list = DEFAULT_RANKING_LIST,
@@ -102,7 +105,7 @@ function RankingsGridContent({
   const router = useRouter();
   const [rankings, setRankings] = useState<RankingData[]>(initialRankings);
   const [loading, setLoading] = useState(initialRankings.length === 0);
-  const [viewMode, setViewMode] = useState<"grid" | "list">("grid");
+  const [viewMode, setViewMode] = useState<"grid" | "list">("list");
   // #305: the header's version and "as of" date come from the published ranking, in the
   // server HTML (props) or, for a client-side load, the same response as the rows.
   const [version, setVersion] = useState<string | null>(header?.version ?? null);
@@ -199,22 +202,21 @@ function RankingsGridContent({
 
   if (loading) {
     return (
-      <div className="flex items-center justify-center h-64">
+      <>{children}<div className="flex items-center justify-center h-64">
         <p className="text-muted-foreground">{dict.common.loading}</p>
-      </div>
+      </div></>
     );
   }
 
   return (
-    <div className="space-y-6">
+    <div className="aipr-board">
       {/* Header Section */}
-      <div className="mb-8">
-        <h1 className="text-4xl font-bold mb-2">{dict.common.appName}</h1>
+      <div className="aipr-board-meta">
         <p className="text-muted-foreground text-lg">{rankingsSubtitle(headerText, formatAlgorithmVersion(version))}</p>
         {asOfLine && <p className="text-sm text-muted-foreground mt-2">{asOfLine}</p>}
       </div>
 
-      {/* Stats Cards - Optimized for T-031 & T-040 CLS fix */}
+      {children}
       <RankingsStatsCards
         dict={dict}
         loading={loading}
@@ -224,14 +226,8 @@ function RankingsGridContent({
         lastUpdateDate={formatHeaderDate(publishedAt, lang, "short") ?? ""}
       />
 
-      {/* Tier Legend */}
-      <div className="mb-6">
-        <TierLegend dict={dict} scheme={listTierScheme(rankings.length)} />
-      </div>
-
-      {/* Controls */}
-      <div className="flex items-center justify-between mb-6">
-        <div className="flex items-center gap-4">
+      <div className="aipr-controls">
+        <div className="flex min-w-0 flex-1 items-center gap-2">
           <Select
             value={sortParam}
             onValueChange={(value) => {
@@ -247,7 +243,7 @@ function RankingsGridContent({
               router.push(`${listPath}${params.toString() ? `?${params.toString()}` : ""}`);
             }}
           >
-            <SelectTrigger className="w-[180px]">
+            <SelectTrigger aria-label={dict.rankings.sortBy} className="w-[42%] max-w-[180px]">
               <SelectValue placeholder={dict.rankings.sortBy} />
             </SelectTrigger>
             <SelectContent>
@@ -277,7 +273,7 @@ function RankingsGridContent({
             type="search"
             aria-label={dict.common.search}
             placeholder={dict.common.search}
-            className="w-[220px]"
+            className="min-w-0 max-w-[220px]"
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
           />
@@ -285,6 +281,8 @@ function RankingsGridContent({
 
         <div className="flex items-center gap-2">
           <Button
+            aria-label={dict.rankings.columns.grid}
+            aria-pressed={viewMode === "grid"}
             variant={viewMode === "grid" ? "default" : "outline"}
             size="icon"
             onClick={() => setViewMode("grid")}
@@ -292,6 +290,8 @@ function RankingsGridContent({
             <Grid className="h-4 w-4" />
           </Button>
           <Button
+            aria-label={dict.rankings.columns.list}
+            aria-pressed={viewMode === "list"}
             variant={viewMode === "list" ? "default" : "outline"}
             size="icon"
             onClick={() => setViewMode("list")}
@@ -303,7 +303,7 @@ function RankingsGridContent({
 
       {/* Active Filters */}
       {(categoryParam !== "all" || tagsParam.length > 0 || searchTerm.trim()) && (
-        <div className="flex items-center gap-2 mb-4">
+        <div className="flex flex-wrap items-center gap-2 mb-4">
           <span className="text-sm text-muted-foreground">{dict.rankings.activeFilters}:</span>
           {categoryParam !== "all" && (
             <Badge
@@ -365,19 +365,18 @@ function RankingsGridContent({
           onClear={() => setSearchTerm("")}
         />
       ) : viewMode === "grid" ? (
-        <div className="grid md:grid-cols-2 gap-3 md:gap-6">
+        <div className="grid lg:grid-cols-2 gap-4">
           {sortedRankings.map((ranking) => (
-            <RankingCard key={ranking.tool.id} ranking={ranking} />
+            <RankingCard key={ranking.tool.id} ranking={ranking} lang={lang} />
           ))}
         </div>
       ) : (
-        <div className="space-y-2 md:space-y-4">
-          {sortedRankings.map((ranking) => (
-            <RankingCard key={ranking.tool.id} ranking={ranking} />
-          ))}
-        </div>
+        <Standings rows={sortedRankings} lang={lang} dict={dict} />
       )}
 
+      <div id="ranking-tiers" className="mt-8 mb-6 scroll-mt-20">
+        <TierLegend dict={dict} scheme={listTierScheme(rankings.length)} />
+      </div>
       {/* Algorithm Info */}
       <AlgorithmInfoCard lang={lang} dict={dict} modelsListed={modelsListed} />
     </div>
@@ -386,6 +385,7 @@ function RankingsGridContent({
 
 export default function RankingsGrid({
   lang,
+  children,
   dict,
   initialRankings,
   list,
@@ -404,7 +404,9 @@ export default function RankingsGrid({
           header={header}
           modelsListed={modelsListed}
           searchParams={searchParams}
-        />
+        >
+          {children}
+        </RankingsGridContent>
       )}
     />
   );

@@ -94,7 +94,7 @@ export const NewsUpdateCard = memo(function NewsUpdateCard({
   }
 
   return (
-    <Card className="mb-8 border-primary/20 bg-gradient-to-br from-primary/5 via-transparent to-secondary/5">
+    <Card className="mb-8 border-border">
       <CardHeader className="pb-3">
         <div className="flex items-center justify-between">
           <CardTitle className="text-lg flex items-center gap-2">
