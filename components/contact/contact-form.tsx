@@ -18,9 +18,9 @@ function SignupCTA({ onOpenModal }: { onOpenModal: () => void }) {
         <div className="mx-auto w-16 h-16 bg-ds-surface-tag-blue rounded-full flex items-center justify-center mb-4">
           <Mail className="h-8 w-8 text-primary" />
         </div>
-        <CardTitle className="text-2xl">Stay Updated with AI Power Rankings</CardTitle>
+        <CardTitle className="text-2xl">AiPR Weekly Insights</CardTitle>
         <CardDescription className="text-base">
-          Sign up to receive weekly AI tool updates, rankings, and exclusive insights
+          Create an account, then opt in to receive our weekly digest by email.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-6">
@@ -28,27 +28,27 @@ function SignupCTA({ onOpenModal }: { onOpenModal: () => void }) {
           <div className="flex items-start gap-3">
             <CheckCircle className="h-5 w-5 text-ds-text-callout-success mt-0.5 flex-shrink-0" />
             <div>
-              <p className="font-medium">Weekly Rankings & Updates</p>
+              <p className="font-medium">The week in short</p>
               <p className="text-sm text-muted-foreground">
-                Get the latest AI tool rankings delivered to your inbox every week
+                Catch up on the biggest changes in AI coding tools.
               </p>
             </div>
           </div>
           <div className="flex items-start gap-3">
             <CheckCircle className="h-5 w-5 text-ds-text-callout-success mt-0.5 flex-shrink-0" />
             <div>
-              <p className="font-medium">Exclusive Insights</p>
+              <p className="font-medium">What mattered</p>
               <p className="text-sm text-muted-foreground">
-                Deep dives into AI tool trends and analysis
+                See how releases and research affect your work.
               </p>
             </div>
           </div>
           <div className="flex items-start gap-3">
             <CheckCircle className="h-5 w-5 text-ds-text-callout-success mt-0.5 flex-shrink-0" />
             <div>
-              <p className="font-medium">Early Access</p>
+              <p className="font-medium">Read the sources</p>
               <p className="text-sm text-muted-foreground">
-                Be the first to know about new tools and features
+                Follow links to the articles behind each issue.
               </p>
             </div>
           </div>
@@ -155,10 +155,10 @@ function UserPreferences({ user }: { user: any }) {
               htmlFor="newsletter"
               className="text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70 cursor-pointer"
             >
-              Subscribe to weekly AI tool updates
+              Subscribe to AiPR Weekly Insights
             </Label>
             <p className="text-sm text-muted-foreground">
-              Receive weekly rankings, insights, and exclusive AI tool analysis
+              Email me the latest Insights digest on Mondays when there’s a new issue.
             </p>
           </div>
         </div>
@@ -236,20 +236,20 @@ function ContactContent({ user }: { user: ReturnType<typeof useUser>["user"] }) 
             </CardHeader>
             <CardContent>
               <p className="text-sm text-muted-foreground mb-3">
-                Join thousands of developers staying ahead with:
+                Each email brings together the week’s coverage in one place.
               </p>
               <ul className="space-y-2 text-sm text-muted-foreground">
                 <li className="flex items-start gap-2">
                   <span className="text-primary">•</span>
-                  Weekly curated rankings of top AI tools
+                  News about AI coding tools
                 </li>
                 <li className="flex items-start gap-2">
                   <span className="text-primary">•</span>
-                  Expert analysis and trend insights
+                  Analysis of the most important changes
                 </li>
                 <li className="flex items-start gap-2">
                   <span className="text-primary">•</span>
-                  Early access to new features and tools
+                  Links to the full issue and sources
                 </li>
               </ul>
             </CardContent>
@@ -305,7 +305,7 @@ function ContactContent({ user }: { user: ReturnType<typeof useUser>["user"] }) 
             <CardContent>
               <p className="text-sm text-muted-foreground">
                 We respect your privacy and will never share your email with third parties.
-                You can unsubscribe at any time with a single click.
+                You can unsubscribe from any issue or change your preferences here.
               </p>
             </CardContent>
           </Card>

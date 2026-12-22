@@ -3,7 +3,7 @@ import { remark } from "remark";
 import { digestBody, digestRange, windowForWeek } from "../weekly-digest-window";
 
 const origin = "https://aipowerranking.com";
-const blue = "#2244dc";
+export const emailColors = { accent: "#2244dc", ink: "#13213e" };
 
 function escape(value: string) {
   return value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
@@ -18,7 +18,7 @@ function render(node: RootContent, html: boolean): string {
     case "link": {
       if (node.url !== "/" && !/^\/en\/news\/[\w-]+$/.test(node.url)) return inner;
       const href = origin + node.url;
-      return html ? `<a style="color:${blue}" href="${href}">${inner}</a>` : `${inner} (${href})`;
+      return html ? `<a style="color:${emailColors.accent}" href="${href}">${inner}</a>` : `${inner} (${href})`;
     }
     case "strong": return html ? `<strong>${inner}</strong>` : inner;
     case "emphasis": return html ? `<em>${inner}</em>` : inner;
@@ -43,17 +43,17 @@ export function weeklyInsightsEmail(digest: { week: string; content: string }, u
   const reason = "You opted in to weekly Insights from AiPR.";
   const subject = `${unsubscribe ? "" : "[TEST] "}AiPR Weekly Insights · ${range}`;
   const text = `AiPR Weekly Insights\n${range}\n\n${content(false)}\n\nFull issue and sources: ${url}\n\n${unsubscribe ? reason + "\nUnsubscribe: " + unsubscribe : testNote}`;
-  const html = `<!doctype html><html lang="en"><body style="margin:0;background:#f4f6fb;color:#13213e;font-family:Arial,sans-serif">
+  const html = `<!doctype html><html lang="en"><body style="margin:0;background:#f4f6fb;color:${emailColors.ink};font-family:Arial,sans-serif">
   <table role="presentation" width="100%" cellspacing="0" cellpadding="0"><tr><td align="center" style="padding:20px 8px">
-  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:620px;background:white;border-top:5px solid ${blue}">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:620px;background:white;border-top:5px solid ${emailColors.accent}">
   <tr><td style="padding:25px 26px 20px;border-bottom:1px solid #dde3f0">
-  <a href="${origin}/en" style="text-decoration:none;font-size:29px;font-weight:bold;letter-spacing:-1px;color:#13213e"><span style="color:${blue}">///</span> AiPR</a>
+  <a href="${origin}/en" style="text-decoration:none;font-size:29px;font-weight:bold;letter-spacing:-1px;color:${emailColors.ink}"><span style="color:${emailColors.accent}">///</span> AiPR</a>
   <h1 style="margin:22px 0 6px;font-size:30px;line-height:35px;letter-spacing:-1px">Weekly Insights</h1>
   <div style="font-size:15px;color:#526484">${range}</div></td></tr>
   <tr><td style="padding:24px 26px 30px;font-size:16px;line-height:25px">${content(true)}
-  <a href="${url}" style="display:inline-block;background:${blue};color:white;padding:11px 18px;border-radius:6px;text-decoration:none;font-weight:bold;margin-top:8px">Read the full issue and sources →</a></td></tr>
+  <a href="${url}" style="display:inline-block;background:${emailColors.accent};color:white;padding:11px 18px;border-radius:6px;text-decoration:none;font-weight:bold;margin-top:8px">Read the full issue and sources →</a></td></tr>
   <tr><td style="padding:20px 26px;border-top:1px solid #dde3f0;color:#526484;font-size:13px;line-height:20px">
-  ${unsubscribe ? `${reason} <a style="color:${blue}" href="${escape(unsubscribe)}">Unsubscribe</a>` : testNote}
+  ${unsubscribe ? `${reason} <a style="color:${emailColors.accent}" href="${escape(unsubscribe)}">Unsubscribe</a>` : testNote}
   </td></tr></table></td></tr></table></body></html>`;
   return { from: "AiPR Weekly Insights <noreply@aipowerranking.com>", subject, html, text };
 }
