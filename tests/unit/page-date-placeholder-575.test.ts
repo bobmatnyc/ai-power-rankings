@@ -88,7 +88,8 @@ describe("a year-only date is never stored on the manual path (#575 review)", ()
   ])("ignores a year-only %s and falls back to the ingest time, not January 1", (_label, dates) => {
     const resolved = resolveEffectivePublishedDate({ ...dates, nowMs: NOW });
 
-    expect(resolved.date.toISOString()).not.toMatch(/-01-01T00:00:00\.000Z$/);
+    // The year-only value parses to some instant in 2025 (January 1, shifted by the host's zone).
+    expect(resolved.date.getUTCFullYear()).toBeGreaterThan(2025);
     expect(resolved.source).toBe("fallback");
   });
 
