@@ -7,7 +7,8 @@
  * What: `fetchPublicHtml` checks every hop's host before it contacts it: each address the
  * host resolves to must be public (IPv4 and IPv6), or the fetch is refused. It follows
  * redirects itself, at most MAX_REDIRECTS, and cancels the body once it passes
- * PAGE_FETCH_MAX_BYTES (decompressed). One time limit covers DNS, every hop and the body.
+ * PAGE_FETCH_MAX_BYTES (decompressed), or the caller's `maxBytes` (#575). One time limit covers
+ * DNS, every hop and the body.
  * It throws on any refusal, network error or non-2xx status.
  * #575: each hop connects only to the addresses this check accepted (`requestPinned`); the
  * host is not resolved again at connect time, so a DNS answer that changes between the check
@@ -20,6 +21,11 @@ import { BlockList, isIP } from "node:net";
 import { requestPinned } from "./pinned-page-request"; // #575
 
 export const PAGE_FETCH_MAX_BYTES = 2 * 1024 * 1024;
+/**
+ * #575: the insert path's cap. Larger than the probe's because an admin ingest reads one page a
+ * person chose; it still stops a 60 MB body. Owner decision pending on whether 2 MB is enough.
+ */
+export const INSERT_PAGE_FETCH_MAX_BYTES = 10 * 1024 * 1024;
 const MAX_REDIRECTS = 5;
 const REDIRECT_STATUSES: ReadonlySet<number> = new Set([301, 302, 303, 307, 308]);
 
@@ -99,8 +105,8 @@ async function checkedAddresses(url: URL, signal: AbortSignal): Promise<string[]
   return addresses;
 }
 
-/** Reads at most PAGE_FETCH_MAX_BYTES of the body; cancels it and throws when there is more. */
-async function readCapped(response: Response): Promise<string> {
+/** Reads at most `maxBytes` of the body; cancels it and throws when there is more. */
+async function readCapped(response: Response, maxBytes: number): Promise<string> {
   if (!response.body) return "";
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
@@ -110,9 +116,9 @@ async function readCapped(response: Response): Promise<string> {
     const { done, value } = await reader.read();
     if (done) return html + decoder.decode();
     bytes += value.byteLength;
-    if (bytes > PAGE_FETCH_MAX_BYTES) {
+    if (bytes > maxBytes) {
       await reader.cancel().catch(() => undefined);
-      throw new PageFetchRefusedError(`body over ${PAGE_FETCH_MAX_BYTES} bytes`);
+      throw new PageFetchRefusedError(`body over ${maxBytes} bytes`);
     }
     html += decoder.decode(value, { stream: true });
   }
@@ -121,7 +127,7 @@ async function readCapped(response: Response): Promise<string> {
 /** See this file's header. */
 export async function fetchPublicHtml(
   url: string,
-  options: { headers: Record<string, string>; timeoutMs: number }
+  options: { headers: Record<string, string>; timeoutMs: number; maxBytes?: number }
 ): Promise<string> {
   const signal = AbortSignal.timeout(options.timeoutMs);
   let target = new URL(url);
@@ -131,7 +137,7 @@ export async function fetchPublicHtml(
     const response = await requestPinned(target, addresses, { headers: options.headers, signal });
     const location = REDIRECT_STATUSES.has(response.status) ? response.headers.get("location") : null;
     if (location === null) {
-      if (response.ok) return readCapped(response);
+      if (response.ok) return readCapped(response, options.maxBytes ?? PAGE_FETCH_MAX_BYTES); // #575
       await response.body?.cancel().catch(() => undefined);
       throw new Error(`Failed to fetch URL: ${response.status} ${response.statusText}`);
     }

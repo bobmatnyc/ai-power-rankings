@@ -27,7 +27,7 @@ import {
 } from "@/lib/article-summary";
 import { jinaReaderService } from "./jina-reader.service";
 import { pageHtmlCache } from "./page-html-cache"; // #516
-import { fetchPublicHtml, PageFetchRefusedError } from "./public-page-fetch"; // #516
+import { fetchPublicHtml, INSERT_PAGE_FETCH_MAX_BYTES, PageFetchRefusedError } from "./public-page-fetch"; // #516, #575
 import { assertArticleBody } from "./article-body-guard"; // #477
 import {
   extractPagePublishedDate,
@@ -225,21 +225,18 @@ export class ContentExtractor {
   /**
    * Fetches the raw page HTML; throws on a network error or a non-2xx status.
    * #516: a page `probePageDate` already fetched is served once from the cache, not fetched again.
+   * #575: public hosts only and a capped body, like the probe; a refusal throws, so nothing is inserted.
    */
   private async fetchHtml(url: string): Promise<string> {
     const probed = pageHtmlCache.take(url);
     if (probed !== undefined) return probed;
 
-    const response = await fetch(url, {
+    // #575: a plain `fetch` read any size of body and followed redirects to private addresses.
+    return fetchPublicHtml(url, {
       headers: PAGE_REQUEST_HEADERS,
-      signal: AbortSignal.timeout(15_000),
+      timeoutMs: 15_000,
+      maxBytes: INSERT_PAGE_FETCH_MAX_BYTES,
     });
-
-    if (!response.ok) {
-      throw new Error(`Failed to fetch URL: ${response.status} ${response.statusText}`);
-    }
-
-    return response.text();
   }
 
   /**

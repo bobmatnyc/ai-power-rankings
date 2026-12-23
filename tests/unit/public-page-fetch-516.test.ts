@@ -40,7 +40,12 @@ vi.mock("../../lib/services/pinned-page-request", () => ({
 import { ContentExtractor } from "../../lib/services/article-ingestion.service";
 import { gateStalePages } from "../../lib/services/page-date-gate";
 import { PAGE_DATE_UNAVAILABLE } from "../../lib/services/page-published-date";
-import { fetchPublicHtml, isPublicAddress, PAGE_FETCH_MAX_BYTES } from "../../lib/services/public-page-fetch";
+import {
+  fetchPublicHtml,
+  INSERT_PAGE_FETCH_MAX_BYTES,
+  isPublicAddress,
+  PAGE_FETCH_MAX_BYTES,
+} from "../../lib/services/public-page-fetch";
 
 const START = "https://news.example/post";
 const PAGE = '<html><head><meta property="article:published_time" content="2025-01-10T00:00:00Z"></head></html>';
@@ -227,11 +232,14 @@ describe("isPublicAddress", () => {
   );
 });
 
-describe("the insert path's own fetch", () => {
-  it("still reads a page the probe refused: no cap, no host check, as before", async () => {
+describe("the insert path's own fetch (#575)", () => {
+  const body =
+    "<html><body><article>" +
+    "<p>The vendor shipped a coding agent release with review and a terminal mode.</p>".repeat(5) +
+    "</article></body></html>";
+
+  it("reads a public page over the probe's cap and under its own", async () => {
     const page = "https://news.example/insert-path"; // its own URL: a probed page is cached process-wide
-    const body = "<html><body><article>" + "<p>The vendor shipped a coding agent release with review and a terminal mode.</p>".repeat(5) + "</article></body></html>";
-    dns.hosts = {};
     stubSite({ [page]: () => new Response(body + " ".repeat(PAGE_FETCH_MAX_BYTES)) });
     const extractor = new ContentExtractor();
 
@@ -239,5 +247,49 @@ describe("the insert path's own fetch", () => {
     const extracted = await extractor.extractFromUrl(page);
 
     expect(extracted.content).toContain("coding agent release");
+  });
+
+  it("refuses a body over its cap and stops reading it", async () => {
+    const page = "https://news.example/insert-oversized";
+    const chunk = new Uint8Array(1024 * 1024).fill(32);
+    let sent = 0;
+    stubSite({
+      [page]: () =>
+        new Response(
+          new ReadableStream<Uint8Array>({
+            pull(controller) {
+              if (sent === 60) return controller.close();
+              controller.enqueue(sent === 0 ? new TextEncoder().encode(body) : chunk);
+              sent++;
+            },
+          })
+        ),
+    });
+
+    await expect(new ContentExtractor().extractFromUrl(page)).rejects.toThrow(
+      `body over ${INSERT_PAGE_FETCH_MAX_BYTES} bytes`
+    );
+    expect(sent * chunk.byteLength).toBeLessThan(INSERT_PAGE_FETCH_MAX_BYTES + 4 * chunk.byteLength);
+  });
+
+  it.each([
+    ["a host that resolves to a private address", "https://internal.example/insert", [] as string[]],
+    ["a redirect to a private address", "https://news.example/insert-redirect", ["https://news.example/insert-redirect"]],
+  ])("refuses %s and contacts nothing private", async (_label, page, expectedContacts) => {
+    dns.hosts["internal.example"] = ["10.0.0.8"];
+    const contacted = stubSite({
+      "https://news.example/insert-redirect": () => redirect("http://127.0.0.1/admin"),
+      "https://internal.example/insert": () => new Response(body),
+    });
+
+    await expect(new ContentExtractor().extractFromUrl(page)).rejects.toThrow("Page fetch refused");
+    expect(contacted).toEqual(expectedContacts);
+  });
+
+  // Error arm: a host-check failure must not let the page through.
+  it("throws when the host check itself fails (DNS error)", async () => {
+    const contacted = stubSite({});
+    await expect(new ContentExtractor().extractFromUrl("https://unknown.example/insert")).rejects.toThrow("ENOTFOUND");
+    expect(contacted).toEqual([]);
   });
 });
