@@ -219,13 +219,19 @@ export class TavilyExtractService {
         const lowerMessage = errorMessage.toLowerCase();
         // #575: Tavily's own 402/429/432 naming the API key is a billing or quota failure, not a bad
         // page. Rethrow it typed, never as null, so the caller's billing alarm still fires.
+        // #586: keyed on the status, not only the text: a 402/429/432 body may carry "404" or
+        // "invalid url" (a request id, an echoed URL), and the null below would hide it.
+        const billingOrQuota =
+          lastError instanceof ProviderApiError &&
+          (lastError.status === 402 || lastError.status === 429 || lastError.status === 432);
         if (lastError instanceof ProviderApiError && lowerMessage.includes('api key')) {
           throw lastError;
         }
         if (
-          lowerMessage.includes('404') ||
-          lowerMessage.includes('invalid url') ||
-          lowerMessage.includes('api key')
+          !billingOrQuota && // #586: a billing or quota error is retried, then thrown
+          (lowerMessage.includes('404') ||
+            lowerMessage.includes('invalid url') ||
+            lowerMessage.includes('api key'))
         ) {
           loggers.api.info('[TavilyExtract] Non-retryable error, stopping attempts', {
             url: url.substring(0, 100),
