@@ -17,7 +17,7 @@
  */
 
 import { validatePublishedDate } from "@/lib/types/article-analysis";
-import { PAGE_DATE_UNAVAILABLE, type PageDateSignal } from "./page-published-date"; // #536
+import { namesFullDate, PAGE_DATE_UNAVAILABLE, type PageDateSignal } from "./page-published-date"; // #536, #575
 import type { DiscoveredVia } from "./tavily-search.service";
 
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
@@ -197,7 +197,9 @@ function resolveAutomatedPublishedDate(input: ResolvePublishedDateInput): Effect
   const pageMs = pageDate ? parseMs(pageDate.value) : Number.NaN;
   const structuredMs = pageDate?.strength === "structured" ? pageMs : Number.NaN;
   const timeMs = pageDate?.strength === "time_element" ? pageMs : Number.NaN;
-  const decidingMs = [structuredMs, parseMs(articleDate), timeMs].find((ms) => isPastDate(ms, nowMs));
+  // #575: an LLM date that is only a year or a month ("2025") parses as January 1; it is not a date.
+  const llmMs = typeof articleDate === "string" && !namesFullDate(articleDate) ? Number.NaN : parseMs(articleDate);
+  const decidingMs = [structuredMs, llmMs, timeMs].find((ms) => isPastDate(ms, nowMs));
   if (decidingMs !== undefined) return articleDateInWindow(decidingMs, nowMs, windowDays);
 
   // #536: a search date is never trusted alone; a stale one is stale either way.
