@@ -31,10 +31,10 @@ const MS_PER_DAY = 24 * 60 * 60 * 1000;
 export const FUTURE_SKEW_MS = 24 * 60 * 60 * 1000;
 
 /**
- * Freshness window used by the resolver. Mirrors FRESHNESS_WINDOW_DAYS in
- * automated-ingestion.service.ts; kept as its own literal so the insert path
- * does not import the discovery orchestrator (and its search-provider
- * dependencies) just to read one number.
+ * The staleness window, in days. #575: the one definition; FRESHNESS_WINDOW_DAYS in
+ * automated-ingestion.service.ts is this constant, so the gate, the page-date probe and the
+ * insert path cannot disagree. Defined here so the insert path does not import the
+ * discovery orchestrator (and its search-provider dependencies) to read one number.
  */
 export const RESOLVER_WINDOW_DAYS = 14;
 

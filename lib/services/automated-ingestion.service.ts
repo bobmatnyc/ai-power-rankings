@@ -45,7 +45,7 @@ import {
   type DiscoveredVia,
   type TavilySearchResult,
 } from "./tavily-search.service";
-import { PublishedDateRejectedError, type PublishedDateSource } from "./published-date-resolver";
+import { PublishedDateRejectedError, RESOLVER_WINDOW_DAYS, type PublishedDateSource } from "./published-date-resolver";
 import {
   ArticleQualityService,
   type QualityAssessment,
@@ -120,9 +120,13 @@ export type { IngestionRunType } from "@/lib/db/schema";
  * pass as current news. It doubles as the default provider lookback window so
  * discovery stops requesting candidates the gate would only reject.
  *
- * Test: `isFreshPublishedDate` cases in automated-ingestion.freshness.test.ts.
+ * #575: one value for the search-date gate, the page-date probe and the insert-time resolver;
+ * every "outside Nd window" reason they log names it. It is RESOLVER_WINDOW_DAYS (14).
+ *
+ * Test: `isFreshPublishedDate` cases in automated-ingestion.freshness.test.ts;
+ * `tests/unit/staleness-window-575.test.ts`.
  */
-export const FRESHNESS_WINDOW_DAYS = 14;
+export const FRESHNESS_WINDOW_DAYS = RESOLVER_WINDOW_DAYS; // #575: one window, not two literals
 
 /**
  * #575: longest search-result URL the pipeline reads. Node 24+ parses a long query of
