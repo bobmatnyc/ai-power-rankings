@@ -115,7 +115,8 @@ export function extractPagePublishedDate(html: string): PageDateSignal {
     days.add(date.toISOString().slice(0, 10));
   }
   if (first && days.size === 1) return { value: first.toISOString(), strength: "time_element" };
-  return first === null && partial ? PAGE_DATE_UNAVAILABLE : null; // #575
+  // #575: a partial page date with <time> elements on different days is still unreadable, not dateless.
+  return partial ? PAGE_DATE_UNAVAILABLE : null;
 }
 
 const MS_PER_DAY = 86_400_000;

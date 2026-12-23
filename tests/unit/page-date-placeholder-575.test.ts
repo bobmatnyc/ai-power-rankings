@@ -134,6 +134,19 @@ describe("a page dated only by a year does not pass as fresh (#575 review)", () 
     expect(out).toMatchObject({ kept: [{ url: "https://a.example/x" }], stale: [], unreadable: 1 });
   });
 
+  it("is unreadable when <time> elements name different days, so an in-window LLM date cannot insert it", () => {
+    const html = yearOnly.replace(
+      "<body>x</body>",
+      '<body><time datetime="2025-03-01">a</time><time datetime="2025-06-09">b</time></body>'
+    );
+    const pageDate = extractPagePublishedDate(html);
+    expect(pageDate).toBe(PAGE_DATE_UNAVAILABLE);
+
+    expect(() =>
+      resolveEffectivePublishedDate({ articleDate: "2026-12-20", pageDate, discoveredVia: "window", nowMs: NOW })
+    ).toThrow(expect.objectContaining({ reason: "unverified_search_date", articleDate: null }));
+  });
+
   it("a page naming no date at all is still dateless (null)", () => {
     expect(extractPagePublishedDate("<html><body>no date</body></html>")).toBeNull();
   });
