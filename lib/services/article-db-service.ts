@@ -32,7 +32,7 @@ import {
   validateSentimentScore,
 } from "@/lib/types/article-analysis";
 import { createDeleteRevertStore, revertArticleAndSoftDelete } from "./article-delete-revert";
-import { resolveEffectivePublishedDate } from "./published-date-resolver";
+import { previewPublishedDate, resolveEffectivePublishedDate } from "./published-date-resolver"; // #586
 import { INSERT_PAGE_FETCH_MAX_BYTES } from "./public-page-fetch"; // #575
 import {
   AIAnalyzer,
@@ -187,9 +187,8 @@ export class ArticleDatabaseService {
             toolMentions: analysis.tool_mentions,
             companyMentions: analysis.company_mentions,
             author: input.metadata?.author,
-            publishedDate: input.metadata?.publishedDate
-              ? new Date(input.metadata.publishedDate)
-              : (analysis.published_date ? new Date(analysis.published_date) : undefined),
+            // #586: a year-only date previews as unknown, not January 1
+            publishedDate: previewPublishedDate(input.metadata?.publishedDate, analysis.published_date),
           },
           predictedChanges,
           newTools,

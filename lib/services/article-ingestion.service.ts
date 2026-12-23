@@ -34,6 +34,7 @@ import {
   PageFetchRefusedError,
 } from "./public-page-fetch"; // #516, #575
 import { assertArticleBody } from "./article-body-guard"; // #477
+import { previewPublishedDate } from "./published-date-resolver"; // #586
 import {
   extractPagePublishedDate,
   PAGE_DATE_UNAVAILABLE,
@@ -1347,7 +1348,7 @@ export class ArticleIngestionService {
             toolMentions: analysis.tool_mentions,
             companyMentions: analysis.company_mentions,
             author: input.metadata?.author,
-            publishedDate: analysis.published_date ? new Date(analysis.published_date) : undefined,
+            publishedDate: previewPublishedDate(analysis.published_date), // #586: no January 1 for "2025"
           },
           predictedChanges,
           newTools,

@@ -104,6 +104,19 @@ function parseMs(value: string | number | Date | null | undefined): number {
 }
 
 /**
+ * #586: the published date a dry-run preview shows — the first of `values` that names a full
+ * date and parses, else undefined (shown as unknown). A year-only "2025" would show January 1.
+ * Test: `tests/unit/dry-run-published-date-586.test.ts`.
+ */
+export function previewPublishedDate(...values: Array<string | null | undefined>): Date | undefined {
+  for (const value of values) {
+    const ms = parseMs(fullDateOnly(value));
+    if (!Number.isNaN(ms)) return new Date(ms);
+  }
+  return undefined;
+}
+
+/**
  * True when `ms` is a real timestamp no more than `windowDays` behind `nowMs`
  * and no more than FUTURE_SKEW_MS ahead of it.
  */
