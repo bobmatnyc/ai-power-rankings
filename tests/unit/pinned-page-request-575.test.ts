@@ -35,8 +35,10 @@ import { requestPinned } from "../../lib/services/pinned-page-request";
 
 let port = 0;
 const seen: Array<{ host: string | undefined; path: string | undefined }> = [];
+const authorizations: Array<string | undefined> = []; // #586
 const server = http.createServer((req, res) => {
   seen.push({ host: req.headers.host, path: req.url });
+  authorizations.push(req.headers.authorization);
   if (req.url === "/gzip") {
     res.writeHead(200, { "content-encoding": "gzip", "content-type": "text/html" });
     res.end(zlib.gzipSync("<html>decoded page</html>"));
@@ -62,6 +64,7 @@ afterAll(async () => {
 });
 beforeEach(() => {
   seen.length = 0;
+  authorizations.length = 0;
   dnsCalls.promises = 0;
 });
 
@@ -102,6 +105,19 @@ describe("requestPinned (#575)", () => {
     expect(response.status).toBe(302);
     expect(response.headers.get("location")).toBe("http://10.0.0.8/internal");
     expect(seen).toHaveLength(1);
+  });
+
+  // #586: Node turns a URL's `user:pass@` into a Basic `Authorization` header. A redirect
+  // target chosen by the page must not make the pipeline send credentials anywhere.
+  it("never sends a URL's userinfo as Basic auth", async () => {
+    const url = new URL(`http://press:s3cret@rebind.example:${port}/post`);
+
+    const response = await requestPinned(url, ["127.0.0.1"], { headers: {}, signal: signal() });
+
+    expect(response.status).toBe(200);
+    expect(authorizations).toEqual([undefined]);
+    expect(seen).toEqual([{ host: `rebind.example:${port}`, path: "/post" }]);
+    expect(url.username).toBe("press"); // the caller's URL is not changed
   });
 
   it("rejects a body read when the signal aborts", async () => {
