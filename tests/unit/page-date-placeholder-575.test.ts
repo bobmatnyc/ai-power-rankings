@@ -2,10 +2,12 @@ import { describe, expect, it } from "vitest";
 import {
   extractPagePublishedDate,
   namesFullDate,
+  PAGE_DATE_UNAVAILABLE,
   parsePageDate,
   stalePageDate,
 } from "../../lib/services/page-published-date";
 import { PublishedDateRejectedError, resolveEffectivePublishedDate } from "../../lib/services/published-date-resolver";
+import { gateStalePages } from "../../lib/services/page-date-gate";
 
 /**
  * Why: #575 — run a218cdbd refused `openai.com/pa-IN/index/codex-for-almost-everything` at
@@ -43,9 +45,9 @@ describe("partial dates are not dates (#575)", () => {
 });
 
 describe("the insert-time stale refusal logs the real date (#575)", () => {
-  it("skips a localised page field that parses as January 1 and refuses on the article's date", () => {
+  it("reads a localised page field that parses as January 1 as unreadable and logs no placeholder", () => {
     const pageDate = extractPagePublishedDate(page("ਅਪ੍ਰੈਲ 2025"));
-    expect(pageDate).toBeNull();
+    expect(pageDate).toBe(PAGE_DATE_UNAVAILABLE);
 
     let refused: unknown;
     try {
@@ -55,7 +57,15 @@ describe("the insert-time stale refusal logs the real date (#575)", () => {
     }
 
     expect(refused).toBeInstanceOf(PublishedDateRejectedError);
-    expect(refused).toMatchObject({ reason: "stale_article_date", articleDate: "2026-04-16T00:00:00.000Z" });
+    expect(refused).toMatchObject({ reason: "unverified_search_date", articleDate: null });
+  });
+
+  it("refuses on the real date when the page also states it in full", () => {
+    const pageDate = extractPagePublishedDate(page("ਅਪ੍ਰੈਲ 2025", '<time datetime="2026-04-16">16</time>'));
+
+    expect(() =>
+      resolveEffectivePublishedDate({ articleDate: "2026-04-16", pageDate, discoveredVia: "window", nowMs: NOW })
+    ).toThrow(expect.objectContaining({ reason: "stale_article_date", articleDate: "2026-04-16T00:00:00.000Z" }));
   });
 
   it("does not let a year-only LLM date decide; the page's <time> date does", () => {
@@ -99,5 +109,32 @@ describe("a year-only date is never stored on the manual path (#575 review)", ()
       date: new Date(searchDate),
       source: "search",
     });
+  });
+});
+
+describe("a page dated only by a year does not pass as fresh (#575 review)", () => {
+  const yearOnly = '<html><head><meta property="article:published_time" content="2025"></head><body>x</body></html>';
+
+  it("is unreadable, not dateless, so an in-window LLM date cannot insert it", () => {
+    const pageDate = extractPagePublishedDate(yearOnly);
+    expect(pageDate).toBe(PAGE_DATE_UNAVAILABLE);
+
+    expect(() =>
+      resolveEffectivePublishedDate({ articleDate: "2026-12-20", pageDate, discoveredVia: "window", nowMs: NOW })
+    ).toThrow(expect.objectContaining({ reason: "unverified_search_date", articleDate: null }));
+  });
+
+  it("is kept and counted unreadable by the probe, as an unreadable page is", async () => {
+    const out = await gateStalePages([{ url: "https://a.example/x" }], {
+      cap: 5,
+      windowDays: 14,
+      nowMs: NOW,
+      probe: async () => extractPagePublishedDate(yearOnly),
+    });
+    expect(out).toMatchObject({ kept: [{ url: "https://a.example/x" }], stale: [], unreadable: 1 });
+  });
+
+  it("a page naming no date at all is still dateless (null)", () => {
+    expect(extractPagePublishedDate("<html><body>no date</body></html>")).toBeNull();
   });
 });

@@ -80,12 +80,25 @@ export function parsePageDate(raw: string): Date | null {
   return new Date(Date.UTC(parsed.getFullYear(), parsed.getMonth(), parsed.getDate()));
 }
 
-/** See this file's header. Returns null when the page names no usable date. */
-export function extractPagePublishedDate(html: string): PagePublishedDate | null {
+/** #575: a value the date parser accepts that names no full date ("2025"); it parsed as January 1. */
+function isPartialDate(raw: string): boolean {
+  const text = raw.trim();
+  return text !== "" && !namesFullDate(text) && !Number.isNaN(new Date(text).getTime());
+}
+
+/**
+ * See this file's header. Returns null when the page names no usable date.
+ * #575: a page whose only dates are partial ("2025", "ਅਪ੍ਰੈਲ 2025") returns PAGE_DATE_UNAVAILABLE,
+ * like an unreadable page: the probe keeps and counts it, and insert refuses it as unverified.
+ * It is never treated as dateless, so an in-window LLM date cannot pass it as fresh.
+ */
+export function extractPagePublishedDate(html: string): PageDateSignal {
+  let partial = false;
   for (const pattern of STRUCTURED_PATTERNS) {
     const match = pattern.exec(html);
     const date = match ? parsePageDate(match[1]) : null;
     if (date) return { value: date.toISOString(), strength: "structured" };
+    if (match && isPartialDate(match[1])) partial = true;
   }
 
   // #536: several `<time>` elements naming different days are site chrome or
@@ -94,12 +107,15 @@ export function extractPagePublishedDate(html: string): PagePublishedDate | null
   let first: Date | null = null;
   for (const match of html.matchAll(TIME_ELEMENT)) {
     const date = parsePageDate(match[1]);
-    if (!date) continue;
+    if (!date) {
+      if (isPartialDate(match[1])) partial = true;
+      continue;
+    }
     first ??= date;
     days.add(date.toISOString().slice(0, 10));
   }
   if (first && days.size === 1) return { value: first.toISOString(), strength: "time_element" };
-  return null;
+  return first === null && partial ? PAGE_DATE_UNAVAILABLE : null; // #575
 }
 
 const MS_PER_DAY = 86_400_000;
