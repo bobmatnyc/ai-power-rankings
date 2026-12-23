@@ -125,6 +125,13 @@ export type { IngestionRunType } from "@/lib/db/schema";
 export const FRESHNESS_WINDOW_DAYS = 14;
 
 /**
+ * #575: longest search-result URL the pipeline reads. Node 24+ parses a long query of
+ * parameters without `=` in time growing with the square of its length (2 MB: about 85 s),
+ * and each URL is parsed several times per run. Same limit as a feed link (FEED_LIMITS.linkChars).
+ */
+export const SEARCH_URL_MAX_CHARS = 2048;
+
+/**
  * Minimum word-level Jaccard overlap (normalized titles) for two titles to count
  * as the same story in the semantic duplicate filter.
  *
@@ -1315,6 +1322,18 @@ export class AutomatedIngestionService {
 
       // #476: unwrap google.com/url?... redirects to the publisher URL before fetch and dedup.
       // #516: userinfo (`https://press@openai.com/...`) is dropped before any fetch; Tavily Extract refuses it.
+      // #575: an over-long URL is dropped and counted here, before any URL parsing (resolvePublisherUrl is the first).
+      const urlLengthOk = providerResults.filter(
+        (result) => typeof result.url !== "string" || result.url.length <= SEARCH_URL_MAX_CHARS
+      );
+      runCounts.droppedLongUrl = providerResults.length - urlLengthOk.length;
+      if (runCounts.droppedLongUrl > 0) {
+        loggers.api.warn("[AutomatedIngestion] Search results dropped: URL too long", {
+          count: runCounts.droppedLongUrl,
+          maxChars: SEARCH_URL_MAX_CHARS,
+        });
+      }
+      providerResults = urlLengthOk;
       for (const result of providerResults) result.url = stripUserinfo(resolvePublisherUrl(result.url));
       // #476: the gate no longer shares the provider window. A short daily
       // provider window (3) must not narrow the gate below 14; an

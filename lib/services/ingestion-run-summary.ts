@@ -50,6 +50,8 @@ export function domainOf(url: string | undefined | null): string | null {
  */
 export interface IngestionRunCounts {
   discovered: number;
+  /** #575: search results whose URL was over SEARCH_URL_MAX_CHARS, dropped before any URL parsing. */
+  droppedLongUrl: number;
   /** #537: index, archive or homepage results dropped before the freshness gate and any LLM call. */
   droppedIndexPage: number;
   /** #537: recency-pass results naming no tracked tool or AI-coding term, dropped before any LLM call. */
@@ -252,6 +254,7 @@ export function pickIntakeCounts(counts: IngestionRunCounts): IntakeCounts {
 export function emptyRunCounts(): IngestionRunCounts {
   return {
     discovered: 0,
+    droppedLongUrl: 0, // #575
     droppedIndexPage: 0, // #537
     droppedOffTopic: 0, // #537
     stale: 0,
