@@ -91,6 +91,11 @@ export interface ResolvePublishedDateInput {
   windowDays?: number;
 }
 
+/** #575: `value` unless it is a string that is only a year or a month ("2025"), which parses as January 1. */
+function fullDateOnly<T>(value: T): T | null {
+  return typeof value === "string" && value.trim() !== "" && !namesFullDate(value) ? null : value;
+}
+
 /** Parses to epoch ms, or NaN when the value is missing or unparseable. */
 function parseMs(value: string | number | Date | null | undefined): number {
   if (value === null || value === undefined || value === "") return Number.NaN;
@@ -146,7 +151,10 @@ export function resolveEffectivePublishedDate(
   // #536: only the automated pipeline sets discoveredVia; it never falls back.
   if (input.discoveredVia !== undefined) return resolveAutomatedPublishedDate(input);
 
-  const { articleDate, searchDate, nowMs = Date.now(), windowDays = RESOLVER_WINDOW_DAYS } = input;
+  const { nowMs = Date.now(), windowDays = RESOLVER_WINDOW_DAYS } = input;
+  // #575: a year-only date is never stored, on the manual path either; it is treated as absent.
+  const articleDate = fullDateOnly(input.articleDate);
+  const searchDate = fullDateOnly(input.searchDate);
 
   const articleMs = parseMs(articleDate);
   if (isUsableDate(articleMs, nowMs, windowDays)) {
@@ -198,7 +206,7 @@ function resolveAutomatedPublishedDate(input: ResolvePublishedDateInput): Effect
   const structuredMs = pageDate?.strength === "structured" ? pageMs : Number.NaN;
   const timeMs = pageDate?.strength === "time_element" ? pageMs : Number.NaN;
   // #575: an LLM date that is only a year or a month ("2025") parses as January 1; it is not a date.
-  const llmMs = typeof articleDate === "string" && !namesFullDate(articleDate) ? Number.NaN : parseMs(articleDate);
+  const llmMs = parseMs(fullDateOnly(articleDate));
   const decidingMs = [structuredMs, llmMs, timeMs].find((ms) => isPastDate(ms, nowMs));
   if (decidingMs !== undefined) return articleDateInWindow(decidingMs, nowMs, windowDays);
 

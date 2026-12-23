@@ -79,3 +79,24 @@ describe("the insert-time stale refusal logs the real date (#575)", () => {
     expect(stalePageDate(extractPagePublishedDate(page("ਦਸੰਬਰ 2026")), NOW, 14)).toBeNull();
   });
 });
+
+describe("a year-only date is never stored on the manual path (#575 review)", () => {
+  it.each([
+    ["an LLM date", { articleDate: "2025" }],
+    ["a search date", { searchDate: "2025" }],
+    ["both", { articleDate: "2025", searchDate: "ਅਪ੍ਰੈਲ 2025" }],
+  ])("ignores a year-only %s and falls back to the ingest time, not January 1", (_label, dates) => {
+    const resolved = resolveEffectivePublishedDate({ ...dates, nowMs: NOW });
+
+    expect(resolved.date.toISOString()).not.toMatch(/-01-01T00:00:00\.000Z$/);
+    expect(resolved.source).toBe("fallback");
+  });
+
+  it("uses a full search date when the LLM date is only a year", () => {
+    const searchDate = "2026-12-20T09:00:00.000Z";
+    expect(resolveEffectivePublishedDate({ articleDate: "2025", searchDate, nowMs: NOW })).toEqual({
+      date: new Date(searchDate),
+      source: "search",
+    });
+  });
+});
