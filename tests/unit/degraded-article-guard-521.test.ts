@@ -566,3 +566,58 @@ describe("the labelled wall stays rejected with prose lines added (#521 delta re
     expect(() => assertArticleBody(changelog)).not.toThrow();
   });
 });
+
+// #575: run b8cc3de5 published article c846c5d1 (InfoQ, storybook-11-agent-skills). Its title and
+// summary said the source had no body, yet it passed every #521 pattern.
+const INFOQ_BODYLESS_TITLE = "Storybook 11 and Agent Skills: InfoQ Report (Article Body Not Supplied)";
+const INFOQ_BODYLESS_SUMMARY =
+  "The supplied text from InfoQ contains only site navigation, newsletter prompts and featured-content " +
+  "teasers, with no body copy about the Storybook 11 release or its agent skills feature. Without the " +
+  "article itself, the version's changes, its integration with AI coding assistants and any timeline " +
+  "for availability cannot be confirmed from this material. Readers should consult the original InfoQ " +
+  "report for the details, because the page returned for this address held listings of other stories " +
+  "and subscription offers rather than the news item that the headline promised to its audience.";
+
+describe("a summary or title reporting no article body is rejected before insert (#575)", () => {
+  it("the fixture passes the form checks, so a rejection is the degraded-output check", () => {
+    expect(validateSummary(INFOQ_BODYLESS_SUMMARY), `${countWords(INFOQ_BODYLESS_SUMMARY)} words`).toEqual([]);
+  });
+
+  it.each([
+    ["the c846c5d1 title", INFOQ_BODYLESS_TITLE, CLEAN_SUMMARY, "title: body_unavailable"],
+    ["the c846c5d1 summary", CLEAN_TITLE, INFOQ_BODYLESS_SUMMARY, "summary: page_chrome_only"],
+    ["'no body copy'", CLEAN_TITLE, CLEAN_SUMMARY.replace("Cursor released", "There was no body copy. Cursor released"), "summary: body_not_retrieved"],
+    ["'(Body Not Supplied)'", "Agent Skills Ship (Body Not Supplied)", CLEAN_SUMMARY, "title: body_not_retrieved"],
+    ["a cookie consent wall", CLEAN_TITLE, CLEAN_SUMMARY.replace("Cursor released", "The supplied text is only a cookie consent wall. Cursor released"), "summary: consent_dialog"],
+  ])("rejects %s without a retry, naming the reason", async (_label, title, summary, code) => {
+    const { analyzer, requestAnalysis } = analyzerReturning(analysisResult(title, summary));
+
+    await expect(analyzer.analyzeContent("body", { url: CANDIDATE_URL })).rejects.toMatchObject({
+      name: "SummaryRejectedError",
+      reason: expect.stringContaining(`degraded_output (${code})`),
+    });
+    expect(requestAnalysis).toHaveBeenCalledTimes(1);
+  });
+
+  it("records summary_rejected in the daily pipeline and saves nothing", async () => {
+    jinaFetchArticle.mockResolvedValue({ content: ARTICLE_MENTIONING_COOKIES, metadata: {} });
+    const { analyzer } = analyzerReturning(analysisResult(INFOQ_BODYLESS_TITLE, INFOQ_BODYLESS_SUMMARY));
+
+    const result = await pipeline(analyzer).runDailyDiscovery({ days: 14 });
+
+    const outcome = result.candidateOutcomes.find((o) => o.url === CANDIDATE_URL);
+    expect(outcome?.outcome).toBe("summary_rejected");
+    expect(outcome?.reason).toMatch(/degraded_output \(title: body_unavailable\)/);
+    expect(outcome?.reason).toMatch(/degraded_output \(summary: /); // the recorded reason is cut short
+    expect(saveArticle).not.toHaveBeenCalled();
+    expect(result.articlesIngested).toBe(0);
+  });
+
+  it.each([
+    "The release contains only minor fixes to keyboard navigation in the editor.",
+    "The new plan includes only a newsletter integration for marketing teams.",
+    "Storybook 11 was supplied to beta testers last month, the team said.",
+  ])("passes ordinary news text: %s", (text) => {
+    expect(findDegradedOutput(CLEAN_TITLE, text)).toEqual([]);
+  });
+});
