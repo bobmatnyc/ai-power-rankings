@@ -217,6 +217,11 @@ export class TavilyExtractService {
         // #516: Tavily writes "Invalid URL format" and "API key"; the checks were case-sensitive, so a 400
         // for a malformed URL was retried 3 times.
         const lowerMessage = errorMessage.toLowerCase();
+        // #575: Tavily's own 402/429/432 naming the API key is a billing or quota failure, not a bad
+        // page. Rethrow it typed, never as null, so the caller's billing alarm still fires.
+        if (lastError instanceof ProviderApiError && lowerMessage.includes('api key')) {
+          throw lastError;
+        }
         if (
           lowerMessage.includes('404') ||
           lowerMessage.includes('invalid url') ||
