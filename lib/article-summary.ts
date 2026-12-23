@@ -143,14 +143,15 @@ export const DEGRADED_OUTPUT_PATTERNS: ReadonlyArray<readonly [string, RegExp]> 
 
 /**
  * #521: the checks an analysis title and summary fail as degraded output; empty
- * means neither says the body was missing.
+ * means neither says the body was missing. #575: `content` (the rewritten body), when
+ * given, is checked with the same patterns and reported as `content: <code>`.
  *
  * Fails closed: a title or summary that is not a non-blank string is itself a
  * failure (`title_missing`, `summary_missing`), never a pass. Other entries are
  * `<field>: body_unavailable | body_not_retrieved | page_chrome_only |
  * inferred_from_url | consent_dialog` (#521: body_not_retrieved; #575: page_chrome_only).
  */
-export function findDegradedOutput(title: unknown, summary: unknown): string[] {
+export function findDegradedOutput(title: unknown, summary: unknown, content?: unknown): string[] {
   const failures: string[] = [];
   for (const [field, value] of [
     ["title", title],
@@ -164,6 +165,13 @@ export function findDegradedOutput(title: unknown, summary: unknown): string[] {
       if (pattern.test(value)) failures.push(`${field}: ${code}`);
     }
   }
+  // #575: `rewritten_content` is published as the article body, so a "no body" statement there
+  // is refused too. It is optional: absent or blank adds no failure.
+  if (typeof content === "string" && content.trim() !== "") {
+    for (const [code, pattern] of DEGRADED_OUTPUT_PATTERNS) {
+      if (pattern.test(content)) failures.push(`content: ${code}`);
+    }
+  }
   return failures.map((failure) => `degraded_output (${failure})`);
 }
 
@@ -171,8 +179,8 @@ export function findDegradedOutput(title: unknown, summary: unknown): string[] {
  * #521: throws `SummaryRejectedError` when `findDegradedOutput` reports any
  * failure. No retry: the body caused it, and a second call sees the same body.
  */
-export function assertNotDegradedOutput(title: unknown, summary: unknown): void {
-  const failures = findDegradedOutput(title, summary);
+export function assertNotDegradedOutput(title: unknown, summary: unknown, content?: unknown): void {
+  const failures = findDegradedOutput(title, summary, content); // #575: content too
   if (failures.length > 0) throw new SummaryRejectedError(failures);
 }
 

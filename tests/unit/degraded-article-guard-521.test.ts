@@ -147,11 +147,11 @@ const SNIPPET =
     4
   );
 
-function analysisResult(title: string, summary: string) {
+function analysisResult(title: string, summary: string, rewrittenContent = "Body.") {
   return {
     title,
     summary,
-    rewritten_content: "Body.",
+    rewritten_content: rewrittenContent,
     source: "The New Stack",
     published_date: "2026-12-01",
     category: "Code Assistant",
@@ -640,5 +640,40 @@ describe("a summary or title reporting no article body is rejected before insert
     "The new content model is mostly aimed at subscription users.",
   ])("passes ordinary news text: %s", (text) => {
     expect(findDegradedOutput(CLEAN_TITLE, text)).toEqual([]);
+  });
+});
+
+describe("the rewritten body is checked as well (#575 review)", () => {
+  it.each([
+    ["a chrome-only body", "The supplied text from InfoQ contains only site navigation and newsletter prompts.", "content: page_chrome_only"],
+    ["a body saying the article was not supplied", "The article body was not supplied, so details are limited.", "content: body_unavailable"],
+    ["a consent-wall body", "The extracted page is only a cookie consent wall listing vendors.", "content: consent_dialog"],
+  ])("rejects %s under a clean title and summary, without a retry", async (_label, body, code) => {
+    const { analyzer, requestAnalysis } = analyzerReturning(analysisResult(CLEAN_TITLE, CLEAN_SUMMARY, body));
+
+    await expect(analyzer.analyzeContent("body", { url: CANDIDATE_URL })).rejects.toMatchObject({
+      name: "SummaryRejectedError",
+      reason: expect.stringContaining(`degraded_output (${code})`),
+    });
+    expect(requestAnalysis).toHaveBeenCalledTimes(1);
+  });
+
+  it("records summary_rejected in the daily pipeline and saves nothing", async () => {
+    jinaFetchArticle.mockResolvedValue({ content: ARTICLE_MENTIONING_COOKIES, metadata: {} });
+    const { analyzer } = analyzerReturning(
+      analysisResult(CLEAN_TITLE, CLEAN_SUMMARY, "The supplied text contains only site navigation and teasers.")
+    );
+
+    const result = await pipeline(analyzer).runDailyDiscovery({ days: 14 });
+
+    const outcome = result.candidateOutcomes.find((o) => o.url === CANDIDATE_URL);
+    expect(outcome?.outcome).toBe("summary_rejected");
+    expect(outcome?.reason).toMatch(/degraded_output \(content: page_chrome_only\)/);
+    expect(saveArticle).not.toHaveBeenCalled();
+  });
+
+  it("passes a clean body, and an analysis with no rewritten body", async () => {
+    expect(findDegradedOutput(CLEAN_TITLE, CLEAN_SUMMARY, CONSENT_NEWS_SUMMARY)).toEqual([]);
+    expect(findDegradedOutput(CLEAN_TITLE, CLEAN_SUMMARY, undefined)).toEqual([]);
   });
 });
