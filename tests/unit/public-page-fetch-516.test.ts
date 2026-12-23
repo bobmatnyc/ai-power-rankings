@@ -10,14 +10,30 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  * Test: `npx vitest run tests/unit/public-page-fetch-516.test.ts`.
  */
 
-const dns = vi.hoisted(() => ({ hosts: {} as Record<string, string[]>, hang: false }));
+const dns = vi.hoisted(() => ({
+  hosts: {} as Record<string, string[]>,
+  hang: false,
+  // #575: answers given in turn, one per lookup, before `hosts` applies (DNS rebinding).
+  answers: {} as Record<string, string[][]>,
+  lookups: [] as string[],
+}));
 
 vi.mock("node:dns/promises", () => ({
   lookup: (host: string) => {
+    dns.lookups.push(host);
     if (dns.hang) return new Promise(() => undefined);
-    const addresses = dns.hosts[host];
+    const addresses = dns.answers[host]?.shift() ?? dns.hosts[host];
     if (!addresses) return Promise.reject(new Error("ENOTFOUND"));
     return Promise.resolve(addresses.map((address) => ({ address, family: address.includes(":") ? 6 : 4 })));
+  },
+}));
+
+// #575: records which addresses each hop connected to; the request itself goes to the `fetch` stub.
+const pinned = vi.hoisted(() => ({ calls: [] as Array<{ url: string; addresses: readonly string[] }> }));
+vi.mock("../../lib/services/pinned-page-request", () => ({
+  requestPinned: (url: URL, addresses: readonly string[], init: { headers: Record<string, string>; signal: AbortSignal }) => {
+    pinned.calls.push({ url: url.href, addresses: [...addresses] });
+    return globalThis.fetch(url.href, { headers: init.headers, signal: init.signal, redirect: "manual" });
   },
 }));
 
@@ -51,6 +67,9 @@ function stubSite(routes: Record<string, () => Response>): string[] {
 beforeEach(() => {
   dns.hosts = { "news.example": ["93.184.215.14"], "cdn.example": ["2606:4700::1111"] };
   dns.hang = false;
+  dns.answers = {};
+  dns.lookups = [];
+  pinned.calls = [];
   vi.spyOn(console, "warn").mockImplementation(() => undefined);
 });
 afterEach(() => vi.restoreAllMocks());
@@ -169,6 +188,30 @@ describe("public hosts only", () => {
     dns.hang = true;
     stubSite({});
     await expect(fetchPublicHtml(START, { headers: {}, timeoutMs: 20 })).rejects.toThrow(/timeout/i);
+  });
+});
+
+describe("DNS rebinding (#575)", () => {
+  it("connects each hop to the address it checked; a DNS answer that flips to private is never used", async () => {
+    const flip = "https://flip.example/post";
+    dns.answers["flip.example"] = [["93.184.215.14"], ["127.0.0.1"]];
+    stubSite({ [flip]: () => new Response(PAGE) });
+
+    await expect(fetchPublicHtml(flip, { headers: {}, timeoutMs: 1000 })).resolves.toBe(PAGE);
+
+    expect(dns.lookups).toEqual(["flip.example"]);
+    expect(pinned.calls).toEqual([{ url: flip, addresses: ["93.184.215.14"] }]);
+  });
+
+  it("refuses the next hop when the same host's answer has flipped to private", async () => {
+    const flip = "https://flip.example/post";
+    dns.answers["flip.example"] = [["93.184.215.14"], ["127.0.0.1"]];
+    const contacted = stubSite({ [flip]: () => redirect("/again") });
+
+    await expect(new ContentExtractor().probePageDate(flip)).resolves.toBe(PAGE_DATE_UNAVAILABLE);
+
+    expect(contacted).toEqual([flip]);
+    expect(pinned.calls).toEqual([{ url: flip, addresses: ["93.184.215.14"] }]);
   });
 });
 

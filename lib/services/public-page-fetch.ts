@@ -9,13 +9,15 @@
  * redirects itself, at most MAX_REDIRECTS, and cancels the body once it passes
  * PAGE_FETCH_MAX_BYTES (decompressed). One time limit covers DNS, every hop and the body.
  * It throws on any refusal, network error or non-2xx status.
- * Known gap: `fetch` resolves the host again when it connects, so a DNS server that changes
- * its answer between the check and the connection (DNS rebinding) is not stopped.
- * Test: `tests/unit/public-page-fetch-516.test.ts`.
+ * #575: each hop connects only to the addresses this check accepted (`requestPinned`); the
+ * host is not resolved again at connect time, so a DNS answer that changes between the check
+ * and the connection (DNS rebinding) cannot reach a private address.
+ * Test: `tests/unit/public-page-fetch-516.test.ts`, `tests/unit/pinned-page-request-575.test.ts`.
  */
 
 import { lookup } from "node:dns/promises";
 import { BlockList, isIP } from "node:net";
+import { requestPinned } from "./pinned-page-request"; // #575
 
 export const PAGE_FETCH_MAX_BYTES = 2 * 1024 * 1024;
 const MAX_REDIRECTS = 5;
@@ -78,8 +80,11 @@ function abortOf(signal: AbortSignal): Promise<never> {
   });
 }
 
-/** Throws unless `url` is http(s) and every address of its host is public. */
-async function assertPublicHost(url: URL, signal: AbortSignal): Promise<void> {
+/**
+ * Throws unless `url` is http(s) and every address of its host is public.
+ * #575: returns the checked addresses; the hop connects to these and nothing else.
+ */
+async function checkedAddresses(url: URL, signal: AbortSignal): Promise<string[]> {
   if (url.protocol !== "http:" && url.protocol !== "https:") {
     throw new PageFetchRefusedError(`protocol ${url.protocol}`);
   }
@@ -91,6 +96,7 @@ async function assertPublicHost(url: URL, signal: AbortSignal): Promise<void> {
   if (addresses.length === 0 || !addresses.every(isPublicAddress)) {
     throw new PageFetchRefusedError("host is not public");
   }
+  return addresses;
 }
 
 /** Reads at most PAGE_FETCH_MAX_BYTES of the body; cancels it and throws when there is more. */
@@ -120,8 +126,9 @@ export async function fetchPublicHtml(
   const signal = AbortSignal.timeout(options.timeoutMs);
   let target = new URL(url);
   for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
-    await assertPublicHost(target, signal);
-    const response = await fetch(target.href, { headers: options.headers, redirect: "manual", signal });
+    const addresses = await checkedAddresses(target, signal);
+    // #575: connect to the checked addresses; `fetch` would resolve the host a second time.
+    const response = await requestPinned(target, addresses, { headers: options.headers, signal });
     const location = REDIRECT_STATUSES.has(response.status) ? response.headers.get("location") : null;
     if (location === null) {
       if (response.ok) return readCapped(response);
