@@ -599,6 +599,23 @@ describe("a summary or title reporting no article body is rejected before insert
     expect(requestAnalysis).toHaveBeenCalledTimes(1);
   });
 
+  // #575 review: whole pricing and editor-release articles publish; only a body-less one is refused.
+  it.each([
+    [
+      "a pricing article",
+      "Anthropic changes Claude Code pricing for teams",
+      CLEAN_SUMMARY.replace("Cursor released", "The pricing page now shows only the subscription tiers for teams. Cursor released"),
+    ],
+    [
+      "an editor release",
+      "Zed 1.4 ships with agent panel and faster menus",
+      CLEAN_SUMMARY.replace("Cursor released", "Zed's text editor includes only minor menu tweaks beyond the agent panel. Cursor released"),
+    ],
+  ])("passes %s through the analyzer", async (_label, title, summary) => {
+    const { analyzer } = analyzerReturning(analysisResult(title, summary));
+    await expect(analyzer.analyzeContent("body", { url: CANDIDATE_URL })).resolves.toMatchObject({ title });
+  });
+
   it("records summary_rejected in the daily pipeline and saves nothing", async () => {
     jinaFetchArticle.mockResolvedValue({ content: ARTICLE_MENTIONING_COOKIES, metadata: {} });
     const { analyzer } = analyzerReturning(analysisResult(INFOQ_BODYLESS_TITLE, INFOQ_BODYLESS_SUMMARY));
@@ -617,6 +634,10 @@ describe("a summary or title reporting no article body is rejected before insert
     "The release contains only minor fixes to keyboard navigation in the editor.",
     "The new plan includes only a newsletter integration for marketing teams.",
     "Storybook 11 was supplied to beta testers last month, the team said.",
+    // #575 review: pricing and editor-release news the first pattern rejected.
+    "The pricing page now shows only the subscription tiers for Claude Code.",
+    "Zed's text editor includes only minor menu tweaks in this release.",
+    "The new content model is mostly aimed at subscription users.",
   ])("passes ordinary news text: %s", (text) => {
     expect(findDegradedOutput(CLEAN_TITLE, text)).toEqual([]);
   });

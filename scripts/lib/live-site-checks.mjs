@@ -49,10 +49,12 @@ export const DEGRADED_OUTPUT_PATTERNS = [
     ),
   ],
   // #575: "The supplied text ... contains only site navigation, newsletter prompts and
-  // featured-content teasers" (run b8cc3de5, article c846c5d1) passed every check above.
+  // featured-content teasers" (run b8cc3de5, article c846c5d1) passed every check above. The
+  // subject must be the material the analyzer was given, and the chrome must follow "only" at
+  // once, so news about a pricing page or an editor's menus is not matched.
   [
     "page_chrome_only",
-    /\b(?:text|content|page|material|extract|extraction)\b[^.;]{0,40}?\b(?:contains|contained|consists of|consisted of|includes|included|shows|showed|offered|has|had|is|was)\b (?:only|nothing but|little more than|mostly)\b[^.;]{0,60}?\b(?:navigation|menus?|newsletter|sign-?up|subscription|teasers?|related links|footer|boilerplate|site chrome)\b/i,
+    /\b(?:supplied|provided|extracted|returned|scraped|fetched|source) (?:text|content|page|material)\b[^.;]{0,40}?\b(?:contains|contained|consists of|consisted of|includes|included|shows|showed|offered|has|had|is|was)\b (?:only|nothing but|little more than|mostly) (?:of )?(?:the )?(?:site |page |website )?(?:navigation|menus?|newsletter|sign-?up|subscription prompts|teasers?|related links|footer|boilerplate|site chrome)\b/i,
   ],
   [
     "inferred_from_url",
