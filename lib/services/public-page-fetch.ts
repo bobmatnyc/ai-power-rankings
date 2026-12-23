@@ -22,8 +22,9 @@ import { requestPinned } from "./pinned-page-request"; // #575
 
 export const PAGE_FETCH_MAX_BYTES = 2 * 1024 * 1024;
 /**
- * #575: the insert path's cap. Larger than the probe's because an admin ingest reads one page a
- * person chose; it still stops a 60 MB body. Owner decision pending on whether 2 MB is enough.
+ * #575: the cap for a MANUAL (admin) URL ingest only. Every automated (cron) fetch, probe and
+ * insert alike, uses PAGE_FETCH_MAX_BYTES. Larger so an admin can ingest a page over 2 MB; it
+ * still stops a 60 MB body. Whether admin ingests need more than 2 MB is the owner's decision.
  */
 export const INSERT_PAGE_FETCH_MAX_BYTES = 10 * 1024 * 1024;
 const MAX_REDIRECTS = 5;

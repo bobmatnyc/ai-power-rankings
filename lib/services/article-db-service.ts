@@ -33,6 +33,7 @@ import {
 } from "@/lib/types/article-analysis";
 import { createDeleteRevertStore, revertArticleAndSoftDelete } from "./article-delete-revert";
 import { resolveEffectivePublishedDate } from "./published-date-resolver";
+import { INSERT_PAGE_FETCH_MAX_BYTES } from "./public-page-fetch"; // #575
 import {
   AIAnalyzer,
   type ArticleIngestionInput,
@@ -97,7 +98,11 @@ export class ArticleDatabaseService {
         switch (input.type) {
           case "url":
             sourceUrl = input.input;
-            const urlResult = await this.contentExtractor.extractFromUrl(input.input!);
+            // #575: this branch serves a manual (admin) URL ingest; the automated run reaches the
+            // database through ArticleIngestionService with preprocessed data, not here.
+            const urlResult = await this.contentExtractor.extractFromUrl(input.input!, {
+              maxBytes: INSERT_PAGE_FETCH_MAX_BYTES,
+            });
             content = typeof urlResult === 'string' ? urlResult : urlResult.content;
             break;
           case "file":

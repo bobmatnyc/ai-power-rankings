@@ -37,7 +37,7 @@ vi.mock("../../lib/services/pinned-page-request", () => ({
   },
 }));
 
-import { ContentExtractor } from "../../lib/services/article-ingestion.service";
+import { ArticleIngestionService, ContentExtractor } from "../../lib/services/article-ingestion.service";
 import { gateStalePages } from "../../lib/services/page-date-gate";
 import { PAGE_DATE_UNAVAILABLE } from "../../lib/services/page-published-date";
 import {
@@ -238,15 +238,38 @@ describe("the insert path's own fetch (#575)", () => {
     "<p>The vendor shipped a coding agent release with review and a terminal mode.</p>".repeat(5) +
     "</article></body></html>";
 
-  it("reads a public page over the probe's cap and under its own", async () => {
+  it("reads a public page over the probe's cap and under its own on a manual ingest", async () => {
     const page = "https://news.example/insert-path"; // its own URL: a probed page is cached process-wide
     stubSite({ [page]: () => new Response(body + " ".repeat(PAGE_FETCH_MAX_BYTES)) });
     const extractor = new ContentExtractor();
 
     await expect(extractor.probePageDate(page)).resolves.toBe(PAGE_DATE_UNAVAILABLE);
-    const extracted = await extractor.extractFromUrl(page);
+    const extracted = await extractor.extractFromUrl(page, { maxBytes: INSERT_PAGE_FETCH_MAX_BYTES });
 
     expect(extracted.content).toContain("coding agent release");
+  });
+
+  // #575 review: the cron insert shares this path, so its default stays the probe's 2 MB.
+  it("refuses a body over 2 MB by default, the cap every automated insert uses", async () => {
+    const page = "https://news.example/insert-cron-default";
+    stubSite({ [page]: () => new Response(body + " ".repeat(PAGE_FETCH_MAX_BYTES)) });
+
+    await expect(new ContentExtractor().extractFromUrl(page)).rejects.toThrow(`body over ${PAGE_FETCH_MAX_BYTES} bytes`);
+  });
+
+  it.each([
+    ["an automated candidate", { isAutoIngested: true, discoveredVia: "window" as const }, PAGE_FETCH_MAX_BYTES],
+    ["a manual ingest", undefined, INSERT_PAGE_FETCH_MAX_BYTES],
+  ])("ingestArticle gives %s its cap", async (_label, metadata, cap) => {
+    const service = new ArticleIngestionService();
+    const extractor = new ContentExtractor();
+    const extractFromUrl = vi.spyOn(extractor, "extractFromUrl").mockRejectedValue(new Error("stop after extract"));
+    Object.defineProperty(service, "_contentExtractor", { value: extractor });
+
+    await expect(
+      service.ingestArticle({ type: "url", input: "https://news.example/cap", dryRun: true, metadata })
+    ).rejects.toThrow("stop after extract");
+    expect(extractFromUrl).toHaveBeenCalledWith("https://news.example/cap", { maxBytes: cap });
   });
 
   it("refuses a body over its cap and stops reading it", async () => {
@@ -266,7 +289,7 @@ describe("the insert path's own fetch (#575)", () => {
         ),
     });
 
-    await expect(new ContentExtractor().extractFromUrl(page)).rejects.toThrow(
+    await expect(new ContentExtractor().extractFromUrl(page, { maxBytes: INSERT_PAGE_FETCH_MAX_BYTES })).rejects.toThrow(
       `body over ${INSERT_PAGE_FETCH_MAX_BYTES} bytes`
     );
     expect(sent * chunk.byteLength).toBeLessThan(INSERT_PAGE_FETCH_MAX_BYTES + 4 * chunk.byteLength);

@@ -27,7 +27,12 @@ import {
 } from "@/lib/article-summary";
 import { jinaReaderService } from "./jina-reader.service";
 import { pageHtmlCache } from "./page-html-cache"; // #516
-import { fetchPublicHtml, INSERT_PAGE_FETCH_MAX_BYTES, PageFetchRefusedError } from "./public-page-fetch"; // #516, #575
+import {
+  fetchPublicHtml,
+  INSERT_PAGE_FETCH_MAX_BYTES,
+  PAGE_FETCH_MAX_BYTES,
+  PageFetchRefusedError,
+} from "./public-page-fetch"; // #516, #575
 import { assertArticleBody } from "./article-body-guard"; // #477
 import {
   extractPagePublishedDate,
@@ -150,16 +155,18 @@ export class ContentExtractor {
   /**
    * Extract content from URL
    * Uses Jina Reader API with fallback to basic HTML fetch
+   * #575: `maxBytes` caps the raw page read; the default is the probe's 2 MB (PAGE_FETCH_MAX_BYTES),
+   * which every automated (cron) insert uses. Only a manual ingest passes INSERT_PAGE_FETCH_MAX_BYTES.
    */
-  async extractFromUrl(url: string): Promise<UrlExtraction> {
-    const result = await this.extractRawFromUrl(url);
+  async extractFromUrl(url: string, options: { maxBytes?: number } = {}): Promise<UrlExtraction> {
+    const result = await this.extractRawFromUrl(url, options.maxBytes ?? PAGE_FETCH_MAX_BYTES);
     // #477: every URL ingest path (automated run, ArticleIngestionService, admin
     // route via ArticleDatabaseService) reaches here; refuse an empty or banner body.
     assertArticleBody(result.content);
     return result;
   }
 
-  private async extractRawFromUrl(url: string): Promise<UrlExtraction> {
+  private async extractRawFromUrl(url: string, maxBytes: number): Promise<UrlExtraction> {
     console.log(`[ContentExtractor] Fetching content from URL: ${url}`);
 
     // Try Jina Reader first if available
@@ -184,7 +191,7 @@ export class ContentExtractor {
             links: [],
             pageDate: jinaDate
               ? { value: jinaDate.toISOString(), strength: "structured" }
-              : await this.fetchPageDate(url),
+              : await this.fetchPageDate(url, maxBytes),
           };
         }
       } catch (error) {
@@ -199,7 +206,7 @@ export class ContentExtractor {
     // Fallback: Basic HTML fetch
     try {
       console.log("[ContentExtractor] Using basic HTML fetch");
-      const html = await this.fetchHtml(url); // #536: shared with fetchPageDate
+      const html = await this.fetchHtml(url, maxBytes); // #536: shared with fetchPageDate
 
       // Extract links BEFORE stripping HTML
       const links = this.extractLinksFromHtml(html);
@@ -227,7 +234,7 @@ export class ContentExtractor {
    * #516: a page `probePageDate` already fetched is served once from the cache, not fetched again.
    * #575: public hosts only and a capped body, like the probe; a refusal throws, so nothing is inserted.
    */
-  private async fetchHtml(url: string): Promise<string> {
+  private async fetchHtml(url: string, maxBytes: number): Promise<string> {
     const probed = pageHtmlCache.take(url);
     if (probed !== undefined) return probed;
 
@@ -235,7 +242,7 @@ export class ContentExtractor {
     return fetchPublicHtml(url, {
       headers: PAGE_REQUEST_HEADERS,
       timeoutMs: 15_000,
-      maxBytes: INSERT_PAGE_FETCH_MAX_BYTES,
+      maxBytes, // #575: 2 MB on the cron path; a manual ingest may pass more
     });
   }
 
@@ -265,9 +272,9 @@ export class ContentExtractor {
    * PAGE_DATE_UNAVAILABLE, never null, so the resolver rejects an automated
    * candidate instead of trusting its LLM date alone.
    */
-  private async fetchPageDate(url: string): Promise<PageDateSignal> {
+  private async fetchPageDate(url: string, maxBytes: number): Promise<PageDateSignal> {
     try {
-      return extractPagePublishedDate(await this.fetchHtml(url));
+      return extractPagePublishedDate(await this.fetchHtml(url, maxBytes));
     } catch (error) {
       console.warn(
         "[ContentExtractor] Page date fetch failed after Jina read:",
@@ -1260,7 +1267,11 @@ export class ArticleIngestionService {
             throw new Error("URL input is required for URL type");
           }
           sourceUrl = input.input;
-          const urlResult = await this.contentExtractor.extractFromUrl(input.input);
+          // #575: an automated (cron) candidate keeps the probe's 2 MB cap; a manual ingest gets the larger one.
+          const automated = input.metadata?.isAutoIngested === true || input.metadata?.discoveredVia !== undefined;
+          const urlResult = await this.contentExtractor.extractFromUrl(input.input, {
+            maxBytes: automated ? PAGE_FETCH_MAX_BYTES : INSERT_PAGE_FETCH_MAX_BYTES,
+          });
           content = urlResult.content;
           extractedLinks = urlResult.links;
           pageDate = urlResult.pageDate; // #536
