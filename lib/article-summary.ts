@@ -12,7 +12,8 @@
  * failed checks out of the analyzer once the one retry has also failed.
  * `toMetaDescription` cuts text to `META_DESCRIPTION_MAX_CHARS` on a word
  * boundary. `findDegradedOutput` (#521) flags a title or summary that says the
- * article body was unavailable, inferred from the URL, or a consent dialog.
+ * article body was unavailable, inferred from the URL, or a consent dialog, or
+ * (#575) that the page held only navigation, newsletter prompts or teasers.
  * Test: `tests/unit/article-summary-179.test.ts`,
  * `tests/unit/article-summary-validator-180.test.ts`,
  * `tests/unit/degraded-article-guard-521.test.ts`.
@@ -88,7 +89,7 @@ export function validateSummary(summary: string): string[] {
 // #521: the subject of a "body was not available" statement. Bare "body" or
 // "content" is excluded: "the standards body was not available for comment".
 const BODY_SUBJECT =
-  String.raw`(?:article(?:'s)? (?:body|text|content)|full (?:text|article)|source (?:article|text)|original article|page content|extracted (?:text|content|page))`;
+  String.raw`(?:article(?:'s)? (?:body|text|content|copy)|(?:article |story )?body copy|full (?:text|article)|source (?:article|text)|original article|page content|extracted (?:text|content|page)|(?:supplied|provided) (?:text|content|page))`;
 const CONSENT_UI = String.raw`(?:cookie|consent)[- ](?:consent |preferences? )?(?:banner|dialog|dialogue|notice|wall|pop-?up|panel|prompt)`;
 
 /**
@@ -99,7 +100,7 @@ export const DEGRADED_OUTPUT_PATTERNS: ReadonlyArray<readonly [string, RegExp]> 
   [
     "body_unavailable",
     new RegExp(
-      String.raw`\b${BODY_SUBJECT}\b[^.;:]{0,40}?\b(?:not (?:been )?(?:captured|available|accessible|provided|retrieved|extracted|included|loaded)|unavailable|inaccessible|missing|could not be (?:captured|retrieved|accessed|extracted|loaded))\b`,
+      String.raw`\b${BODY_SUBJECT}\b[^.;:]{0,40}?\b(?:not (?:been )?(?:captured|available|accessible|provided|supplied|retrieved|extracted|included|loaded)|unavailable|inaccessible|missing|could not be (?:captured|retrieved|accessed|extracted|loaded))\b`,
       "i"
     ),
   ],
@@ -110,12 +111,21 @@ export const DEGRADED_OUTPUT_PATTERNS: ReadonlyArray<readonly [string, RegExp]> 
   [
     "body_not_retrieved",
     new RegExp(
-      String.raw`\bno ${BODY_SUBJECT}\b[^.;:]{0,30}?\b(?:available|provided|captured|retrieved|extracted|accessible|returned|included)\b` +
+      String.raw`\bno ${BODY_SUBJECT}\b[^.;:]{0,30}?\b(?:available|provided|supplied|captured|retrieved|extracted|accessible|returned|included)\b` +
+        String.raw`|\bno (?:article |story )?body (?:copy|text)\b` +
         String.raw`|\b(?:unable|failed|could not|couldn't|cannot|can't) (?:to )?(?:access|retrieve|extract|capture|load|read|fetch|obtain)\b[^.;:]{0,15}?\b${BODY_SUBJECT}\b` +
         String.raw`|\b${BODY_SUBJECT}\b[^.;:]{0,20}?\b(?:is|was|were|appears|came back) (?:empty|blank)\b` +
-        String.raw`|\(\s*(?:body|text|content) (?:not (?:captured|available|retrieved|extracted)|unavailable|missing)\b`,
+        String.raw`|\(\s*(?:body|text|content) (?:not (?:captured|available|supplied|retrieved|extracted)|unavailable|missing)\b`,
       "i"
     ),
+  ],
+  // #575: "The supplied text ... contains only site navigation, newsletter prompts and
+  // featured-content teasers" (run b8cc3de5, article c846c5d1) passed every check above. The
+  // subject must be the material the analyzer was given, and the chrome must follow "only" at
+  // once, so news about a pricing page or an editor's menus is not matched.
+  [
+    "page_chrome_only",
+    /\b(?:supplied|provided|extracted|returned|scraped|fetched|source) (?:text|content|page|material)\b[^.;]{0,40}?\b(?:contains|contained|consists of|consisted of|includes|included|shows|showed|offered|has|had|is|was)\b (?:only|nothing but|little more than|mostly) (?:of )?(?:the )?(?:site |page |website )?(?:navigation|menus?|newsletter|sign-?up|subscription prompts|teasers?|related links|footer|boilerplate|site chrome)\b/i,
   ],
   [
     "inferred_from_url",
@@ -133,14 +143,15 @@ export const DEGRADED_OUTPUT_PATTERNS: ReadonlyArray<readonly [string, RegExp]> 
 
 /**
  * #521: the checks an analysis title and summary fail as degraded output; empty
- * means neither says the body was missing.
+ * means neither says the body was missing. #575: `content` (the rewritten body), when
+ * given, is checked with the same patterns and reported as `content: <code>`.
  *
  * Fails closed: a title or summary that is not a non-blank string is itself a
  * failure (`title_missing`, `summary_missing`), never a pass. Other entries are
- * `<field>: body_unavailable | body_not_retrieved | inferred_from_url |
- * consent_dialog` (#521: body_not_retrieved).
+ * `<field>: body_unavailable | body_not_retrieved | page_chrome_only |
+ * inferred_from_url | consent_dialog` (#521: body_not_retrieved; #575: page_chrome_only).
  */
-export function findDegradedOutput(title: unknown, summary: unknown): string[] {
+export function findDegradedOutput(title: unknown, summary: unknown, content?: unknown): string[] {
   const failures: string[] = [];
   for (const [field, value] of [
     ["title", title],
@@ -154,6 +165,13 @@ export function findDegradedOutput(title: unknown, summary: unknown): string[] {
       if (pattern.test(value)) failures.push(`${field}: ${code}`);
     }
   }
+  // #575: `rewritten_content` is published as the article body, so a "no body" statement there
+  // is refused too. It is optional: absent or blank adds no failure.
+  if (typeof content === "string" && content.trim() !== "") {
+    for (const [code, pattern] of DEGRADED_OUTPUT_PATTERNS) {
+      if (pattern.test(content)) failures.push(`content: ${code}`);
+    }
+  }
   return failures.map((failure) => `degraded_output (${failure})`);
 }
 
@@ -161,8 +179,8 @@ export function findDegradedOutput(title: unknown, summary: unknown): string[] {
  * #521: throws `SummaryRejectedError` when `findDegradedOutput` reports any
  * failure. No retry: the body caused it, and a second call sees the same body.
  */
-export function assertNotDegradedOutput(title: unknown, summary: unknown): void {
-  const failures = findDegradedOutput(title, summary);
+export function assertNotDegradedOutput(title: unknown, summary: unknown, content?: unknown): void {
+  const failures = findDegradedOutput(title, summary, content); // #575: content too
   if (failures.length > 0) throw new SummaryRejectedError(failures);
 }
 

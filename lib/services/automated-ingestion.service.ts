@@ -45,7 +45,7 @@ import {
   type DiscoveredVia,
   type TavilySearchResult,
 } from "./tavily-search.service";
-import { PublishedDateRejectedError, type PublishedDateSource } from "./published-date-resolver";
+import { PublishedDateRejectedError, RESOLVER_WINDOW_DAYS, type PublishedDateSource } from "./published-date-resolver";
 import {
   ArticleQualityService,
   type QualityAssessment,
@@ -120,9 +120,20 @@ export type { IngestionRunType } from "@/lib/db/schema";
  * pass as current news. It doubles as the default provider lookback window so
  * discovery stops requesting candidates the gate would only reject.
  *
- * Test: `isFreshPublishedDate` cases in automated-ingestion.freshness.test.ts.
+ * #575: one value for the search-date gate, the page-date probe and the insert-time resolver;
+ * every "outside Nd window" reason they log names it. It is RESOLVER_WINDOW_DAYS (14).
+ *
+ * Test: `isFreshPublishedDate` cases in automated-ingestion.freshness.test.ts;
+ * `tests/unit/staleness-window-575.test.ts`.
  */
-export const FRESHNESS_WINDOW_DAYS = 14;
+export const FRESHNESS_WINDOW_DAYS = RESOLVER_WINDOW_DAYS; // #575: one window, not two literals
+
+/**
+ * #575: longest search-result URL the pipeline reads. Node 24+ parses a long query of
+ * parameters without `=` in time growing with the square of its length (2 MB: about 85 s),
+ * and each URL is parsed several times per run. Same limit as a feed link (FEED_LIMITS.linkChars).
+ */
+export const SEARCH_URL_MAX_CHARS = 2048;
 
 /**
  * Minimum word-level Jaccard overlap (normalized titles) for two titles to count
@@ -1315,6 +1326,18 @@ export class AutomatedIngestionService {
 
       // #476: unwrap google.com/url?... redirects to the publisher URL before fetch and dedup.
       // #516: userinfo (`https://press@openai.com/...`) is dropped before any fetch; Tavily Extract refuses it.
+      // #575: an over-long URL is dropped and counted here, before any URL parsing (resolvePublisherUrl is the first).
+      const urlLengthOk = providerResults.filter(
+        (result) => typeof result.url !== "string" || result.url.length <= SEARCH_URL_MAX_CHARS
+      );
+      runCounts.droppedLongUrl = providerResults.length - urlLengthOk.length;
+      if (runCounts.droppedLongUrl > 0) {
+        loggers.api.warn("[AutomatedIngestion] Search results dropped: URL too long", {
+          count: runCounts.droppedLongUrl,
+          maxChars: SEARCH_URL_MAX_CHARS,
+        });
+      }
+      providerResults = urlLengthOk;
       for (const result of providerResults) result.url = stripUserinfo(resolvePublisherUrl(result.url));
       // #476: the gate no longer shares the provider window. A short daily
       // provider window (3) must not narrow the gate below 14; an

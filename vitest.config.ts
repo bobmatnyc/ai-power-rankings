@@ -32,7 +32,8 @@ export default defineConfig({
       LOG_LEVEL: "silent",
     },
     // #516: no unit test reads a real vendor feed.
-    setupFiles: ["tests/unit/setup/no-feed-network.ts"],
+    // #575: no unit test opens a real page connection or DNS query.
+    setupFiles: ["tests/unit/setup/no-feed-network.ts", "tests/unit/setup/no-page-network.ts"],
     // #502: run PGlite's initdb once per run; tests restore the dumped cluster via
     // tests/unit/fixtures/pglite-template.ts instead of paying initdb per database.
     globalSetup: ["tests/unit/setup/pglite-template.global.ts"],

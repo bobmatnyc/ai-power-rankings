@@ -54,6 +54,9 @@ describe("one article, many spellings", () => {
     ["utm_ prefix and param order", "https://a.example/p?b=1&utm_source=x&a=2", "https://a.example/p?a=2&b=1&utm_campaign=y"],
     ["language selector hl, the query form of a locale", "https://blog.google/products/new-gemini-agent?hl=en", "https://blog.google/products/new-gemini-agent"],
     ["gclid and fbclid", "https://a.example/p?gclid=1&fbclid=2", "https://a.example/p"],
+    // #575: `ref` stays a referral parameter off GitHub, and a real region still reads as a locale.
+    ["referral ref off GitHub", "https://a.example/p?ref=newsletter", "https://a.example/p"],
+    ["locale ar-SA", "https://a.example/ar-SA/news/some-post", "https://a.example/news/some-post"],
   ])("same article: %s", (_label, a, b) => {
     expect(sameArticle(a, b)).toBe(true);
   });
@@ -75,6 +78,10 @@ describe("different articles stay different", () => {
     ["a lone locale is a homepage, not stripped", "https://a.example/de", "https://a.example/"],
     ["different path", "https://openai.com/index/gpt-5-6", "https://openai.com/index/gpt-5-7"],
     ["different host, same path", "https://a.example/blog/x-y", "https://b.example/blog/x-y"],
+    // #575: GitHub's `ref` names a branch; `/ar-vr/` is a section ("AR/VR"), not Arabic in region VR.
+    ["GitHub ?ref=main and ?ref=dev", "https://github.com/o/r/blob/x/README.md?ref=main", "https://github.com/o/r/blob/x/README.md?ref=dev"],
+    ["GitHub ?ref= is kept", "https://github.com/o/r/tree/x?ref=main", "https://github.com/o/r/tree/x"],
+    ["ar-vr is a section, not a locale", "https://a.example/ar-vr/headset-news-story", "https://a.example/headset-news-story"],
   ])("different: %s", (_label, a, b) => {
     expect(sameArticle(a, b)).toBe(false);
   });

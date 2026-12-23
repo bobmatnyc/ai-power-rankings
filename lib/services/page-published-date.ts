@@ -43,26 +43,62 @@ const STRUCTURED_PATTERNS: readonly RegExp[] = [
 const TIME_ELEMENT = /<time[^>]*\bdatetime=["']([^"']+)["']/gi;
 const ISO_DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
 
+const MONTH_NAME =
+  /\b(?:january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sept|sep|oct|nov|dec)\b/i;
+const NUMERIC_DATE = /(?<!\d)(?:\d{4}[-/.]\d{1,2}[-/.]\d{1,2}|\d{1,2}[-/.]\d{1,2}[-/.]\d{4})(?!\d)/;
+const FOUR_DIGIT_YEAR = /(?<!\d)\d{4}(?!\d)/g;
+const TIME_OF_DAY = /\d{1,2}:\d{2}(?::\d{2})?/g;
+
+/**
+ * Why: #575 — the JavaScript date parser reads a partial or foreign-language date as January 1
+ * ("2025", "ਅਪ੍ਰੈਲ 2025" and "१६ अप्रैल 2026" all parse), or a year-less one as 2001. A
+ * localised openai.com page was refused at insert with the placeholder 2025-01-01 instead of
+ * its real date.
+ * What: True when `value` states a day, a month and a year: a numeric date (`2026-04-16`,
+ * `16/04/2026`), or an English month name with a four-digit year and a one- or two-digit day.
+ * Test: `tests/unit/page-date-placeholder-575.test.ts`.
+ */
+export function namesFullDate(value: string): boolean {
+  if (NUMERIC_DATE.test(value)) return true;
+  if (!MONTH_NAME.test(value) || value.match(FOUR_DIGIT_YEAR) === null) return false;
+  const rest = value.replace(TIME_OF_DAY, " ").replace(FOUR_DIGIT_YEAR, " ");
+  return /(?<!\d)\d{1,2}(?!\d)/.test(rest);
+}
+
 /**
  * Parses a page date value to an instant, or null. A date with no time of day
  * ("August 7, 2025") is read as UTC midnight so the result does not depend on
- * the host's time zone.
+ * the host's time zone. #575: a value that does not state a full date is null.
  */
 export function parsePageDate(raw: string): Date | null {
   const text = raw.trim();
   if (text === "") return null;
+  if (!namesFullDate(text)) return null; // #575: no January 1 placeholder
   const parsed = new Date(text);
   if (Number.isNaN(parsed.getTime())) return null;
   if (ISO_DATE_ONLY.test(text) || /\d:\d/.test(text)) return parsed;
   return new Date(Date.UTC(parsed.getFullYear(), parsed.getMonth(), parsed.getDate()));
 }
 
-/** See this file's header. Returns null when the page names no usable date. */
-export function extractPagePublishedDate(html: string): PagePublishedDate | null {
+/** #575: a value the date parser accepts that names no full date ("2025"); it parsed as January 1. */
+function isPartialDate(raw: string): boolean {
+  const text = raw.trim();
+  return text !== "" && !namesFullDate(text) && !Number.isNaN(new Date(text).getTime());
+}
+
+/**
+ * See this file's header. Returns null when the page names no usable date.
+ * #575: a page whose only dates are partial ("2025", "ਅਪ੍ਰੈਲ 2025") returns PAGE_DATE_UNAVAILABLE,
+ * like an unreadable page: the probe keeps and counts it, and insert refuses it as unverified.
+ * It is never treated as dateless, so an in-window LLM date cannot pass it as fresh.
+ */
+export function extractPagePublishedDate(html: string): PageDateSignal {
+  let partial = false;
   for (const pattern of STRUCTURED_PATTERNS) {
     const match = pattern.exec(html);
     const date = match ? parsePageDate(match[1]) : null;
     if (date) return { value: date.toISOString(), strength: "structured" };
+    if (match && isPartialDate(match[1])) partial = true;
   }
 
   // #536: several `<time>` elements naming different days are site chrome or
@@ -71,12 +107,16 @@ export function extractPagePublishedDate(html: string): PagePublishedDate | null
   let first: Date | null = null;
   for (const match of html.matchAll(TIME_ELEMENT)) {
     const date = parsePageDate(match[1]);
-    if (!date) continue;
+    if (!date) {
+      if (isPartialDate(match[1])) partial = true;
+      continue;
+    }
     first ??= date;
     days.add(date.toISOString().slice(0, 10));
   }
   if (first && days.size === 1) return { value: first.toISOString(), strength: "time_element" };
-  return null;
+  // #575: a partial page date with <time> elements on different days is still unreadable, not dateless.
+  return partial ? PAGE_DATE_UNAVAILABLE : null;
 }
 
 const MS_PER_DAY = 86_400_000;

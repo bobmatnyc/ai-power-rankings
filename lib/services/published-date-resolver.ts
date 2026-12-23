@@ -17,7 +17,7 @@
  */
 
 import { validatePublishedDate } from "@/lib/types/article-analysis";
-import { PAGE_DATE_UNAVAILABLE, type PageDateSignal } from "./page-published-date"; // #536
+import { namesFullDate, PAGE_DATE_UNAVAILABLE, type PageDateSignal } from "./page-published-date"; // #536, #575
 import type { DiscoveredVia } from "./tavily-search.service";
 
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
@@ -31,10 +31,10 @@ const MS_PER_DAY = 24 * 60 * 60 * 1000;
 export const FUTURE_SKEW_MS = 24 * 60 * 60 * 1000;
 
 /**
- * Freshness window used by the resolver. Mirrors FRESHNESS_WINDOW_DAYS in
- * automated-ingestion.service.ts; kept as its own literal so the insert path
- * does not import the discovery orchestrator (and its search-provider
- * dependencies) just to read one number.
+ * The staleness window, in days. #575: the one definition; FRESHNESS_WINDOW_DAYS in
+ * automated-ingestion.service.ts is this constant, so the gate, the page-date probe and the
+ * insert path cannot disagree. Defined here so the insert path does not import the
+ * discovery orchestrator (and its search-provider dependencies) to read one number.
  */
 export const RESOLVER_WINDOW_DAYS = 14;
 
@@ -89,6 +89,11 @@ export interface ResolvePublishedDateInput {
    * is not gated back down here; RESOLVER_WINDOW_DAYS applies when absent.
    */
   windowDays?: number;
+}
+
+/** #575: `value` unless it is a string that is only a year or a month ("2025"), which parses as January 1. */
+function fullDateOnly<T>(value: T): T | null {
+  return typeof value === "string" && value.trim() !== "" && !namesFullDate(value) ? null : value;
 }
 
 /** Parses to epoch ms, or NaN when the value is missing or unparseable. */
@@ -146,7 +151,10 @@ export function resolveEffectivePublishedDate(
   // #536: only the automated pipeline sets discoveredVia; it never falls back.
   if (input.discoveredVia !== undefined) return resolveAutomatedPublishedDate(input);
 
-  const { articleDate, searchDate, nowMs = Date.now(), windowDays = RESOLVER_WINDOW_DAYS } = input;
+  const { nowMs = Date.now(), windowDays = RESOLVER_WINDOW_DAYS } = input;
+  // #575: a year-only date is never stored, on the manual path either; it is treated as absent.
+  const articleDate = fullDateOnly(input.articleDate);
+  const searchDate = fullDateOnly(input.searchDate);
 
   const articleMs = parseMs(articleDate);
   if (isUsableDate(articleMs, nowMs, windowDays)) {
@@ -197,7 +205,9 @@ function resolveAutomatedPublishedDate(input: ResolvePublishedDateInput): Effect
   const pageMs = pageDate ? parseMs(pageDate.value) : Number.NaN;
   const structuredMs = pageDate?.strength === "structured" ? pageMs : Number.NaN;
   const timeMs = pageDate?.strength === "time_element" ? pageMs : Number.NaN;
-  const decidingMs = [structuredMs, parseMs(articleDate), timeMs].find((ms) => isPastDate(ms, nowMs));
+  // #575: an LLM date that is only a year or a month ("2025") parses as January 1; it is not a date.
+  const llmMs = parseMs(fullDateOnly(articleDate));
+  const decidingMs = [structuredMs, llmMs, timeMs].find((ms) => isPastDate(ms, nowMs));
   if (decidingMs !== undefined) return articleDateInWindow(decidingMs, nowMs, windowDays);
 
   // #536: a search date is never trusted alone; a stale one is stale either way.

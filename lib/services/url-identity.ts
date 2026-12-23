@@ -10,7 +10,8 @@
  * memory missed all of them.
  * What: two URLs are the same article when their `urlIdentityKey` is equal. The
  * key ignores scheme, `www.`, a host alias (`blog.github.com` is `github.blog`), userinfo, fragment, trailing slash, letter case,
- * tracking and referral parameters and a leading locale path segment. A query
+ * tracking and referral parameters (kept on a host that uses one for content, #575) and a
+ * leading locale path segment (a two-letter region must be a real one, #575). A query
  * parameter that is not a tracking parameter (`?id=`, `?p=`) stays in the key.
  * They are also the same article when one post was re-dated and re-localised:
  * equal host, path prefix and long dated slug, DIFFERENT locale prefix, and dates
@@ -72,13 +73,36 @@ const BARE_LANGS: ReadonlySet<string> = new Set(
   "en es fr de pt ja ko zh ru nl pl tr ar sv da fi cs vi th hu ro el nb".split(" ")
 );
 
-const REGION_FORM = /^([a-z]{2,3})[-_](?:[a-z]{2}|\d{3}|hans|hant|latn|cyrl)$/i;
+const REGION_FORM = /^([a-z]{2,3})[-_]([a-z]{2}|\d{3}|hans|hant|latn|cyrl)$/i;
 const BARE_FORM = /^[a-z]{2}$/i;
+
+/**
+ * #575: ISO 3166-1 alpha-2 regions, plus `uk` and `eu` that sites also use. A two-letter part
+ * after the language must be one of these, so `/ar-vr/` (a section) is not read as a locale.
+ */
+const REGIONS: ReadonlySet<string> = new Set(
+  (
+    "ad ae af ag ai al am ao aq ar as at au aw ax az ba bb bd be bf bg bh bi bj bl bm bn bo bq " +
+    "br bs bt bv bw by bz ca cc cd cf cg ch ci ck cl cm cn co cr cu cv cw cx cy cz de dj dk dm " +
+    "do dz ec ee eg eh er es et fi fj fk fm fo fr ga gb gd ge gf gg gh gi gl gm gn gp gq gr gs " +
+    "gt gu gw gy hk hm hn hr ht hu id ie il im in io iq ir is it je jm jo jp ke kg kh ki km kn " +
+    "kp kr kw ky kz la lb lc li lk lr ls lt lu lv ly ma mc md me mf mg mh mk ml mm mn mo mp mq " +
+    "mr ms mt mu mv mw mx my mz na nc ne nf ng ni nl no np nr nu nz om pa pe pf pg ph pk pl pm " +
+    "pn pr ps pt pw py qa re ro rs ru rw sa sb sc sd se sg sh si sj sk sl sm sn so sr ss st sv " +
+    "sx sy sz tc td tf tg th tj tk tl tm tn to tr tt tv tw tz ua ug um us uy uz va vc ve vg vi " +
+    "vn vu wf ws ye yt za zm zw uk eu"
+  ).split(" ")
+);
 
 /** True when `segment` (the first path segment) is a locale prefix. */
 function isLocaleSegment(segment: string): boolean {
   const region = REGION_FORM.exec(segment);
-  if (region) return REGION_FORM_LANGS.has(region[1].toLowerCase());
+  if (region) {
+    const part = region[2].toLowerCase();
+    // #575: a two-letter part must be a real region; `ar-vr` is "AR/VR", not Arabic in region VR.
+    if (part.length === 2 && !REGIONS.has(part)) return false;
+    return REGION_FORM_LANGS.has(region[1].toLowerCase());
+  }
   return BARE_FORM.test(segment) && BARE_LANGS.has(segment.toLowerCase());
 }
 
@@ -94,7 +118,14 @@ const DATED_SLUG_MIN_WORDS = 4;
 const DATED_SLUG_MIN_CHARS = 24;
 const MS_PER_DAY = 86_400_000;
 
-const isTrackingParam = (name: string): boolean => name.startsWith("utm_") || TRACKING_PARAMS.has(name);
+/**
+ * #575: parameters that name content on one host, so they are kept there although TRACKING_PARAMS
+ * drops them elsewhere. GitHub's `?ref=main` and `?ref=dev` are two branches, not one page.
+ */
+const CONTENT_PARAMS_BY_HOST: ReadonlyMap<string, ReadonlySet<string>> = new Map([["github.com", new Set(["ref"])]]);
+
+const isTrackingParam = (name: string, host: string): boolean =>
+  (name.startsWith("utm_") || TRACKING_PARAMS.has(name)) && !CONTENT_PARAMS_BY_HOST.get(host)?.has(name); // #575
 
 /**
  * Why: the pipeline fetched `https://press@openai.com/...`; Tavily Extract answers 400
@@ -145,7 +176,7 @@ function parseIdentity(url: string): ParsedIdentity | null {
     segments = segments.slice(1);
   }
   const kept = [...parsed.searchParams.entries()]
-    .filter(([name]) => !isTrackingParam(name.toLowerCase()))
+    .filter(([name]) => !isTrackingParam(name.toLowerCase(), host))
     .map(([name, value]) => `${name.toLowerCase()}=${value.toLowerCase()}`)
     .sort();
   return { host, locale, segments, query: kept.join("&") };

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ProviderApiError } from "./provider-api-error";
 import { TavilyExtractService } from "./tavily-extract.service";
 
 /**
@@ -108,5 +109,35 @@ describe("TavilyExtractService - invalid URL (#516)", () => {
     await new TavilyExtractService("test-key").extractContent("https://press@openai.com/index/x");
 
     expect(JSON.parse(fetchSpy.mock.calls[0][1]?.body as string).urls).toEqual(["https://openai.com/index/x"]);
+  });
+});
+
+/**
+ * #575: lowercasing the text checks (#516) made a Tavily 402, 429 or 432 whose body names the
+ * "API key" return null, so a billing failure was reported as "no content".
+ */
+describe("TavilyExtractService - provider error naming the API key (#575)", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it.each([402, 429, 432])("throws ProviderApiError for a %i whose text says 'API key'", async (status) => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue({
+      ok: false,
+      status,
+      text: async () => '{"detail":{"error":"This request exceeds your plan\'s limit for this API key."}}',
+    } as unknown as Response);
+
+    const call = new TavilyExtractService("test-key").extractContent("https://news.example/x");
+    const assertion = expect(call).rejects.toSatisfy(
+      (error: unknown) => error instanceof ProviderApiError && error.provider === "tavily" && error.status === status
+    );
+    await vi.runAllTimersAsync();
+    await assertion;
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
   });
 });

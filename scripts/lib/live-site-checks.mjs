@@ -23,7 +23,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 // under plain `node` with no install, so it cannot import that TS module; the unit
 // test compares this list with the TS export and fails on drift.
 const BODY_SUBJECT =
-  String.raw`(?:article(?:'s)? (?:body|text|content)|full (?:text|article)|source (?:article|text)|original article|page content|extracted (?:text|content|page))`;
+  String.raw`(?:article(?:'s)? (?:body|text|content|copy)|(?:article |story )?body copy|full (?:text|article)|source (?:article|text)|original article|page content|extracted (?:text|content|page)|(?:supplied|provided) (?:text|content|page))`;
 const CONSENT_UI = String.raw`(?:cookie|consent)[- ](?:consent |preferences? )?(?:banner|dialog|dialogue|notice|wall|pop-?up|panel|prompt)`;
 
 /** See #521: `[code, pattern]` pairs a title or summary matches when the article body was missing. */
@@ -31,7 +31,7 @@ export const DEGRADED_OUTPUT_PATTERNS = [
   [
     "body_unavailable",
     new RegExp(
-      String.raw`\b${BODY_SUBJECT}\b[^.;:]{0,40}?\b(?:not (?:been )?(?:captured|available|accessible|provided|retrieved|extracted|included|loaded)|unavailable|inaccessible|missing|could not be (?:captured|retrieved|accessed|extracted|loaded))\b`,
+      String.raw`\b${BODY_SUBJECT}\b[^.;:]{0,40}?\b(?:not (?:been )?(?:captured|available|accessible|provided|supplied|retrieved|extracted|included|loaded)|unavailable|inaccessible|missing|could not be (?:captured|retrieved|accessed|extracted|loaded))\b`,
       "i"
     ),
   ],
@@ -40,12 +40,21 @@ export const DEGRADED_OUTPUT_PATTERNS = [
   [
     "body_not_retrieved",
     new RegExp(
-      String.raw`\bno ${BODY_SUBJECT}\b[^.;:]{0,30}?\b(?:available|provided|captured|retrieved|extracted|accessible|returned|included)\b` +
+      String.raw`\bno ${BODY_SUBJECT}\b[^.;:]{0,30}?\b(?:available|provided|supplied|captured|retrieved|extracted|accessible|returned|included)\b` +
+        String.raw`|\bno (?:article |story )?body (?:copy|text)\b` +
         String.raw`|\b(?:unable|failed|could not|couldn't|cannot|can't) (?:to )?(?:access|retrieve|extract|capture|load|read|fetch|obtain)\b[^.;:]{0,15}?\b${BODY_SUBJECT}\b` +
         String.raw`|\b${BODY_SUBJECT}\b[^.;:]{0,20}?\b(?:is|was|were|appears|came back) (?:empty|blank)\b` +
-        String.raw`|\(\s*(?:body|text|content) (?:not (?:captured|available|retrieved|extracted)|unavailable|missing)\b`,
+        String.raw`|\(\s*(?:body|text|content) (?:not (?:captured|available|supplied|retrieved|extracted)|unavailable|missing)\b`,
       "i"
     ),
+  ],
+  // #575: "The supplied text ... contains only site navigation, newsletter prompts and
+  // featured-content teasers" (run b8cc3de5, article c846c5d1) passed every check above. The
+  // subject must be the material the analyzer was given, and the chrome must follow "only" at
+  // once, so news about a pricing page or an editor's menus is not matched.
+  [
+    "page_chrome_only",
+    /\b(?:supplied|provided|extracted|returned|scraped|fetched|source) (?:text|content|page|material)\b[^.;]{0,40}?\b(?:contains|contained|consists of|consisted of|includes|included|shows|showed|offered|has|had|is|was)\b (?:only|nothing but|little more than|mostly) (?:of )?(?:the )?(?:site |page |website )?(?:navigation|menus?|newsletter|sign-?up|subscription prompts|teasers?|related links|footer|boilerplate|site chrome)\b/i,
   ],
   [
     "inferred_from_url",
