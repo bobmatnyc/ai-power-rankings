@@ -141,10 +141,61 @@ export const DEGRADED_OUTPUT_PATTERNS: ReadonlyArray<readonly [string, RegExp]> 
   ],
 ];
 
+// #586: the analyzer's name for the material it was handed. Article prose about scraping and
+// extraction tools says "the scraped content", "the extracted text" or "the full text"; those
+// subjects are left out, so only the analyzer's statement about its own input matches.
+const ANALYZER_INPUT = String.raw`(?:(?:supplied|provided) (?:article |source |page )?(?:text|content|page|material|body|copy)|article(?:'s)? body|(?:article |story )?body copy)`;
+const ONLY = String.raw`(?:only|nothing but|little more than|just)`;
+
+/**
+ * #586: the patterns the rewritten body is checked with. It is a whole article, and the site
+ * covers scraping tools and consent products, so each pattern needs the analyzer's own subject
+ * (`ANALYZER_INPUT`, or "the extracted page" for a consent wall) and an "only"-type quantifier
+ * for chrome or a consent wall. Same codes as `DEGRADED_OUTPUT_PATTERNS`.
+ */
+export const DEGRADED_CONTENT_PATTERNS: ReadonlyArray<readonly [string, RegExp]> = [
+  [
+    "body_unavailable",
+    new RegExp(
+      String.raw`\b${ANALYZER_INPUT}\b[^.;:]{0,40}?\b(?:not (?:been )?(?:captured|available|accessible|provided|supplied|retrieved|extracted|included|loaded)|unavailable|inaccessible|missing|could not be (?:captured|retrieved|accessed|extracted|loaded))\b`,
+      "i"
+    ),
+  ],
+  [
+    "body_not_retrieved",
+    new RegExp(
+      String.raw`\bno ${ANALYZER_INPUT}\b[^.;:]{0,30}?\b(?:available|provided|supplied|captured|retrieved|extracted|accessible|returned|included)\b` +
+        String.raw`|\b(?:unable|failed|could not|couldn't|cannot|can't) (?:to )?(?:access|retrieve|extract|capture|load|read|fetch|obtain)\b[^.;:]{0,15}?\b${ANALYZER_INPUT}\b` +
+        String.raw`|\b${ANALYZER_INPUT}\b[^.;:]{0,20}?\b(?:is|was|were|appears|came back) (?:empty|blank)\b` +
+        String.raw`|\(\s*(?:body|text|content) (?:not (?:captured|available|supplied|retrieved|extracted)|unavailable|missing)\b`,
+      "i"
+    ),
+  ],
+  [
+    "page_chrome_only",
+    new RegExp(
+      String.raw`\b(?:supplied|provided) (?:text|content|page|material)\b[^.;]{0,40}?\b(?:contains|contained|consists of|consisted of|includes|included|shows|showed|offered|has|had|is|was)\b ${ONLY} (?:of )?(?:the )?(?:site |page |website )?(?:navigation|menus?|newsletter|sign-?up|subscription prompts|teasers?|related links|footer|boilerplate|site chrome)\b`,
+      "i"
+    ),
+  ],
+  [
+    "inferred_from_url",
+    /\b(?:inferred|guessed|reconstructed) (?:solely |only |entirely )?from (?:the )?(?:article(?:'s)? |page )?url\b|\bbased (?:solely|only|entirely) on the url\b/i,
+  ],
+  [
+    "consent_dialog",
+    new RegExp(
+      String.raw`\b(?:supplied (?:text|content|page|material)|provided (?:text|content|page|material)|extracted page)\b[^.;]{0,20}?\b(?:is|was|consists of|contains|contained|shows|showed|returned|offered)\b ${ONLY} (?:of )?(?:an? |the )?${CONSENT_UI}\b`,
+      "i"
+    ),
+  ],
+];
+
 /**
  * #521: the checks an analysis title and summary fail as degraded output; empty
  * means neither says the body was missing. #575: `content` (the rewritten body), when
- * given, is checked with the same patterns and reported as `content: <code>`.
+ * given, is checked as well and reported as `content: <code>`; #586: with the narrower
+ * `DEGRADED_CONTENT_PATTERNS`, so article prose about scraping or consent tools passes.
  *
  * Fails closed: a title or summary that is not a non-blank string is itself a
  * failure (`title_missing`, `summary_missing`), never a pass. Other entries are
@@ -168,7 +219,8 @@ export function findDegradedOutput(title: unknown, summary: unknown, content?: u
   // #575: `rewritten_content` is published as the article body, so a "no body" statement there
   // is refused too. It is optional: absent or blank adds no failure.
   if (typeof content === "string" && content.trim() !== "") {
-    for (const [code, pattern] of DEGRADED_OUTPUT_PATTERNS) {
+    for (const [code, pattern] of DEGRADED_CONTENT_PATTERNS) {
+      // #586: the analyzer's statements about its input only, never article prose
       if (pattern.test(content)) failures.push(`content: ${code}`);
     }
   }
