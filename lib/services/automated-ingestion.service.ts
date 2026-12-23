@@ -1326,7 +1326,9 @@ export class AutomatedIngestionService {
 
       // #476: unwrap google.com/url?... redirects to the publisher URL before fetch and dedup.
       // #516: userinfo (`https://press@openai.com/...`) is dropped before any fetch; Tavily Extract refuses it.
-      // #575: an over-long URL is dropped and counted here, before any URL parsing (resolvePublisherUrl is the first).
+      // #575: an over-long URL is dropped and counted here, before any query parse (`searchParams`,
+      // first read by resolvePublisherUrl). #586: the providers already ran `new URL()` on it
+      // (tavily-search, brave-search); that parse is linear, and only the query parse is slow.
       const urlLengthOk = providerResults.filter(
         (result) => typeof result.url !== "string" || result.url.length <= SEARCH_URL_MAX_CHARS
       );

@@ -7,6 +7,8 @@ import { RESOLVER_WINDOW_DAYS, resolveEffectivePublishedDate } from "../../lib/s
  * and the gate and the insert-time resolver each held their own literal 14.
  * What: Pins one window: the gate's constant is the resolver's, it is 14 days (the value kept
  * until the owner decides otherwise), and the insert-time refusal names that value.
+ * #586: a pin, not a regression test. Both literals were already 14 before #575, so this file
+ * passes on that commit too; it fails only if the window or the shared constant changes later.
  * Test: `npx vitest run tests/unit/staleness-window-575.test.ts`.
  */
 

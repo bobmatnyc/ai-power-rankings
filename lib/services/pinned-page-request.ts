@@ -7,7 +7,8 @@
  * What: `requestPinned` sends one GET to `url` with Node's own `http`/`https`. The socket's
  * `lookup` returns `addresses` and never asks DNS, so the connection goes to an address the
  * caller checked. The host name still goes out as the `Host` header and the TLS server name,
- * so certificates are verified against it. Redirects are not followed. A gzip, deflate or br
+ * so certificates are verified against it. Redirects are not followed. #586: a URL's userinfo
+ * (`user:pass@`) is dropped, never sent as Basic auth. A gzip, deflate or br
  * body is decoded. The answer is a web `Response` whose body the caller reads or cancels.
  * Test: `tests/unit/pinned-page-request-575.test.ts`; `tests/unit/public-page-fetch-516.test.ts`.
  */
@@ -80,9 +81,13 @@ export function requestPinned(
 ): Promise<Response> {
   const client = url.protocol === "https:" ? https : http;
   const headers = { "accept-encoding": "gzip, deflate, br", ...init.headers };
+  // #586: Node sends `user:pass@` as `Authorization: Basic`; a redirect target must not choose that.
+  const target = new URL(url.href);
+  target.username = "";
+  target.password = "";
   return new Promise<Response>((resolve, reject) => {
     const request = client.request(
-      url,
+      target,
       { method: "GET", headers, signal: init.signal, lookup: pinnedLookup(addresses), agent: false },
       (response) => {
         const status = response.statusCode ?? 0;

@@ -141,3 +141,36 @@ describe("TavilyExtractService - provider error naming the API key (#575)", () =
     expect(fetchSpy).toHaveBeenCalledTimes(1);
   });
 });
+
+/**
+ * #586: the #575 arm keyed on the text "api key". A 402, 429 or 432 whose body carries "404" or
+ * "invalid url" (a request id, an echoed URL) still returned null and skipped the billing alarm.
+ */
+describe("TavilyExtractService - billing or quota status whose text says 404 (#586)", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it.each([
+    [402, '{"detail":"Payment required","request_id":"req-404a91"}'],
+    [429, '{"detail":"Too many requests for https://news.example/invalid url"}'],
+    [432, '{"detail":"Plan limit reached","request_id":"404-77c1"}'],
+  ])("throws ProviderApiError for a %i, never null", async (status, body) => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue({
+      ok: false,
+      status,
+      text: async () => body,
+    } as unknown as Response);
+
+    const call = new TavilyExtractService("test-key").extractContent("https://news.example/x");
+    const assertion = expect(call).rejects.toSatisfy(
+      (error: unknown) => error instanceof ProviderApiError && error.provider === "tavily" && error.status === status
+    );
+    await vi.runAllTimersAsync();
+    await assertion;
+  });
+});

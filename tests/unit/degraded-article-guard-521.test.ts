@@ -672,6 +672,32 @@ describe("the rewritten body is checked as well (#575 review)", () => {
     expect(saveArticle).not.toHaveBeenCalled();
   });
 
+  // #586: whole articles about scraping and consent tools. Each paragraph matched a title and
+  // summary pattern, and the body check used those patterns, so the article was dropped.
+  const SCRAPING_TOOLS_ARTICLE = [
+    "Firecrawl 2.0 changes how AI agents read the web. The scraped content is mostly boilerplate, " +
+      "so Firecrawl strips it before passing pages to the model.",
+    "Without JavaScript rendering, the extracted text contains only navigation menus and footer links, " +
+      "which is why the team added a headless browser mode.",
+    "Crawl4AI falls back to page metadata when the full text is not available behind a paywall.",
+    "Jina Reader now reports the 3% of pages where it is unable to retrieve the article text.",
+  ].join("\n\n");
+  const CONSENT_PRODUCT_ARTICLE = [
+    "Cookiebot ships an AI assistant that writes consent banners for developers.",
+    "On first load the page shows a cookie consent banner only to EU visitors, and the banner text is " +
+      "drafted by the model from the site's tracker list.",
+    "Usercentrics says the consent content is now a cookie consent dialog with one button per vendor.",
+  ].join("\n\n");
+
+  it.each([
+    ["an article about scraping tools", "Firecrawl 2.0 adds a headless browser mode", SCRAPING_TOOLS_ARTICLE],
+    ["an article about a consent product", "Cookiebot adds an AI consent-banner writer", CONSENT_PRODUCT_ARTICLE],
+  ])("publishes %s (#586)", async (_label, title, body) => {
+    expect(findDegradedOutput(title, CLEAN_SUMMARY, body)).toEqual([]);
+    const { analyzer } = analyzerReturning(analysisResult(title, CLEAN_SUMMARY, body));
+    await expect(analyzer.analyzeContent("body", { url: CANDIDATE_URL })).resolves.toMatchObject({ title });
+  });
+
   it("passes a clean body, and an analysis with no rewritten body", async () => {
     expect(findDegradedOutput(CLEAN_TITLE, CLEAN_SUMMARY, CONSENT_NEWS_SUMMARY)).toEqual([]);
     expect(findDegradedOutput(CLEAN_TITLE, CLEAN_SUMMARY, undefined)).toEqual([]);
