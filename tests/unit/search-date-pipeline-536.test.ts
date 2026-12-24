@@ -76,6 +76,7 @@ function ingestWithArticleDate(articleDate: string | undefined) {
   return vi.fn(async (input: IngestInput) => {
     const resolved = resolveEffectivePublishedDate({
       articleDate,
+      articleDateOnPage: articleDate !== undefined, // #588: the fixture page states the LLM date
       searchDate: input.metadata.publishedDate,
       discoveredVia: input.metadata.discoveredVia,
       discoveredAt: input.metadata.discoveredAt,

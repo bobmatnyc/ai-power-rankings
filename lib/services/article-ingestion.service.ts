@@ -39,8 +39,9 @@ import {
   extractPagePublishedDate,
   PAGE_DATE_UNAVAILABLE,
   type PageDateSignal,
+  pageStatesDate,
   parsePageDate,
-} from "./page-published-date"; // #536
+} from "./page-published-date"; // #536, #588
 import { mapToolMentionsToCatalogue, type ToolMappingReport } from "./tool-mention-catalogue"; // #187
 
 // Validation schemas
@@ -1305,6 +1306,8 @@ export class ArticleIngestionService {
         author: input.metadata?.author,
         links: extractedLinks,
       });
+      // #588: the LLM date counts only when the text it read states that day; else it is a placeholder.
+      const articleDateOnPage = pageStatesDate(content, analysis.published_date);
 
       // Step 3: Get current state for comparison
       const { currentRankings, existingTools, existingCompanies } = await this.getCurrentState(
@@ -1392,6 +1395,7 @@ export class ArticleIngestionService {
               company_mentions: analysis.company_mentions,
               published_date: analysis.published_date,
               page_published_date: pageDate, // #536: read by the resolver in ArticleDatabaseService
+              article_date_on_page: articleDateOnPage, // #588: read by the resolver in ArticleDatabaseService
             },
             // Intentionally omit predictedChanges/newTools/newCompanies here.
             // ArticleDatabaseService recomputes them against the FULL tools table

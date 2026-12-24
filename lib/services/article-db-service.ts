@@ -82,6 +82,8 @@ export class ArticleDatabaseService {
       let content: string;
       let sourceUrl: string | undefined;
       let analysis: any; // Keep as any for compatibility with existing RankingsCalculator // Will be assigned based on input type
+      // #588: whether the page text states the LLM date; set only by the automated (preprocessed) path.
+      let articleDateOnPage: boolean | undefined;
 
       // Handle preprocessed data (skip extraction and AI analysis)
       if (input.type === "preprocessed") {
@@ -93,6 +95,8 @@ export class ArticleDatabaseService {
         analysis = input.preprocessedData.article || input.preprocessedData;
         content = analysis.content || analysis.rewritten_excerpt || "";
         sourceUrl = analysis.sourceUrl || analysis.url;
+        // #588: content here is the LLM rewrite, so the check ran upstream on the page text.
+        articleDateOnPage = typeof analysis.article_date_on_page === "boolean" ? analysis.article_date_on_page : undefined;
       } else {
         // Normal flow for other types
         switch (input.type) {
@@ -272,6 +276,7 @@ export class ArticleDatabaseService {
         // runs here, after extraction and analysis, where both signals exist.
         const effectivePublishedDate = resolveEffectivePublishedDate({
           articleDate: analysis.published_date,
+          articleDateOnPage, // #588: a placeholder LLM date is not a date
           searchDate: input.metadata?.publishedDate,
           // #536: the fetched page's own date; confirms or refutes the search date.
           pageDate: analysis.page_published_date ?? null,

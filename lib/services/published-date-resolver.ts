@@ -73,6 +73,12 @@ export class PublishedDateRejectedError extends Error {
 export interface ResolvePublishedDateInput {
   /** `analysis.published_date` — read by the LLM out of the article text. */
   articleDate?: string | null;
+  /**
+   * #588: whether the page text the LLM read states `articleDate`'s day (`pageStatesDate`).
+   * Read on the automated path only, which needs `true` for the LLM date to count; the manual
+   * path ignores it.
+   */
+  articleDateOnPage?: boolean;
   /** `metadata.publishedDate` — the search provider's self-reported date. */
   searchDate?: string | null;
   /** #536: the fetched page's own date; null when it names none, PAGE_DATE_UNAVAILABLE when unread. */
@@ -194,7 +200,10 @@ export function resolveEffectivePublishedDate(
  *   2. The article's own date decides: a `structured` page date, else the LLM
  *      date, else a `time_element` page date, taking the first that is not
  *      more than FUTURE_SKEW_MS ahead. Inside the window it wins as `article`;
- *      outside it throws `stale_article_date`.
+ *      outside it throws `stale_article_date`. #588: the LLM date counts only
+ *      when the page text states it (`articleDateOnPage === true`); an LLM date
+ *      that is partial or not on the page, with no page date deciding, throws
+ *      `unverified_search_date` — it is never judged, logged or dropped as absent.
  *   3. No article date: a stale past search date throws `stale_article_date`;
  *      any other search date (in window or forward-dated) throws
  *      `unverified_search_date`.
@@ -219,9 +228,18 @@ function resolveAutomatedPublishedDate(input: ResolvePublishedDateInput): Effect
   const structuredMs = pageDate?.strength === "structured" ? pageMs : Number.NaN;
   const timeMs = pageDate?.strength === "time_element" ? pageMs : Number.NaN;
   // #575: an LLM date that is only a year or a month ("2025") parses as January 1; it is not a date.
-  const llmMs = parseMs(fullDateOnly(articleDate));
+  const llmDate = fullDateOnly(articleDate);
+  // #588: an LLM date the page text does not state (e.g. a placeholder 2025-01-01) is not a date.
+  const llmOnPage = llmDate !== null && llmDate !== undefined && input.articleDateOnPage === true;
+  const llmMs = llmOnPage ? parseMs(llmDate) : Number.NaN;
   const decidingMs = [structuredMs, llmMs, timeMs].find((ms) => isPastDate(ms, nowMs));
   if (decidingMs !== undefined) return articleDateInWindow(decidingMs, nowMs, windowDays);
+
+  // #588: an unsupported LLM date makes the date unknown, not absent; absent would let a
+  // dateless recency candidate take the run clock and insert as fresh.
+  if (typeof articleDate === "string" && articleDate.trim() !== "" && !llmOnPage) {
+    throw new PublishedDateRejectedError("unverified_search_date", null, "article date not stated on the page");
+  }
 
   // #536: a search date is never trusted alone; a stale one is stale either way.
   const searchMs = parseMs(searchDate);

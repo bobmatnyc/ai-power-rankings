@@ -38,6 +38,7 @@ describe("resolveEffectivePublishedDate (#132)", () => {
 
     const resolved = resolveEffectivePublishedDate({
       articleDate,
+      articleDateOnPage: true, // #588: the page states it
       searchDate: daysBefore(14 + 0.001),
       discoveredVia: "recency",
       discoveredAt: NOW,
@@ -106,6 +107,7 @@ describe("resolveEffectivePublishedDate (#132)", () => {
 
     const resolved = resolveEffectivePublishedDate({
       articleDate,
+      articleDateOnPage: true, // #588: the page states it
       searchDate: daysBefore(4),
       discoveredVia: "window",
       nowMs: NOW,
@@ -120,6 +122,7 @@ describe("resolveEffectivePublishedDate (#132)", () => {
     expect(() =>
       resolveEffectivePublishedDate({
         articleDate: daysBefore(40),
+        articleDateOnPage: true, // #588: the page states it
         searchDate: daysBefore(30),
         discoveredVia: "recency",
         discoveredAt: NOW,
@@ -166,6 +169,7 @@ describe("resolveEffectivePublishedDate (#132)", () => {
     expect(() =>
       resolveEffectivePublishedDate({
         articleDate: daysBefore(40),
+        articleDateOnPage: true, // #588: the page states it
         searchDate: daysBefore(30),
         discoveredVia: "window",
         discoveredAt: NOW,
@@ -204,6 +208,7 @@ describe("resolveEffectivePublishedDate (#132)", () => {
 
     const resolved = resolveEffectivePublishedDate({
       articleDate,
+      articleDateOnPage: true, // #588: the page states it
       searchDate: daysBefore(2),
       discoveredVia: "window",
       nowMs: NOW,

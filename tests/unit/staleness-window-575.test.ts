@@ -24,7 +24,7 @@ describe("one staleness window (#575)", () => {
   it("names that window in the insert-time refusal, one day past it", () => {
     const articleDate = new Date(NOW - (FRESHNESS_WINDOW_DAYS + 1) * DAY_MS).toISOString().slice(0, 10);
     expect(() =>
-      resolveEffectivePublishedDate({ articleDate, pageDate: null, discoveredVia: "window", nowMs: NOW })
+      resolveEffectivePublishedDate({ articleDate, articleDateOnPage: true, pageDate: null, discoveredVia: "window", nowMs: NOW })
     ).toThrow(`article date outside ${FRESHNESS_WINDOW_DAYS}d window`);
   });
 });
