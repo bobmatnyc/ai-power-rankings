@@ -42,7 +42,8 @@ export const RESOLVER_WINDOW_DAYS = 14;
 export type PublishedDateSource = "article" | "search" | "discovery" | "fallback";
 
 export interface EffectivePublishedDate {
-  date: Date;
+  /** #588: null only on the manual path, when no date is stated; the article is stored with no published date. */
+  date: Date | null;
   source: PublishedDateSource;
 }
 
@@ -185,6 +186,10 @@ export function resolveEffectivePublishedDate(
   if (isUsableDate(searchMs, nowMs, windowDays)) {
     return { date: new Date(searchMs), source: "search" };
   }
+
+  // #588: main stored the unstated LLM date here (e.g. a placeholder 2025-01-01); dropping it must
+  // not store today either, so with no parseable search date the published date is unknown (null).
+  if (input.articleDateOnPage === false && Number.isNaN(searchMs)) return { date: null, source: "fallback" };
 
   return { date: validatePublishedDate(searchDate || articleDate), source: "fallback" };
 }

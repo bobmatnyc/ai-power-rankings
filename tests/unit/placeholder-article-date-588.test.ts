@@ -145,10 +145,39 @@ describe("an LLM date the page does not state is unknown (#588)", () => {
     ).toEqual({ date: new Date("2026-12-20"), source: "article" });
   });
 
-  it("does not store an unstated LLM date on the manual path", () => {
-    const resolved = resolveEffectivePublishedDate({ articleDate: "2025-01-01", articleDateOnPage: false, nowMs: NOW });
-    expect(resolved.source).toBe("fallback");
-    expect(resolved.date.getUTCFullYear()).toBeGreaterThan(2025);
+});
+
+/** #588 review: a manual ingest through ArticleDatabaseService; returns the row handed to createArticle. */
+async function manualInsert(text: string, publishedDate: string, metadata?: Record<string, unknown>) {
+  const service = new ArticleDatabaseService();
+  Object.defineProperty(service, "aiAnalyzer", { value: { analyzeContent: async () => analysis(publishedDate) } });
+  await service.ingestArticle({ type: "text", input: text, metadata, dryRun: false }).catch(() => undefined);
+  expect(createArticle).toHaveBeenCalledTimes(1);
+  return createArticle.mock.calls[0][0] as { publishedDate: Date | null };
+}
+
+describe("the manual path stores no fabricated date (#588 review)", () => {
+  // On 899e504 the unstated LLM date was dropped and the fallback stamped today's date.
+  it.each(["2025-01-01", "2024-06-30"])("stores no published date for an unstated LLM date %j, not today", async (date) => {
+    const row = await manualInsert(PROSE, date);
+    expect(row.publishedDate).toBeNull();
+  });
+
+  it("returns a null date from the resolver, not today or January 1", () => {
+    expect(resolveEffectivePublishedDate({ articleDate: "2025-01-01", articleDateOnPage: false, nowMs: NOW })).toEqual({
+      date: null,
+      source: "fallback",
+    });
+  });
+
+  it("keeps an old date the page states, as on main", async () => {
+    const row = await manualInsert(`Posted June 30, 2024. ${PROSE}`, "2024-06-30");
+    expect(row.publishedDate?.toISOString()).toBe("2024-06-30T00:00:00.000Z");
+  });
+
+  it("keeps the search date when the LLM date is unstated, as on main", async () => {
+    const row = await manualInsert(PROSE, "2025-01-01", { publishedDate: "2024-03-01T00:00:00.000Z" });
+    expect(row.publishedDate?.toISOString()).toBe("2024-03-01T00:00:00.000Z");
   });
 });
 

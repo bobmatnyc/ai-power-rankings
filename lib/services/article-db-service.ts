@@ -361,7 +361,7 @@ export class ArticleDatabaseService {
           // inferable from the run row.
           debugInfo: {
             publishedDateSource: effectivePublishedDate.source,
-            effectivePublishedDate: effectivePublishedDate.date.toISOString(),
+            effectivePublishedDate: effectivePublishedDate.date?.toISOString() ?? null, // #588: null = unknown
             searchPublishedDate: input.metadata?.publishedDate ?? null,
             articlePublishedDate: analysis.published_date ?? null,
             articleDateOnPage: articleDateOnPage ?? null, // #588
