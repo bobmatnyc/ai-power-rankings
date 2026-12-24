@@ -34,6 +34,7 @@ import {
 import { createDeleteRevertStore, revertArticleAndSoftDelete } from "./article-delete-revert";
 import { previewPublishedDate, resolveEffectivePublishedDate } from "./published-date-resolver"; // #586
 import { INSERT_PAGE_FETCH_MAX_BYTES } from "./public-page-fetch"; // #575
+import { pageStatesDate } from "./page-published-date"; // #588
 import {
   AIAnalyzer,
   type ArticleIngestionInput,
@@ -82,6 +83,8 @@ export class ArticleDatabaseService {
       let content: string;
       let sourceUrl: string | undefined;
       let analysis: any; // Keep as any for compatibility with existing RankingsCalculator // Will be assigned based on input type
+      // #588: whether the page text states the LLM date; undefined when no page text is at hand.
+      let articleDateOnPage: boolean | undefined;
 
       // Handle preprocessed data (skip extraction and AI analysis)
       if (input.type === "preprocessed") {
@@ -93,6 +96,8 @@ export class ArticleDatabaseService {
         analysis = input.preprocessedData.article || input.preprocessedData;
         content = analysis.content || analysis.rewritten_excerpt || "";
         sourceUrl = analysis.sourceUrl || analysis.url;
+        // #588: content here is the LLM rewrite, so the check ran upstream on the page text.
+        articleDateOnPage = typeof analysis.article_date_on_page === "boolean" ? analysis.article_date_on_page : undefined;
       } else {
         // Normal flow for other types
         switch (input.type) {
@@ -126,6 +131,7 @@ export class ArticleDatabaseService {
           fileName: input.fileName,
           author: input.metadata?.author,
         });
+        articleDateOnPage = pageStatesDate(content, analysis.published_date); // #588
       }
 
       // Step 3: Get current state from database
@@ -188,7 +194,10 @@ export class ArticleDatabaseService {
             companyMentions: analysis.company_mentions,
             author: input.metadata?.author,
             // #586: a year-only date previews as unknown, not January 1
-            publishedDate: previewPublishedDate(input.metadata?.publishedDate, analysis.published_date),
+            publishedDate: previewPublishedDate(
+              input.metadata?.publishedDate,
+              articleDateOnPage === false ? null : analysis.published_date // #588
+            ),
           },
           predictedChanges,
           newTools,
@@ -272,6 +281,7 @@ export class ArticleDatabaseService {
         // runs here, after extraction and analysis, where both signals exist.
         const effectivePublishedDate = resolveEffectivePublishedDate({
           articleDate: analysis.published_date,
+          articleDateOnPage, // #588: a placeholder LLM date is not a date
           searchDate: input.metadata?.publishedDate,
           // #536: the fetched page's own date; confirms or refutes the search date.
           pageDate: analysis.page_published_date ?? null,
@@ -354,6 +364,7 @@ export class ArticleDatabaseService {
             effectivePublishedDate: effectivePublishedDate.date.toISOString(),
             searchPublishedDate: input.metadata?.publishedDate ?? null,
             articlePublishedDate: analysis.published_date ?? null,
+            articleDateOnPage: articleDateOnPage ?? null, // #588
             discoveredVia: input.metadata?.discoveredVia ?? null,
           },
         });

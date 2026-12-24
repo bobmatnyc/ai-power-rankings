@@ -141,3 +141,43 @@ export function stalePageDate(signal: PageDateSignal, nowMs: number, windowDays:
   if (ageMs < -FUTURE_SKEW_MS) return null;
   return ageMs > windowDays * MS_PER_DAY ? signal.value : null;
 }
+
+const MONTH_WORD =
+  "(january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sept|sep|oct|nov|dec)";
+const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+const TEXT_YMD = /(?<!\d)(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})(?!\d)/g;
+const TEXT_DMY = /(?<!\d)(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})(?!\d)/g;
+const TEXT_MONTH_DAY_YEAR = new RegExp(`\\b${MONTH_WORD}\\.?\\s+(\\d{1,2})(?:st|nd|rd|th)?,?\\s+(\\d{4})(?!\\d)`, "gi");
+const TEXT_DAY_MONTH_YEAR = new RegExp(`(?<!\\d)(\\d{1,2})(?:st|nd|rd|th)?\\.?\\s+(?:of\\s+)?${MONTH_WORD}\\.?,?\\s+(\\d{4})(?!\\d)`, "gi");
+
+const dayKey = (year: number | string, month: number | string, day: number | string) =>
+  `${Number(year)}-${Number(month)}-${Number(day)}`;
+const monthNumber = (word: string) => MONTHS.indexOf(word.slice(0, 3).toLowerCase()) + 1;
+
+/** #588: every calendar day `text` states in full, as `y-m-d` keys; D/M/Y and M/D/Y are both kept. */
+function daysStatedIn(text: string): Set<string> {
+  const days = new Set<string>();
+  for (const [, y, m, d] of text.matchAll(TEXT_YMD)) days.add(dayKey(y, m, d));
+  for (const [, a, b, y] of text.matchAll(TEXT_DMY)) days.add(dayKey(y, a, b)).add(dayKey(y, b, a));
+  for (const [, month, d, y] of text.matchAll(TEXT_MONTH_DAY_YEAR)) days.add(dayKey(y, monthNumber(month), d));
+  for (const [, d, month, y] of text.matchAll(TEXT_DAY_MONTH_YEAR)) days.add(dayKey(y, monthNumber(month), d));
+  return days;
+}
+
+/**
+ * Why: #588 — run f407d63f refused academy.claude.com/courses/claude-code-101 as stale with
+ * `articleDate=2025-01-01`. The page states no date; the analysis prompt asks the LLM for
+ * `YYYY-MM-DD`, and it filled the field with a placeholder full date the page never names.
+ * What: True when `text` (the page text the LLM read) states the same calendar day as
+ * `articleDate` — numerically (`2026-12-20`, `20/12/2026`) or with an English month name
+ * (`December 20, 2026`, `20 Dec 2026`). A partial or unparseable `articleDate` is false.
+ * Test: `tests/unit/placeholder-article-date-588.test.ts`.
+ */
+export function pageStatesDate(text: string, articleDate: string | null | undefined): boolean {
+  if (!articleDate) return false;
+  const iso = /^(\d{4})-(\d{2})-(\d{2})/.exec(articleDate.trim());
+  if (iso) return daysStatedIn(text).has(dayKey(iso[1], iso[2], iso[3]));
+  const parsed = parsePageDate(articleDate);
+  if (!parsed) return false;
+  return daysStatedIn(text).has(dayKey(parsed.getUTCFullYear(), parsed.getUTCMonth() + 1, parsed.getUTCDate()));
+}
