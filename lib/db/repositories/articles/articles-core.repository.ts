@@ -176,8 +176,7 @@ export class ArticlesCoreRepository {
       status: validateAndSanitize(article.status || "active", "status", 20) as string,
 
       // Ensure timestamps are properly formatted
-      // #588: an explicit null is an unknown published date; only an omitted one defaults to now.
-      publishedDate: article.publishedDate === undefined ? new Date() : article.publishedDate,
+      publishedDate: article.publishedDate || new Date(),
       ingestedAt: article.ingestedAt || new Date(),
       processedAt: article.processedAt || null,
       createdAt: new Date(),

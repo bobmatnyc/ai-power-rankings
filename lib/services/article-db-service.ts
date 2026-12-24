@@ -34,7 +34,6 @@ import {
 import { createDeleteRevertStore, revertArticleAndSoftDelete } from "./article-delete-revert";
 import { previewPublishedDate, resolveEffectivePublishedDate } from "./published-date-resolver"; // #586
 import { INSERT_PAGE_FETCH_MAX_BYTES } from "./public-page-fetch"; // #575
-import { pageStatesDate } from "./page-published-date"; // #588
 import {
   AIAnalyzer,
   type ArticleIngestionInput,
@@ -83,7 +82,7 @@ export class ArticleDatabaseService {
       let content: string;
       let sourceUrl: string | undefined;
       let analysis: any; // Keep as any for compatibility with existing RankingsCalculator // Will be assigned based on input type
-      // #588: whether the page text states the LLM date; undefined when no page text is at hand.
+      // #588: whether the page text states the LLM date; set only by the automated (preprocessed) path.
       let articleDateOnPage: boolean | undefined;
 
       // Handle preprocessed data (skip extraction and AI analysis)
@@ -131,7 +130,6 @@ export class ArticleDatabaseService {
           fileName: input.fileName,
           author: input.metadata?.author,
         });
-        articleDateOnPage = pageStatesDate(content, analysis.published_date); // #588
       }
 
       // Step 3: Get current state from database
@@ -194,10 +192,7 @@ export class ArticleDatabaseService {
             companyMentions: analysis.company_mentions,
             author: input.metadata?.author,
             // #586: a year-only date previews as unknown, not January 1
-            publishedDate: previewPublishedDate(
-              input.metadata?.publishedDate,
-              articleDateOnPage === false ? null : analysis.published_date // #588
-            ),
+            publishedDate: previewPublishedDate(input.metadata?.publishedDate, analysis.published_date),
           },
           predictedChanges,
           newTools,
@@ -361,10 +356,9 @@ export class ArticleDatabaseService {
           // inferable from the run row.
           debugInfo: {
             publishedDateSource: effectivePublishedDate.source,
-            effectivePublishedDate: effectivePublishedDate.date?.toISOString() ?? null, // #588: null = unknown
+            effectivePublishedDate: effectivePublishedDate.date.toISOString(),
             searchPublishedDate: input.metadata?.publishedDate ?? null,
             articlePublishedDate: analysis.published_date ?? null,
-            articleDateOnPage: articleDateOnPage ?? null, // #588
             discoveredVia: input.metadata?.discoveredVia ?? null,
           },
         });

@@ -60,8 +60,6 @@ function databaseService(publishedDate: string | null): ArticleDatabaseService {
 }
 
 type Preview = { article: { publishedDate?: Date } };
-// #588: a full analyzer date previews only when the text it read states that day.
-const DATED_BODY = "Published December 1, 2026. body";
 
 beforeEach(() => {
   vi.stubEnv("OPENROUTER_API_KEY", "test-key"); // the analyzer is replaced; nothing calls OpenRouter
@@ -83,7 +81,7 @@ describe("dry-run preview date (#586)", () => {
   );
 
   it("ArticleIngestionService still previews a full date", async () => {
-    const result = (await ingestionService("2026-12-01").ingestArticle({ type: "text", input: DATED_BODY, dryRun: true })) as Preview;
+    const result = (await ingestionService("2026-12-01").ingestArticle({ type: "text", input: "body", dryRun: true })) as Preview;
     expect(result.article.publishedDate?.toISOString()).toBe("2026-12-01T00:00:00.000Z");
   });
 
@@ -95,7 +93,7 @@ describe("dry-run preview date (#586)", () => {
   it("ArticleDatabaseService skips a year-only search date for a full analyzer date", async () => {
     const result = (await databaseService("2026-12-01").ingestArticle({
       type: "text",
-      input: DATED_BODY,
+      input: "body",
       dryRun: true,
       metadata: { publishedDate: "2025" },
     })) as Preview;
@@ -105,7 +103,7 @@ describe("dry-run preview date (#586)", () => {
   it("ArticleDatabaseService still previews a full search date first", async () => {
     const result = (await databaseService("2026-12-01").ingestArticle({
       type: "text",
-      input: DATED_BODY,
+      input: "body",
       dryRun: true,
       metadata: { publishedDate: "2026-11-30" },
     })) as Preview;

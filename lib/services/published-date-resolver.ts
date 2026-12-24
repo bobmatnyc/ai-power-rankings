@@ -42,8 +42,7 @@ export const RESOLVER_WINDOW_DAYS = 14;
 export type PublishedDateSource = "article" | "search" | "discovery" | "fallback";
 
 export interface EffectivePublishedDate {
-  /** #588: null only on the manual path, when no date is stated; the article is stored with no published date. */
-  date: Date | null;
+  date: Date;
   source: PublishedDateSource;
 }
 
@@ -76,8 +75,8 @@ export interface ResolvePublishedDateInput {
   articleDate?: string | null;
   /**
    * #588: whether the page text the LLM read states `articleDate`'s day (`pageStatesDate`).
-   * `false`: the LLM date is a placeholder and is not a date. An automated candidate needs `true`;
-   * undefined on the manual path keeps the LLM date (a caller with no page text cannot check it).
+   * Read on the automated path only, which needs `true` for the LLM date to count; the manual
+   * path ignores it.
    */
   articleDateOnPage?: boolean;
   /** `metadata.publishedDate` — the search provider's self-reported date. */
@@ -173,8 +172,7 @@ export function resolveEffectivePublishedDate(
 
   const { nowMs = Date.now(), windowDays = RESOLVER_WINDOW_DAYS } = input;
   // #575: a year-only date is never stored, on the manual path either; it is treated as absent.
-  // #588: an LLM date the page text does not state is a placeholder; treated as absent too.
-  const articleDate = input.articleDateOnPage === false ? null : fullDateOnly(input.articleDate);
+  const articleDate = fullDateOnly(input.articleDate);
   const searchDate = fullDateOnly(input.searchDate);
 
   const articleMs = parseMs(articleDate);
@@ -186,10 +184,6 @@ export function resolveEffectivePublishedDate(
   if (isUsableDate(searchMs, nowMs, windowDays)) {
     return { date: new Date(searchMs), source: "search" };
   }
-
-  // #588: main stored the unstated LLM date here (e.g. a placeholder 2025-01-01); dropping it must
-  // not store today either, so with no parseable search date the published date is unknown (null).
-  if (input.articleDateOnPage === false && Number.isNaN(searchMs)) return { date: null, source: "fallback" };
 
   return { date: validatePublishedDate(searchDate || articleDate), source: "fallback" };
 }

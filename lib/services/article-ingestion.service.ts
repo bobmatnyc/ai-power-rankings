@@ -1351,8 +1351,7 @@ export class ArticleIngestionService {
             toolMentions: analysis.tool_mentions,
             companyMentions: analysis.company_mentions,
             author: input.metadata?.author,
-            // #586: no January 1 for "2025"; #588: nor an LLM date the page does not state
-            publishedDate: previewPublishedDate(articleDateOnPage ? analysis.published_date : null),
+            publishedDate: previewPublishedDate(analysis.published_date), // #586: no January 1 for "2025"
           },
           predictedChanges,
           newTools,
