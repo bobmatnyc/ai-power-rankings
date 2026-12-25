@@ -17,6 +17,7 @@ import { cn } from "@/lib/utils";
  *   (c) a monogram of the vendor name, else the tool name, on a colour derived from the slug.
  *   No code path requests a remote image; a website URL is never an image source.
  *   // See D82: the legacy `public/tool-icons` PNGs in (b) are re-sourced or removed in L2.
+ *   // ai-T26: `cursor.png` and `claude-code.png` there are original artwork, not vendor marks.
  * Test: `tests/unit/tool-icon-logos.test.tsx`, `tests/unit/tool-icon-manifest.test.tsx`
  */
 
@@ -75,10 +76,7 @@ export function ToolIcon({ name, slug, logo, size = 48, className, context = "de
   // always gets the monogram; the legacy `logo` prop is for vendors the manifest does not cover.
   const permitted = vendor ? permittedLogoUrl(manifest, vendor.vendor) : null;
   const covered = vendor ? hasManifestEntry(manifest, vendor.vendor) : false;
-  // These two legacy thumbnails show unrelated imagery. Prefer the vendor initials
-  // until a permitted mark is present in the manifest.
-  const mismatched = logo === "/tool-icons/claude-code.png" || logo === "/tool-icons/cursor.png";
-  const legacy = !covered && !mismatched && logo?.startsWith("/") ? logo : null;
+  const legacy = !covered && logo?.startsWith("/") ? logo : null;
   const src = imageError ? null : (permitted ?? legacy);
 
   if (src) {
@@ -98,7 +96,7 @@ export function ToolIcon({ name, slug, logo, size = 48, className, context = "de
     );
   }
 
-  const label = (mismatched ? name : vendor?.vendor_name ?? name ?? "").trim();
+  const label = (vendor?.vendor_name ?? name ?? "").trim();
   if (!label) {
     // No name to abbreviate: the news fallback keeps its glyph, any other context draws nothing.
     return context === "news" ? (
