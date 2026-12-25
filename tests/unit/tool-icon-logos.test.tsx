@@ -4,7 +4,7 @@
  * logo or favicon, and draw a deterministic accessible monogram otherwise.
  * Fixtures use made-up slugs and the reserved `.invalid` TLD.
  */
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import type { ReactNode } from "react";
@@ -33,6 +33,7 @@ function row(tool: Record<string, unknown>) {
 }
 
 const imgSrcs = (c: HTMLElement) => [...c.querySelectorAll("img")].map((i) => i.getAttribute("src") ?? "");
+const imgPaths = (c: HTMLElement) => imgSrcs(c).map((u) => new URL(u, "http://localhost").pathname);
 
 describe("RankingCard logo precedence", () => {
   it("shows the stored logo when both logo and website_url are set", () => {
@@ -93,5 +94,32 @@ describe("monogram", () => {
   it("ignores a logo that is not a local path", () => {
     const { container } = render(<ToolIcon name="Made Up Tool" slug="made-up-tool" logo="https://made-up.invalid/x.png" />);
     expect(imgSrcs(container)).toEqual([]);
+  });
+});
+
+// ai-T26: original artwork replaced the unrelated imagery these two paths used to hold.
+describe.each([
+  ["Cursor", "cursor", "/tool-icons/cursor.png", "Anysphere"],
+  ["Claude Code", "claude-code", "/tool-icons/claude-code.png", "Anthropic"],
+])("%s icon", (name, slug, logo, vendorName) => {
+  it("renders the stored icon, not a monogram", () => {
+    const { container } = render(<ToolIcon name={name} slug={slug} logo={logo} />);
+    expect(imgPaths(container)).toEqual([logo]);
+    expect(container.querySelector(".aipr-monogram")).toBeNull();
+    expect(existsSync(path.join(root, "public", logo))).toBe(true);
+  });
+
+  it("renders the stored icon through RankingCard", () => {
+    const { container } = render(<RankingCard ranking={row({ name, slug, logo })} showDetails={false} />);
+    expect(imgPaths(container)).toEqual([logo]);
+  });
+
+  it("falls back to the vendor monogram when the image fails to load", () => {
+    const { container } = render(<ToolIcon name={name} slug={slug} logo={logo} />);
+    const img = container.querySelector("img");
+    expect(img).not.toBeNull();
+    fireEvent.error(img!);
+    expect(imgSrcs(container)).toEqual([]);
+    expect(screen.getByRole("img", { name: vendorName }).textContent).toBe("AN");
   });
 });
