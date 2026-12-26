@@ -191,8 +191,8 @@ describe("resolveEffectivePublishedDate (#132)", () => {
     ).toThrow(expect.objectContaining({ reason: "unverified_search_date" }));
   });
 
-  // #536: the fallback still stamps now() for a manual ingest with no date.
-  it("stamps now() through the fallback for a manual ingest with no date", () => {
+  // #590: the fallback once stamped now() for a manual ingest with no date.
+  it("returns no date, never now(), for a manual ingest with no date", () => {
     const resolved = resolveEffectivePublishedDate({
       articleDate: undefined,
       searchDate: undefined,
@@ -200,7 +200,7 @@ describe("resolveEffectivePublishedDate (#132)", () => {
     });
 
     expect(resolved.source).toBe("fallback");
-    expect(Number.isNaN(resolved.date.getTime())).toBe(false);
+    expect(resolved.date).toBeNull();
   });
 
   it("honors a widened window so an operator backfill is not gated back down", () => {
