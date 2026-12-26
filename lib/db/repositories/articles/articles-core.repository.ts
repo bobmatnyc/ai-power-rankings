@@ -4,12 +4,13 @@
  */
 
 import { revalidatePath } from "next/cache";
-import { desc, eq, sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import {
   type Article,
   type NewArticle,
   articles,
 } from "@/lib/db/article-schema";
+import { newestArticleFirst } from "@/lib/db/article-effective-date"; // #590
 import { getDb } from "@/lib/db/connection";
 // #476: shared with the pipeline's pre-score dedupe; the error is typed so callers need not parse text.
 import { canonicalizeUrl, DuplicateSourceUrlError } from "./source-url";
@@ -176,7 +177,7 @@ export class ArticlesCoreRepository {
       status: validateAndSanitize(article.status || "active", "status", 20) as string,
 
       // Ensure timestamps are properly formatted
-      publishedDate: article.publishedDate || new Date(),
+      publishedDate: article.publishedDate ?? null, // #590: an unknown date is stored as null, not as today
       ingestedAt: article.ingestedAt || new Date(),
       processedAt: article.processedAt || null,
       createdAt: new Date(),
@@ -212,7 +213,7 @@ export class ArticlesCoreRepository {
       // Invalidate cache for news feeds when a published article is created
       // Note: revalidatePath requires Next.js request context - wrap in try-catch
       // to prevent failures during cron jobs which don't have this context
-      if (createdArticle.status === "active" && createdArticle.publishedDate) {
+      if (createdArticle.status === "active") { // #590: an undated article is listed too
         try {
           revalidatePath('/api/whats-new', 'layout');
           revalidatePath('/api/news', 'layout');
@@ -313,7 +314,7 @@ export class ArticlesCoreRepository {
       throw new Error("Database connection not available after ensureConnection()");
     }
 
-    let query = this.db.select().from(articles).orderBy(desc(articles.publishedDate));
+    let query = this.db.select().from(articles).orderBy(newestArticleFirst);
 
     if (options?.status) {
       query = query.where(eq(articles.status, options.status)) as typeof query;

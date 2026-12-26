@@ -10,13 +10,13 @@
  * records which signal won so a stale insert is diagnosable after the fact.
  * What: A deterministic precedence over the three available signals — the
  * LLM-extracted article date, the search provider's date, and the run's own
- * discovery time — plus the pre-#132 fallback when none of them qualifies.
- * #536: the fallback serves a manual ingest only; an automated candidate gets
+ * discovery time.
+ * #590: a manual ingest with no stated date and no search date has no date (null).
+ * #536: an automated candidate gets
  * a confirmed article date, the run clock (dateless recency), or a rejection.
  * Pure (clock injected), so it is unit-testable without a database or network.
  */
 
-import { validatePublishedDate } from "@/lib/types/article-analysis";
 import { namesFullDate, PAGE_DATE_UNAVAILABLE, type PageDateSignal } from "./page-published-date"; // #536, #575
 import type { DiscoveredVia } from "./tavily-search.service";
 
@@ -42,7 +42,8 @@ export const RESOLVER_WINDOW_DAYS = 14;
 export type PublishedDateSource = "article" | "search" | "discovery" | "fallback";
 
 export interface EffectivePublishedDate {
-  date: Date;
+  /** #590: null when a manual ingest has no known date; never null on the automated path. */
+  date: Date | null;
   source: PublishedDateSource;
 }
 
@@ -74,9 +75,9 @@ export interface ResolvePublishedDateInput {
   /** `analysis.published_date` — read by the LLM out of the article text. */
   articleDate?: string | null;
   /**
-   * #588: whether the page text the LLM read states `articleDate`'s day (`pageStatesDate`).
-   * Read on the automated path only, which needs `true` for the LLM date to count; the manual
-   * path ignores it.
+   * #588: whether the page text the LLM read states `articleDate`'s day (`pageStatesDate`;
+   * #590: `pageStatesDateInAnyLocale` on the manual path). Both paths need `true` for the LLM
+   * date to count.
    */
   articleDateOnPage?: boolean;
   /** `metadata.publishedDate` — the search provider's self-reported date. */
@@ -149,19 +150,19 @@ function articleDateInWindow(ms: number, nowMs: number, windowDays: number): Eff
 }
 
 /**
- * Why: See this file's header — the pre-#132 `||` made the search provider's
- * date unconditionally authoritative over the article's own text.
- * What: For a manual ingest (no `discoveredVia`), applies three rules in order
- * and returns both the date and which rule won.
- *   1. `article` — the LLM-extracted date, when it parses, is not more than
- *      FUTURE_SKEW_MS in the future, and falls inside the freshness window.
- *   2. `search` — the provider's date, under the same usability test.
- *   3. `fallback` — `validatePublishedDate` over whatever exists, in the
- *      pre-#132 order (search date, then article date).
- * #536: an automated candidate (`discoveredVia` set) never reaches rule 2 or
- * 3; see `resolveAutomatedPublishedDate`. It returns a confirmed in-window
- * article date, or the run clock for a dateless recency candidate, or throws.
+ * Why: See this file's header — the pre-#132 `||` made the search provider's date
+ * unconditionally authoritative over the article's own text. #590: a manual ingest stored the
+ * LLM's date without checking the page, and today's date when there was none.
+ * What: For a manual ingest (no `discoveredVia`), the first of these that is a full date and not
+ * more than FUTURE_SKEW_MS ahead:
+ *   1. The date the page states: its `structured` date, else the LLM date when the page text
+ *      states it (`articleDateOnPage === true`), else its `time_element` date.
+ *   2. The search date supplied with the ingest.
+ * `source` is `article` or `search` inside the freshness window and `fallback` outside it; an
+ * old date is stored, not refused. With neither, `date` is null and `source` is `fallback`.
+ * #536: an automated candidate (`discoveredVia` set) uses `resolveAutomatedPublishedDate`.
  * Test: `resolveEffectivePublishedDate` cases in published-date-resolver.test.ts;
+ * `tests/unit/manual-undated-ingest-590.test.ts`;
  * `tests/unit/search-date-verification-536.test.ts`; `tests/unit/jina-page-date-536.test.ts`.
  */
 export function resolveEffectivePublishedDate(
@@ -171,21 +172,26 @@ export function resolveEffectivePublishedDate(
   if (input.discoveredVia !== undefined) return resolveAutomatedPublishedDate(input);
 
   const { nowMs = Date.now(), windowDays = RESOLVER_WINDOW_DAYS } = input;
-  // #575: a year-only date is never stored, on the manual path either; it is treated as absent.
-  const articleDate = fullDateOnly(input.articleDate);
-  const searchDate = fullDateOnly(input.searchDate);
-
-  const articleMs = parseMs(articleDate);
-  if (isUsableDate(articleMs, nowMs, windowDays)) {
-    return { date: new Date(articleMs), source: "article" };
+  // #536: an unread page has no date of its own.
+  const pageDate = input.pageDate === PAGE_DATE_UNAVAILABLE ? null : input.pageDate;
+  const pageMs = parseMs(pageDate?.value);
+  // #590: an LLM date the page does not state is a guess; #575: a year-only date is not a date.
+  const llmMs = input.articleDateOnPage === true ? parseMs(fullDateOnly(input.articleDate)) : Number.NaN;
+  const statedMs = [
+    pageDate?.strength === "structured" ? pageMs : Number.NaN,
+    llmMs,
+    pageDate?.strength === "time_element" ? pageMs : Number.NaN,
+  ].find((ms) => isPastDate(ms, nowMs));
+  if (statedMs !== undefined) {
+    return { date: new Date(statedMs), source: isUsableDate(statedMs, nowMs, windowDays) ? "article" : "fallback" };
   }
 
-  const searchMs = parseMs(searchDate);
-  if (isUsableDate(searchMs, nowMs, windowDays)) {
-    return { date: new Date(searchMs), source: "search" };
+  const searchMs = parseMs(fullDateOnly(input.searchDate));
+  if (isPastDate(searchMs, nowMs)) {
+    return { date: new Date(searchMs), source: isUsableDate(searchMs, nowMs, windowDays) ? "search" : "fallback" };
   }
 
-  return { date: validatePublishedDate(searchDate || articleDate), source: "fallback" };
+  return { date: null, source: "fallback" }; // #590: unknown stays unknown, never today
 }
 
 /**

@@ -32,6 +32,7 @@ import {
   validateSentimentScore,
 } from "@/lib/types/article-analysis";
 import { createDeleteRevertStore, revertArticleAndSoftDelete } from "./article-delete-revert";
+import { type PageDateSignal, pageStatesDateInAnyLocale } from "./page-published-date"; // #590
 import { previewPublishedDate, resolveEffectivePublishedDate } from "./published-date-resolver"; // #586
 import { INSERT_PAGE_FETCH_MAX_BYTES } from "./public-page-fetch"; // #575
 import {
@@ -82,8 +83,9 @@ export class ArticleDatabaseService {
       let content: string;
       let sourceUrl: string | undefined;
       let analysis: any; // Keep as any for compatibility with existing RankingsCalculator // Will be assigned based on input type
-      // #588: whether the page text states the LLM date; set only by the automated (preprocessed) path.
+      // #588: whether the page text states the LLM date.
       let articleDateOnPage: boolean | undefined;
+      let pageDate: PageDateSignal = null; // #590
 
       // Handle preprocessed data (skip extraction and AI analysis)
       if (input.type === "preprocessed") {
@@ -97,6 +99,7 @@ export class ArticleDatabaseService {
         sourceUrl = analysis.sourceUrl || analysis.url;
         // #588: content here is the LLM rewrite, so the check ran upstream on the page text.
         articleDateOnPage = typeof analysis.article_date_on_page === "boolean" ? analysis.article_date_on_page : undefined;
+        pageDate = analysis.page_published_date ?? null; // #536
       } else {
         // Normal flow for other types
         switch (input.type) {
@@ -108,6 +111,7 @@ export class ArticleDatabaseService {
               maxBytes: INSERT_PAGE_FETCH_MAX_BYTES,
             });
             content = typeof urlResult === 'string' ? urlResult : urlResult.content;
+            pageDate = typeof urlResult === 'string' ? null : (urlResult.pageDate ?? null); // #590
             break;
           case "file":
             if (!input.mimeType || !input.fileName) {
@@ -130,6 +134,8 @@ export class ArticleDatabaseService {
           fileName: input.fileName,
           author: input.metadata?.author,
         });
+        // #590: an LLM date the content does not state is not stored.
+        articleDateOnPage = pageStatesDateInAnyLocale(content, analysis.published_date);
       }
 
       // Step 3: Get current state from database
@@ -279,7 +285,7 @@ export class ArticleDatabaseService {
           articleDateOnPage, // #588: a placeholder LLM date is not a date
           searchDate: input.metadata?.publishedDate,
           // #536: the fetched page's own date; confirms or refutes the search date.
-          pageDate: analysis.page_published_date ?? null,
+          pageDate,
           discoveredVia: input.metadata?.discoveredVia,
           discoveredAt: input.metadata?.discoveredAt,
           // #132: undefined for a manual ingest, where the resolver falls back
@@ -356,7 +362,7 @@ export class ArticleDatabaseService {
           // inferable from the run row.
           debugInfo: {
             publishedDateSource: effectivePublishedDate.source,
-            effectivePublishedDate: effectivePublishedDate.date.toISOString(),
+            effectivePublishedDate: effectivePublishedDate.date?.toISOString() ?? null, // #590
             searchPublishedDate: input.metadata?.publishedDate ?? null,
             articlePublishedDate: analysis.published_date ?? null,
             discoveredVia: input.metadata?.discoveredVia ?? null,

@@ -8,6 +8,7 @@ import {
   type Article,
   articles,
 } from "@/lib/db/article-schema";
+import { newestArticleFirst } from "@/lib/db/article-effective-date"; // #590
 import { getDb } from "@/lib/db/connection";
 import { toolMentionMatches } from "@/lib/db/tool-mention-match"; // #434
 
@@ -39,7 +40,7 @@ export class ArticlesQueryRepository {
       .from(articles)
       // #434: string-form rows (old admin saves) match as well as {tool} objects.
       .where(toolMentionMatches(articles.toolMentions, toolName))
-      .orderBy(desc(articles.publishedDate));
+      .orderBy(newestArticleFirst);
     return result || [];
   }
 
@@ -52,7 +53,7 @@ export class ArticlesQueryRepository {
       ?.select()
       .from(articles)
       .where(sqlTag`${articles.companyMentions} @> ${JSON.stringify([{ company: companyName }])}`)
-      .orderBy(desc(articles.publishedDate));
+      .orderBy(newestArticleFirst);
     return result || [];
   }
 
@@ -64,7 +65,7 @@ export class ArticlesQueryRepository {
       ?.select()
       .from(articles)
       .where(and(eq(articles.status, "active"), sqlTag`${articles.importanceScore} >= ${minScore}`))
-      .orderBy(desc(articles.importanceScore), desc(articles.publishedDate));
+      .orderBy(desc(articles.importanceScore), newestArticleFirst);
     return result || [];
   }
 
@@ -77,7 +78,7 @@ export class ArticlesQueryRepository {
       ?.select()
       .from(articles)
       .where(sqlTag`${articles.tags} && ARRAY[${tags.map((t) => `'${t}'`).join(",")}]::text[]`)
-      .orderBy(desc(articles.publishedDate));
+      .orderBy(newestArticleFirst);
     return result || [];
   }
 
@@ -92,7 +93,7 @@ export class ArticlesQueryRepository {
       .select()
       .from(articles)
       .where(sqlTag`${articles.toolMentions}::jsonb @> ${JSON.stringify([toolId])}::jsonb`)
-      .orderBy(desc(articles.publishedDate));
+      .orderBy(newestArticleFirst);
 
     return result || [];
   }

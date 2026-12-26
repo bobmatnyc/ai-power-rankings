@@ -16,6 +16,8 @@
  * Test: `tests/unit/search-date-verification-536.test.ts`.
  */
 
+import { locales } from "@/i18n/config"; // #590
+
 export type PageDateStrength = "structured" | "time_element";
 
 export interface PagePublishedDate {
@@ -174,10 +176,53 @@ function daysStatedIn(text: string): Set<string> {
  * Test: `tests/unit/placeholder-article-date-588.test.ts`.
  */
 export function pageStatesDate(text: string, articleDate: string | null | undefined): boolean {
-  if (!articleDate) return false;
+  const day = calendarDay(articleDate);
+  return day !== null && daysStatedIn(text).has(dayKey(...day));
+}
+
+/** The `[year, month, day]` `articleDate` names, or null when it names no full date. */
+function calendarDay(articleDate: string | null | undefined): [number, number, number] | null {
+  if (!articleDate) return null;
   const iso = /^(\d{4})-(\d{2})-(\d{2})/.exec(articleDate.trim());
-  if (iso) return daysStatedIn(text).has(dayKey(iso[1], iso[2], iso[3]));
+  if (iso) return [Number(iso[1]), Number(iso[2]), Number(iso[3])];
   const parsed = parsePageDate(articleDate);
-  if (!parsed) return false;
-  return daysStatedIn(text).has(dayKey(parsed.getUTCFullYear(), parsed.getUTCMonth() + 1, parsed.getUTCDate()));
+  return parsed && [parsed.getUTCFullYear(), parsed.getUTCMonth() + 1, parsed.getUTCDate()];
+}
+
+/** The names `month` has next to a day number in every site locale, longest first, regex-safe. */
+function monthNames(year: number, month: number, day: number): string[] {
+  const date = new Date(Date.UTC(year, month - 1, day));
+  const names = new Set<string>();
+  for (const locale of locales) {
+    for (const style of ["long", "short"] as const) {
+      const parts = new Intl.DateTimeFormat(locale, { day: "numeric", month: style, timeZone: "UTC" }).formatToParts(date);
+      const name = parts.find((part) => part.type === "month")?.value.replace(/\.$/, "");
+      if (name && /^\p{L}+$/u.test(name)) names.add(name); // Japanese, Chinese and Korean months are numbers
+    }
+  }
+  return [...names].sort((a, b) => b.length - a.length);
+}
+
+/**
+ * Why: #590 — a manual ingest now stores the LLM date only when the page states it. Refusing the
+ * full dates `pageStatesDate` does not read ("Dec 22,2026", "22 décembre 2026", "2026年12月22日")
+ * would drop dates that were stored before. The automated path keeps `pageStatesDate` (#588).
+ * What: True when `pageStatesDate` is, or when `text` states that day, month and year with a
+ * month name of any site locale, or in the year-month-day form of Japanese, Chinese or Korean.
+ * A date without a year is not a stated date.
+ * Test: `tests/unit/manual-undated-ingest-590.test.ts`.
+ */
+export function pageStatesDateInAnyLocale(text: string, articleDate: string | null | undefined): boolean {
+  if (pageStatesDate(text, articleDate)) return true;
+  const day = calendarDay(articleDate);
+  if (!day) return false;
+  const [y, m, d] = day;
+  const month = `(?:${monthNames(y, m, d).join("|")})`;
+  const dayNumber = `(?<!\\d)0?${d}(?:st|nd|rd|th|er|º)?`;
+  const gap = "[\\s.,/-]+(?:(?:of|de|del)\\s+)?";
+  return [
+    `${dayNumber}${gap}${month}${gap}${y}(?!\\d)`,
+    `(?<!\\p{L})${month}[\\s.,/-]+${dayNumber}[\\s.,/-]+${y}(?!\\d)`,
+    `(?<!\\d)${y}\\s*[年년]\\s*0?${m}\\s*[月월]\\s*0?${d}\\s*[日일]`,
+  ].some((pattern) => new RegExp(pattern, "iu").test(text.normalize("NFC")));
 }

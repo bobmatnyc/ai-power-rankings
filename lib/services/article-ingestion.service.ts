@@ -39,6 +39,7 @@ import {
   extractPagePublishedDate,
   PAGE_DATE_UNAVAILABLE,
   type PageDateSignal,
+  pageStatesDateInAnyLocale, // #590
   pageStatesDate,
   parsePageDate,
 } from "./page-published-date"; // #536, #588
@@ -1307,7 +1308,9 @@ export class ArticleIngestionService {
         links: extractedLinks,
       });
       // #588: the LLM date counts only when the text it read states that day; else it is a placeholder.
-      const articleDateOnPage = pageStatesDate(content, analysis.published_date);
+      // #590: a manual ingest also reads the date forms the automated check does not.
+      const statesDate = input.metadata?.discoveredVia === undefined ? pageStatesDateInAnyLocale : pageStatesDate;
+      const articleDateOnPage = statesDate(content, analysis.published_date);
 
       // Step 3: Get current state for comparison
       const { currentRankings, existingTools, existingCompanies } = await this.getCurrentState(

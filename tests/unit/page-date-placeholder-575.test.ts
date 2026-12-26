@@ -95,11 +95,10 @@ describe("a year-only date is never stored on the manual path (#575 review)", ()
     ["an LLM date", { articleDate: "2025" }],
     ["a search date", { searchDate: "2025" }],
     ["both", { articleDate: "2025", searchDate: "ਅਪ੍ਰੈਲ 2025" }],
-  ])("ignores a year-only %s and falls back to the ingest time, not January 1", (_label, dates) => {
+  ])("ignores a year-only %s and has no date, not January 1", (_label, dates) => {
     const resolved = resolveEffectivePublishedDate({ ...dates, nowMs: NOW });
 
-    // The year-only value parses to some instant in 2025 (January 1, shifted by the host's zone).
-    expect(resolved.date.getUTCFullYear()).toBeGreaterThan(2025);
+    expect(resolved.date).toBeNull(); // #590: once the ingest time
     expect(resolved.source).toBe("fallback");
   });
 

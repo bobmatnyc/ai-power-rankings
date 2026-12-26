@@ -12,6 +12,7 @@
  */
 
 import { and, desc, eq, gte, inArray, or, sql } from "drizzle-orm";
+import { articleDatedSince, newestArticleFirst } from "@/lib/db/article-effective-date"; // #590
 import { getDb } from "@/lib/db/connection";
 import { SummaryRejectedError } from "@/lib/article-summary"; // #180
 import { ArticleBodyRejectedError, assertArticleBody } from "./article-body-guard"; // #477, #476
@@ -105,9 +106,7 @@ export type { IngestionRunType } from "@/lib/db/schema";
  * that article to count as fresh yield.
  *
  * Why: Discovery carries each result's publisher-supplied date straight through
- * to the insert, and `validatePublishedDate` (lib/types/article-analysis.ts:313)
- * accepts any parseable date — it only falls back to now() when the date is
- * missing or unparseable. From ~2026-08-20 every discovered article carried a
+ * to the insert, which accepted any parseable date. From ~2026-08-20 every discovered article carried a
  * date weeks to months old, so runs inserted rows and reported healthy positive
  * `articlesIngested` counts while nothing surfaced in any publishedDate-ordered
  * or publishedDate-filtered view (recent news, sitemap top, or the monthly
@@ -170,10 +169,8 @@ const SAME_EVENT_REASON = "same event";
  * Why: A stale source date must not reach the insert path as healthy yield —
  * see FRESHNESS_WINDOW_DAYS.
  * What: Returns true when `publishedDate` is within FRESHNESS_WINDOW_DAYS before
- * `nowMs`. Missing, empty, and unparseable dates return true because
- * `validatePublishedDate` substitutes now() for exactly those cases, so they
- * genuinely ingest as current — the gate must not reject what downstream treats
- * as fresh. Future-dated articles also return true: publisher clock skew and
+ * `nowMs`. Missing, empty, and unparseable dates return true: they are not
+ * evidence of staleness, and `resolveEffectivePublishedDate` judges the candidate at insert. Future-dated articles also return true: publisher clock skew and
  * timezone rounding are not staleness, and rejecting them would drop real news.
  * Pure (clock injected), so it is unit-testable without a database or network.
  *
@@ -2765,18 +2762,19 @@ export class AutomatedIngestionService {
       // Query articles published in the last N days
       const recentArticles = await db
         // #366: publishedDate feeds the same-event window in isSameEvent().
-        .select({ title: articles.title, publishedDate: articles.publishedDate })
+        .select({ title: articles.title, publishedDate: articles.publishedDate, createdAt: articles.createdAt })
         .from(articles)
-        .where(gte(articles.publishedDate, cutoffDate))
-        .orderBy(desc(articles.publishedDate));
+        .where(articleDatedSince(cutoffDate)) // #590: keeps an undated article, by created_at
+        .orderBy(newestArticleFirst);
 
       loggers.api.info("[AutomatedIngestion] Fetched recent articles", {
         count: recentArticles.length,
       });
 
-      return recentArticles.filter(
-        (a): a is { title: string; publishedDate: Date | null } => a.title !== null
-      );
+      // #590: an undated article is placed in the same-event window by created_at.
+      return recentArticles
+        .filter((a) => a.title !== null)
+        .map((a) => ({ title: a.title, publishedDate: a.publishedDate ?? a.createdAt }));
     } catch (error) {
       loggers.api.error("[AutomatedIngestion] Error fetching recent articles", {
         error: error instanceof Error ? error.message : "Unknown error",
