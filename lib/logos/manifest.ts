@@ -4,11 +4,15 @@
  * Why: a vendor mark may be shown only where its terms allow it. Every file under
  *   `public/logos/` therefore needs a recorded source, terms and hash, and a vendor whose
  *   terms forbid the mark is shown as a monogram with no file (D82). The check must run in
- *   CI, so the rules live in code, not in a review habit.
+ *   CI, so the rules live in code, not in a review habit. The one exception (ai-T26, owner
+ *   decision Dvx, 2026-12-27) is `owner_exceptions`: the official Cursor and Claude Code icons
+ *   are shown by owner decision, not under a vendor grant, so they are never `permitted`.
  * What: `logoManifestSchema` (zod) types `data/logos/manifest.json`; `validateManifest`
  *   returns one message per problem instead of throwing, so the lint reports all of them;
- *   `permittedLogoUrl` maps a vendor to the public URL of its `permitted` file.
- * Test: `tests/unit/logo-lint.test.ts`, `tests/unit/vendor-map.test.ts`.
+ *   `permittedLogoUrl` maps a vendor to the public URL of its `permitted` file;
+ *   `ownerExceptionUrl` maps a tool to the public URL of its owner-exception file.
+ * Test: `tests/unit/logo-lint.test.ts`, `tests/unit/vendor-map.test.ts`,
+ *   `tests/unit/logo-owner-exception.test.tsx`.
  */
 
 import { z } from "zod";
@@ -44,9 +48,30 @@ export const logoEntrySchema = z.object({
 });
 export type LogoEntry = z.infer<typeof logoEntrySchema>;
 
+/** The only tools an owner exception may name (ai-T26, Dvx). A new one needs a new owner decision. */
+export const OWNER_EXCEPTION_TOOLS = ["cursor", "claude-code"] as const;
+
+const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "must be an ISO date (YYYY-MM-DD)");
+const httpsUrl = z.string().regex(/^https:\/\/\S+$/, "must be an https URL");
+
+/** An official icon shown by owner decision, not under a vendor grant. Strict: it takes no `status`. */
+export const ownerExceptionSchema = z.strictObject({
+  tool: z.enum(OWNER_EXCEPTION_TOOLS),
+  /** Repo-relative path under `public/logos/`. */
+  file: nonEmpty,
+  owner_decision_date: isoDate,
+  owner_decision_ref: nonEmpty,
+  source_url: httpsUrl,
+  terms_url: httpsUrl,
+  fetched_at: isoDate,
+  sha256: z.string().regex(/^[0-9a-f]{64}$/, "must be a lower-case hex SHA-256"),
+  note: nonEmpty,
+});
+
 export const logoManifestSchema = z.object({
   version: z.literal(1),
   logos: z.array(logoEntrySchema),
+  owner_exceptions: z.array(ownerExceptionSchema).optional(),
 });
 export type LogoManifest = z.infer<typeof logoManifestSchema>;
 
@@ -56,6 +81,7 @@ export type LogoManifest = z.infer<typeof logoManifestSchema>;
  * Postcondition: an empty array means every entry is well formed, a `monogram` entry has no
  * file and no hash, any other entry has both, every file is a normalised repo-relative path (no `..`, `./` or leading `/`), a `permitted` file is under `public/logos/`, a
  * `reference-only` file is under `data/logos/reference/` (never `public/`), and no path repeats.
+ * An owner exception names an allowed tool once and has every field and a file under `public/logos/`.
  */
 export function validateManifest(raw: unknown): string[] {
   const parsed = logoManifestSchema.safeParse(raw);
@@ -86,6 +112,18 @@ export function validateManifest(raw: unknown): string[] {
       seen.add(entry.file);
     }
   });
+  const tools = new Set<string>();
+  (parsed.data.owner_exceptions ?? []).forEach(({ tool, file }, i) => {
+    const at = `manifest.owner_exceptions[${i}] (${tool})`;
+    if (!file.split("/").every((seg) => LOGO_SEGMENT.test(seg))) {
+      errors.push(`${at}: file ${file} is not a normalised repo-relative path`);
+    }
+    if (!file.startsWith(`${LOGOS_DIR}/`)) errors.push(`${at}: file must be under ${LOGOS_DIR}/`);
+    if (seen.has(file)) errors.push(`${at}: file ${file} is listed twice`);
+    if (tools.has(tool)) errors.push(`${at}: tool is listed twice`);
+    seen.add(file);
+    tools.add(tool);
+  });
   return errors;
 }
 
@@ -93,6 +131,12 @@ export function validateManifest(raw: unknown): string[] {
 export function permittedLogoUrl(manifest: LogoManifest, vendorSlug: string): string | null {
   const entry = manifest.logos.find((e) => e.vendor === vendorSlug && e.status === "permitted" && e.file);
   return entry?.file ? entry.file.replace(/^public/, "") : null;
+}
+
+/** The public URL of the official icon the owner chose to show for this tool, or null (ai-T26). */
+export function ownerExceptionUrl(manifest: LogoManifest, toolSlug: string | undefined): string | null {
+  const entry = manifest.owner_exceptions?.find((e) => e.tool === toolSlug);
+  return entry ? entry.file.replace(/^public/, "") : null;
 }
 
 /** True when the manifest records the vendor at all, whatever the status. */

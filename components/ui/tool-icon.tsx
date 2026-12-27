@@ -4,7 +4,7 @@ import { Newspaper } from "lucide-react";
 import Image from "next/image";
 import { useState } from "react";
 import logoManifestJson from "@/data/logos/manifest.json";
-import { hasManifestEntry, logoManifestSchema, permittedLogoUrl } from "@/lib/logos/manifest";
+import { hasManifestEntry, logoManifestSchema, ownerExceptionUrl, permittedLogoUrl } from "@/lib/logos/manifest";
 import { vendorForTool } from "@/lib/logos/vendor-map";
 import { cn } from "@/lib/utils";
 
@@ -15,10 +15,16 @@ import { cn } from "@/lib/utils";
  *   tool's stored local logo path (a path starting with `/`; legacy, kept until L2; skipped
  *   when the manifest records the vendor with a non-`permitted` status), and
  *   (c) a monogram of the vendor name, else the tool name, on a colour derived from the slug.
+ *   Before all of these, `cursor` and `claude-code` show the official icon recorded under
+ *   `owner_exceptions` in the manifest: an owner decision (ai-T26, Dvx, 2026-12-27), not a vendor
+ *   grant. It is drawn whole, with no rounded corners, and only where the view passes a stored
+ *   `logo`; the tools list and news views pass none and keep the monogram.
  *   No code path requests a remote image; a website URL is never an image source.
  *   // See D82: the legacy `public/tool-icons` PNGs in (b) are re-sourced or removed in L2.
- *   // ai-T26: `cursor.png` and `claude-code.png` there are original artwork, not vendor marks.
- * Test: `tests/unit/tool-icon-logos.test.tsx`, `tests/unit/tool-icon-manifest.test.tsx`
+ *   // ai-T26: `cursor.png` and `claude-code.png` there are original artwork, the fallback
+ *   // when a tool's owner exception is removed.
+ * Test: `tests/unit/tool-icon-logos.test.tsx`, `tests/unit/tool-icon-manifest.test.tsx`,
+ *   `tests/unit/logo-owner-exception.test.tsx`
  */
 
 interface ToolIconProps {
@@ -77,17 +83,18 @@ export function ToolIcon({ name, slug, logo, size = 48, className, context = "de
   const permitted = vendor ? permittedLogoUrl(manifest, vendor.vendor) : null;
   const covered = vendor ? hasManifestEntry(manifest, vendor.vendor) : false;
   const legacy = !covered && logo?.startsWith("/") ? logo : null;
-  const src = imageError ? null : (permitted ?? legacy);
+  const official = logo ? ownerExceptionUrl(manifest, slug) : null; // ai-T26
+  const src = imageError ? null : (official ?? permitted ?? legacy);
 
   if (src) {
     return (
       <div className="relative" style={{ width: size, height: size }}>
         <Image
           src={src}
-          alt={`${vendor?.vendor_name ?? name} logo`}
+          alt={`${official ? name : (vendor?.vendor_name ?? name)} logo`}
           width={size}
           height={size}
-          className={cn("rounded-lg", className)}
+          className={cn(!official && "rounded-lg", className)} // ai-T26: never clip the official artwork
           onError={() => setImageError(true)}
           quality={85}
           unoptimized // local files, already sized
