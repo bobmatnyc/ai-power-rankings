@@ -15,6 +15,8 @@ vi.mock("next/link", () => ({
   default: ({ href, children }: { href: string; children: ReactNode }) => <a href={href}>{children}</a>,
 }));
 vi.mock("../../lib/analytics/track", () => ({ trackEvent: vi.fn() }));
+// No owner exceptions here: these are the icons shown without one (see logo-owner-exception.test.tsx).
+vi.mock("../../data/logos/manifest.json", () => ({ default: { version: 1, logos: [] } }));
 
 import { RankingCard } from "../../components/ranking/ranking-card";
 import { ToolIcon } from "../../components/ui/tool-icon";
@@ -101,7 +103,7 @@ describe("monogram", () => {
 describe.each([
   ["Cursor", "cursor", "/tool-icons/cursor.png", "Anysphere"],
   ["Claude Code", "claude-code", "/tool-icons/claude-code.png", "Anthropic"],
-])("%s icon", (name, slug, logo, vendorName) => {
+])("%s icon without an owner exception", (name, slug, logo, vendorName) => {
   it("renders the stored icon, not a monogram", () => {
     const { container } = render(<ToolIcon name={name} slug={slug} logo={logo} />);
     expect(imgPaths(container)).toEqual([logo]);
