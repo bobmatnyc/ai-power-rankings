@@ -13,11 +13,11 @@
  *   turns the newest `collected_date` at or before the period into fresh / stale.
  *   `assessLedgerShards` (#536) turns the period's collection-ledger rows into a per-shard read.
  *   `freshnessModeFromEnv` maps the cron's opt-in env value to the blocking mode (#95 step 7).
- * Test: `tests/unit/point-in-time-metrics-95.test.ts`
+ * Test: `tests/unit/point-in-time-metrics-95.test.ts`, `tests/unit/metrics-failed-not-zero-95.test.ts`
  */
 
 // #536: the shard counts the coverage check's ledger lines use, so both checks expect the same shards.
-import { COLLECTOR_PARTS, SHARD_COUNTS } from "../metrics-collectors/registry";
+import { COLLECTOR_PARTS, type CollectorPart, NUMERIC_KEYS, SHARD_COUNTS } from "../metrics-collectors/registry";
 // #95: the coverage check's part list, so both checks agree on what a part is.
 import { CHECKED_PARTS } from "./check-report";
 
@@ -69,11 +69,31 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 /**
+ * #95: rows collected before this day may hold an npm downloads 0 that was a failed request; no
+ * stored row says which. From this day on the collector leaves a failed figure out, so 0 is real.
+ */
+const NPM_ZERO_TRUSTED_FROM = "2027-01-01";
+
+/** #95: a copy of one part's leaves, without npm downloads zeros older than NPM_ZERO_TRUSTED_FROM. */
+function trustedLeaves(part: string, leaves: Record<string, unknown>, collectedDate: string): Record<string, unknown> {
+  const kept = { ...leaves };
+  if (part !== "npm" || collectedDate >= NPM_ZERO_TRUSTED_FROM) return kept;
+  for (const key of ["downloads_last_month", "downloads_last_week"]) {
+    const leaf = kept[key];
+    if (isRecord(leaf) && leaf["value"] === 0) delete kept[key];
+  }
+  return kept;
+}
+
+/**
  * PURE: per tool, the newest leaves of each collector key.
  *
  * Postcondition: for each tool and key, the value comes from the row with the greatest
  * `collectedDate` that carries that key, so a collector that missed the newest day keeps
- * its previous reading instead of falling back to live.
+ * its previous reading instead of falling back to live. #95: a numeric figure the newest row
+ * lacks (its request failed) comes from the nearest older row with a usable one, so a failed
+ * figure does not hide the last good value. A trusted stored value, 0 included, is
+ * never replaced.
  */
 export function foldHistoryRows(rows: readonly MetricsHistoryRow[]): Map<string, MetricsHistorySnapshot> {
   const sorted = [...rows].sort((a, b) => (a.collectedDate < b.collectedDate ? 1 : a.collectedDate > b.collectedDate ? -1 : 0));
@@ -81,8 +101,18 @@ export function foldHistoryRows(rows: readonly MetricsHistoryRow[]): Map<string,
   for (const row of sorted) {
     if (!isRecord(row.metrics)) continue;
     let snapshot = byTool.get(row.toolId);
-    for (const [part, leaves] of Object.entries(row.metrics)) {
-      if (!isRecord(leaves) || snapshot?.parts[part]) continue;
+    for (const [part, stored] of Object.entries(row.metrics)) {
+      if (!isRecord(stored)) continue;
+      const leaves = trustedLeaves(part, stored, row.collectedDate);
+      const newer = snapshot?.parts[part] ? snapshot.metrics[part] : undefined;
+      if (snapshot && newer) {
+        // #95: fill only absent figures.
+        for (const key of NUMERIC_KEYS[part as CollectorPart] ?? []) {
+          const leaf = leaves[key];
+          if (!(key in newer) && isRecord(leaf) && typeof leaf["value"] === "number" && !leaf["flags"]) newer[key] = leaf;
+        }
+        continue;
+      }
       if (!snapshot) {
         snapshot = { metrics: {}, collectedDate: row.collectedDate, parts: {} };
         byTool.set(row.toolId, snapshot);

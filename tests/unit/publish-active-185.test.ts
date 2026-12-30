@@ -92,7 +92,7 @@ const COMBINED_DATA = ["h1", "h2", "h3", "h4", "h-tie-b", "h-tie-a", "m1", "m2",
 
 let fake: ReturnType<typeof createFakeRankingsDb>;
 beforeEach(() => {
-  // #95: the cron requests point-in-time metrics from the 2027-01 period; pin a live-scored month.
+  // #95: the cron requests point-in-time metrics from the 2027-02 period; pin a live-scored month.
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date("2026-11-01T09:00:00.000Z"));
   fake = createFakeRankingsDb({

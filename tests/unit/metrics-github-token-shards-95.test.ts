@@ -79,7 +79,7 @@ function stubFetch(handler: (url: string) => Response): Call[] {
 }
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
-const REPO_BODY = { stargazers_count: 7, forks_count: 2, watchers_count: 7, open_issues_count: 1 };
+const REPO_BODY = { stargazers_count: 7, forks_count: 2, watchers_count: 7, open_issues_count: 1, subscribers_count: 1 };
 const RATE_LIMIT = { resources: { core: { remaining: 5000, reset: HOUR_AHEAD, limit: 5000 } } };
 
 /** Answers /rate_limit, then `repo`, `commits` and `contributors` per endpoint. */

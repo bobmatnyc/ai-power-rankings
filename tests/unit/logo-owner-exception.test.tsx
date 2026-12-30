@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * ai-T26: the official Cursor and Claude Code icons, shown by owner decision (Dvx, 2026-12-27).
+ * ai-T26: the official Cursor and Claude Code icons, shown by owner decision of 27 December 2026.
  * The render and lint cases use a fixture manifest, so taking an icon down (deleting its entry and
  * file) needs no edit here; the last block checks whatever the shipped manifest still records.
  */
@@ -32,7 +32,7 @@ const exception = (tool: string, over: Record<string, unknown> = {}) => ({
   tool,
   file: `public/logos/${tool}.png`,
   owner_decision_date: "2026-12-27",
-  owner_decision_ref: "Dvx",
+  owner_decision_ref: "owner decision of 27 December 2026",
   source_url: "https://example.invalid/brand",
   terms_url: "https://example.invalid/terms",
   fetched_at: "2026-12-26",
@@ -103,7 +103,7 @@ describe.each([
     const container = await VIEWS[view]!(name, slug);
     expect(imgPaths(container)).toEqual([`/logos/${slug}.png`]);
     const img = container.querySelector("img")!;
-    expect(img.getAttribute("alt")).toBe(`${name} logo`);
+    expect(img.getAttribute("alt")).toBe(`${name} icon`);
     expect(img.className).not.toMatch(/rounded|object-cover|filter|invert/);
   });
 
@@ -206,7 +206,7 @@ describe("the shipped owner exceptions", () => {
     const shipped = JSON.parse(readFileSync(path.join(repo, "data/logos/manifest.json"), "utf8"));
     for (const e of shipped.owner_exceptions ?? []) {
       expect(sha(readFileSync(path.join(repo, e.file)))).toBe(PINNED[e.tool]);
-      expect([e.owner_decision_date, e.owner_decision_ref, e.fetched_at]).toEqual(["2026-12-27", "Dvx", "2026-12-26"]);
+      expect([e.owner_decision_date, e.owner_decision_ref, e.fetched_at]).toEqual(["2026-12-27", "owner decision of 27 December 2026", "2026-12-26"]);
       expect(e.note).toMatch(/owner decision, not under a vendor grant/);
     }
   });
