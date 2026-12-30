@@ -93,7 +93,10 @@ export class PyPIMetricsCollector {
     const response = await fetchWithRetry(`${this.pypiUrl}/${packageName}/json`, this.signal);
     if (response.status === 404) return null;
     if (!response.ok) throw new Error(`PyPI error: ${response.status} ${response.statusText}`);
-    return (await response.json()) as PyPIPackageInfo;
+    const data = (await response.json()) as PyPIPackageInfo | null;
+    // #95: a 200 without `info` is an incomplete body, not "no package".
+    if (!data?.info) throw new Error("PyPI body has no package info");
+    return data;
   }
 
   /** CLI form of fetchPackageInfo: logs a failure and returns null. */
@@ -117,7 +120,10 @@ export class PyPIMetricsCollector {
     if (response.status === 404) return 0;
     if (!response.ok) throw new Error(`pypistats error: ${response.status} ${response.statusText}`);
     const data = await response.json();
-    return data.data?.last_month || 0;
+    const lastMonth = data?.data?.last_month;
+    // #95: a body without the count is a failure, not 0 downloads.
+    if (typeof lastMonth !== "number" || !Number.isFinite(lastMonth)) throw new Error("pypistats body has no last_month count");
+    return lastMonth;
   }
 
   /** CLI form of fetchDownloadStats: logs a failure and returns 0. */
@@ -176,7 +182,7 @@ export class PyPIMetricsCollector {
   ): Promise<PyPIMetrics | null> {
     console.log(`   Fetching package info...`);
     const packageInfo = await this.fetchPackageInfo(packageName);
-    if (!packageInfo || !packageInfo.info) return null;
+    if (!packageInfo) return null;
     const metrics = this.toMetrics(packageInfo, 0);
     if (match && !this.validatePackageMatch(match.toolName, match.toolSlug, metrics)) return null;
     console.log(`   Fetching download stats...`);
