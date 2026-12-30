@@ -109,7 +109,7 @@ describe("rejected-URL memory (#476)", () => {
   it("skips a URL rejected in a prior run without calling the assessor, and counts it", async () => {
     priorRuns.push(priorRun(2, REJECTED_URL));
     const { service, batchAssess } = setup([
-      candidate("Amazon company page", REJECTED_URL),
+      candidate("Amazon coding company page", REJECTED_URL),
       candidate("Agentic coding tool ships", FRESH_URL),
     ]);
 
@@ -128,7 +128,7 @@ describe("rejected-URL memory (#476)", () => {
 
   it("assesses a URL whose rejection is older than the lookback", async () => {
     priorRuns.push(priorRun(REJECTED_URL_LOOKBACK_DAYS + 1, REJECTED_URL));
-    const { service, batchAssess } = setup([candidate("Amazon company page", REJECTED_URL)]);
+    const { service, batchAssess } = setup([candidate("Amazon coding company page", REJECTED_URL)]);
 
     const result = await service.runDailyDiscovery({ days: 14 });
 
@@ -157,7 +157,7 @@ describe("rejected-URL memory (#476)", () => {
     readFails.value = true;
     priorRuns.push(priorRun(2, REJECTED_URL));
     const { service, batchAssess } = setup([
-      candidate("Amazon company page", REJECTED_URL),
+      candidate("Amazon coding company page", REJECTED_URL),
       candidate("Agentic coding tool ships", FRESH_URL),
     ]);
 
@@ -194,7 +194,7 @@ describe("rejected-URL memory (#476)", () => {
   });
 
   it("still skips a URL rejected after a successful full-text fetch", async () => {
-    const teaser = { ...candidate("Off-topic page", REJECTED_URL), content: "A short off-topic teaser about retail deals and delivery options that has nothing to do with AI coding. Read more" };
+    const teaser = { ...candidate("Off-topic coding page", REJECTED_URL), content: "A short off-topic teaser about retail deals and delivery options that has nothing to do with AI coding. Read more" };
     const first = setup([teaser]);
     vi.spyOn(
       first.service as unknown as { fetchArticleContent: () => Promise<string | null> },
@@ -205,7 +205,7 @@ describe("rejected-URL memory (#476)", () => {
     expect(run1.candidateOutcomes.find((o) => o.url === REJECTED_URL)?.outcome).toBe("quality_rejected");
 
     priorRuns.push({ createdAt: new Date(), candidateOutcomes: run1.candidateOutcomes });
-    const second = setup([candidate("Off-topic page", REJECTED_URL)]);
+    const second = setup([candidate("Off-topic coding page", REJECTED_URL)]);
     const run2 = await second.service.runDailyDiscovery({ days: 14 });
 
     expect(second.batchAssess).not.toHaveBeenCalled();

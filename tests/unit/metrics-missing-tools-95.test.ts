@@ -142,6 +142,25 @@ describe("#95 executeCheck counts the missing tools by class", () => {
     expect((await run(rows)).stdout).toContain("  vscode missing 1: not probed=1");
   });
 
+  // #184: the open-weight key is under the same no-names rule; it has no registry probe, so counts only.
+  it("the huggingface part prints a not-probed count, never a name, and is never probed", async () => {
+    let calls = 0;
+    const rows = results(
+      [{ part: "huggingface", eligible: 10, recorded: 2 }],
+      [{ part: "huggingface", identifier: PKG_404 }]
+    );
+    const { exitCode, stdout } = await run(rows, {
+      probe: async () => {
+        calls++;
+        return 200;
+      },
+    });
+    expect(exitCode).toBe(3);
+    expect(stdout).toContain("  huggingface missing 1: not probed=1");
+    expect(calls).toBe(0);
+    for (const name of NAMES) expect(stdout).not.toContain(name);
+  });
+
   // Negative: no slug, package name, URL, token or connection string in any output or error path.
   it("never prints a slug, package name, credentialed URL or token", async () => {
     const { stdout, stderr } = await run(results(under, pypiMissing));

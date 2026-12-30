@@ -221,6 +221,8 @@ export const EXPECTED_DICTIONARY_STRUCTURE = {
       empty: "",
       // #195: the empty /rankings/models?open=1 board
       openWeightEmpty: "",
+      // #561: D59 — open-weight models without a Vals Terminal-Bench 4.0 score stay unscored and unlisted
+      openWeightUnscoredNote: "",
       // #196: an empty /rankings/coding-harnesses?category= board
       categoryEmpty: "",
     },

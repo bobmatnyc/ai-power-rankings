@@ -51,7 +51,7 @@ export const MODE_TOKENS = {
     "ds-score-c": "215.3 19.3% 34.5%",
     "ds-score-d": "0 73.7% 41.8%",
     "ds-score-fg": "0 0% 100%",
-    "ds-accent-agent": "272.09302326 71.66666667% 47.05882353%",
+    "ds-accent-agent": "225.63 68.16% 48.04%",
   },
   dark: {
     "ds-surface": "222.2 84% 4.9%",
@@ -176,7 +176,7 @@ export const TIER_SWATCHES: readonly TierSwatch[] = [
   tier("D", "Below Average", "bg-ds-score-d hover:bg-ds-score-d text-ds-score-fg"),
 ];
 
-// #190 C2: the owner picked purple; the red, teal and amber candidates are gone.
+// #190 C2: AiPR shares the light accent across categories.
 export type AgentAccent = {
   token: ModeToken;
   /** Card hover border, count badge, and "Explore" link classes, as app/[lang]/page.tsx writes them. */

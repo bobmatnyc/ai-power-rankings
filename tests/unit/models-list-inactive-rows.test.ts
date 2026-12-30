@@ -33,6 +33,13 @@ const CODING_METRIC = {
 };
 vi.mock("../../lib/db/repositories/tools.repository", () => ({
   ToolsRepository: class {
+    // #524: the board joins every entry in one call; this fixture resolves each ref by findById, then findBySlug.
+    async findForRankingEntries(refs: Array<{ toolId?: unknown; toolSlug?: unknown }>) {
+      const self = this as unknown as { findById(id: string): Promise<unknown>; findBySlug(slug: string): Promise<unknown> };
+      return Promise.all(
+        refs.map(async (r) => (r.toolId ? await self.findById(String(r.toolId)) : null) ?? (r.toolSlug ? await self.findBySlug(String(r.toolSlug)) : null))
+      );
+    }
     async findById(id: string) {
       const t = TOOLS[id];
       return t ? { ...t, db_id: t.id, category: "other", info: {}, ...CODING_METRIC } : null;

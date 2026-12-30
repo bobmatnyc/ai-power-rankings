@@ -123,10 +123,10 @@ export function ToolsContent({ tools, loading, lang, dict }: ToolsContentProps) 
   }
 
   return (
-    <div className="container mx-auto p-4 md:p-8 max-w-7xl">
+    <div className="w-full">
       {/* Header */}
       <div className="mb-8">
-        <h1 className="text-4xl font-bold mb-2">{dict.tools.title}</h1>
+        <h1 className="aipr-title">{dict.tools.title}</h1>
         <p className="text-muted-foreground text-lg">
           {dict.tools.subtitle.replace("{count}", tools.length.toString())}
         </p>
@@ -170,24 +170,24 @@ export function ToolsContent({ tools, loading, lang, dict }: ToolsContentProps) 
       </div>
 
       {/* Tools Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+      <div className="aipr-catalog">
         {sortedTools.map((tool) => (
           <Link
             key={tool.id}
             href={`/${lang}/tools/${tool.slug || tool.id}`}
             className="flex h-full"
           >
-            <Card className="hover:shadow-lg transition-shadow cursor-pointer w-full flex flex-col">
+            <Card className="cursor-pointer min-w-0 w-full flex flex-col">
               <CardHeader>
-                <div className="flex items-start justify-between mb-3">
-                  <div className="flex items-center gap-3">
+                <div className="flex flex-wrap items-start gap-2 justify-between mb-3">
+                  <div className="flex min-w-0 items-center gap-3">
                     <ToolIcon
                       name={tool.name}
                       slug={tool.slug}
-                      size={48}
+                      size={32}
                       className="flex-shrink-0"
                     />
-                    <CardTitle className="text-xl">{tool.name}</CardTitle>
+                    <CardTitle className="text-lg">{tool.name}</CardTitle>
                   </div>
                   <StatusIndicator status={tool.status} showLabel />
                 </div>
@@ -252,7 +252,7 @@ export function ToolsContent({ tools, loading, lang, dict }: ToolsContentProps) 
       </div>
 
       {/* Summary Stats */}
-      <div className="mt-12 grid grid-cols-2 md:grid-cols-4 gap-4">
+      <div className="mt-8 grid grid-cols-2 xl:grid-cols-4 gap-3">
         <Card>
           <CardHeader className="pb-2">
             <CardTitle className="text-sm font-medium">{dict.tools.stats.total}</CardTitle>

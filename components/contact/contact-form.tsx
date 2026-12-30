@@ -7,20 +7,20 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
-import { useAuth, useUser } from "@/components/auth/auth-components";
+import { ClerkProvider, useUser } from "@clerk/nextjs";
 import { SignupForUpdatesModal } from "@/components/ui/signup-for-updates-modal";
 
 // Component for non-logged-in users to sign up
 function SignupCTA({ onOpenModal }: { onOpenModal: () => void }) {
   return (
-    <Card className="bg-gradient-to-br from-blue-50 to-indigo-50 dark:from-blue-950/20 dark:to-indigo-950/20 border-blue-200 dark:border-blue-900">
+    <Card className="bg-muted border-border">
       <CardHeader className="text-center">
         <div className="mx-auto w-16 h-16 bg-ds-surface-tag-blue rounded-full flex items-center justify-center mb-4">
-          <Mail className="h-8 w-8 text-blue-600 dark:text-blue-400" />
+          <Mail className="h-8 w-8 text-primary" />
         </div>
-        <CardTitle className="text-2xl">Stay Updated with AI Power Rankings</CardTitle>
+        <CardTitle className="text-2xl">AiPR Weekly Insights</CardTitle>
         <CardDescription className="text-base">
-          Sign up to receive weekly AI tool updates, rankings, and exclusive insights
+          Create an account, then opt in to receive our weekly digest by email.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-6">
@@ -28,27 +28,27 @@ function SignupCTA({ onOpenModal }: { onOpenModal: () => void }) {
           <div className="flex items-start gap-3">
             <CheckCircle className="h-5 w-5 text-ds-text-callout-success mt-0.5 flex-shrink-0" />
             <div>
-              <p className="font-medium">Weekly Rankings & Updates</p>
+              <p className="font-medium">The week in short</p>
               <p className="text-sm text-muted-foreground">
-                Get the latest AI tool rankings delivered to your inbox every week
+                Catch up on the biggest changes in AI coding tools.
               </p>
             </div>
           </div>
           <div className="flex items-start gap-3">
             <CheckCircle className="h-5 w-5 text-ds-text-callout-success mt-0.5 flex-shrink-0" />
             <div>
-              <p className="font-medium">Exclusive Insights</p>
+              <p className="font-medium">What mattered</p>
               <p className="text-sm text-muted-foreground">
-                Deep dives into AI tool trends and analysis
+                See how releases and research affect your work.
               </p>
             </div>
           </div>
           <div className="flex items-start gap-3">
             <CheckCircle className="h-5 w-5 text-ds-text-callout-success mt-0.5 flex-shrink-0" />
             <div>
-              <p className="font-medium">Early Access</p>
+              <p className="font-medium">Read the sources</p>
               <p className="text-sm text-muted-foreground">
-                Be the first to know about new tools and features
+                Follow links to the articles behind each issue.
               </p>
             </div>
           </div>
@@ -60,7 +60,7 @@ function SignupCTA({ onOpenModal }: { onOpenModal: () => void }) {
           size="lg"
         >
           <Mail className="h-5 w-5 mr-2" />
-          Sign Up for Updates
+          Register for updates
         </Button>
 
         <p className="text-xs text-center text-muted-foreground">
@@ -155,27 +155,27 @@ function UserPreferences({ user }: { user: any }) {
               htmlFor="newsletter"
               className="text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70 cursor-pointer"
             >
-              Subscribe to weekly AI tool updates
+              Subscribe to AiPR Weekly Insights
             </Label>
             <p className="text-sm text-muted-foreground">
-              Receive weekly rankings, insights, and exclusive AI tool analysis
+              Email me the latest Insights digest on Mondays when there’s a new issue.
             </p>
           </div>
         </div>
 
         {saveStatus === "success" && (
-          <Alert className="border-ds-success-fixed-border bg-green-50 dark:bg-green-950/20">
+          <Alert className="border-ds-success-fixed-border bg-ds-success-subtle">
             <CheckCircle className="h-4 w-4 text-ds-text-callout-success" />
-            <AlertDescription className="text-green-800 dark:text-green-200">
+            <AlertDescription className="text-ds-success">
               Your preferences have been updated successfully!
             </AlertDescription>
           </Alert>
         )}
 
         {saveStatus === "error" && (
-          <Alert className="border-ds-danger-fixed-border bg-red-50 dark:bg-red-950/20">
+          <Alert className="border-ds-danger-fixed-border bg-ds-danger-subtle">
             <AlertCircle className="h-4 w-4 text-ds-text-callout-danger" />
-            <AlertDescription className="text-red-800 dark:text-red-200">
+            <AlertDescription className="text-ds-danger">
               {errorMessage}
             </AlertDescription>
           </Alert>
@@ -186,7 +186,7 @@ function UserPreferences({ user }: { user: any }) {
           <div className="flex items-center gap-2">
             <div
               className={`w-2 h-2 rounded-full ${
-                isSubscribed ? "bg-ds-success-solid" : "bg-gray-400"
+                isSubscribed ? "bg-ds-success-solid" : "bg-muted-foreground"
               }`}
             />
             <p className="text-sm text-muted-foreground">
@@ -203,26 +203,25 @@ function UserPreferences({ user }: { user: any }) {
 }
 
 export function ContactForm() {
-  const { isSignedIn } = useAuth();
-  const { user } = useUser();
-  const [isClientMounted, setIsClientMounted] = useState(false);
+  const key = process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY;
+  if (!key) return <ContactContent user={null} />;
+  return <ClerkProvider publishableKey={key}><ContactWithSession /></ClerkProvider>;
+}
+
+function ContactWithSession() {
+  const { user, isLoaded } = useUser();
+  if (!isLoaded) return <Loader2 className="animate-spin" />;
+  return <ContactContent user={user} />;
+}
+
+function ContactContent({ user }: { user: ReturnType<typeof useUser>["user"] }) {
   const [showSignupModal, setShowSignupModal] = useState(false);
-
-  // Ensure component is properly hydrated before interacting with Clerk context
-  useEffect(() => {
-    setIsClientMounted(true);
-  }, []);
-
-  // Don't render interactive elements until client is mounted
-  if (!isClientMounted) {
-    return null;
-  }
 
   return (
     <>
       <div className="grid gap-6 lg:grid-cols-2">
         {/* Show signup CTA for non-logged-in users, preferences for logged-in users */}
-        {!isSignedIn ? (
+        {!user ? (
           <SignupCTA onOpenModal={() => setShowSignupModal(true)} />
         ) : (
           <UserPreferences user={user} />
@@ -237,20 +236,20 @@ export function ContactForm() {
             </CardHeader>
             <CardContent>
               <p className="text-sm text-muted-foreground mb-3">
-                Join thousands of developers staying ahead with:
+                Each email brings together the week’s coverage in one place.
               </p>
               <ul className="space-y-2 text-sm text-muted-foreground">
                 <li className="flex items-start gap-2">
                   <span className="text-primary">•</span>
-                  Weekly curated rankings of top AI tools
+                  News about AI coding tools
                 </li>
                 <li className="flex items-start gap-2">
                   <span className="text-primary">•</span>
-                  Expert analysis and trend insights
+                  Analysis of the most important changes
                 </li>
                 <li className="flex items-start gap-2">
                   <span className="text-primary">•</span>
-                  Early access to new features and tools
+                  Links to the full issue and sources
                 </li>
               </ul>
             </CardContent>
@@ -285,7 +284,7 @@ export function ContactForm() {
                 </a>
               </div>
               <div className="flex items-center gap-3">
-                <div className="w-2 h-2 bg-gray-800 rounded-full"></div>
+                <div className="w-2 h-2 bg-foreground rounded-full"></div>
                 <a
                   href="https://hyperdev.matsuoka.com/"
                   target="_blank"
@@ -306,7 +305,7 @@ export function ContactForm() {
             <CardContent>
               <p className="text-sm text-muted-foreground">
                 We respect your privacy and will never share your email with third parties.
-                You can unsubscribe at any time with a single click.
+                You can unsubscribe from any issue or change your preferences here.
               </p>
             </CardContent>
           </Card>

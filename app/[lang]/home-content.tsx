@@ -52,7 +52,7 @@ export function HomeContent({ topRankings, loading, loadingText, lang = "en" }: 
       </button>
     </div>
   ) : (
-    <div className="grid md:grid-cols-3 gap-3 md:gap-6 mb-12">
+    <div className="grid lg:grid-cols-3 gap-4 mb-8">
       {topRankings.map((ranking, index) => (
         <HeroCard key={ranking.tool.id} ranking={ranking} index={index} lang={lang as Locale} />
       ))}

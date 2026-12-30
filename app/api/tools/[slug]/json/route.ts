@@ -1,5 +1,6 @@
 import { type NextRequest, NextResponse } from "next/server";
 import { eq, desc, and } from "drizzle-orm";
+import { newestArticleFirst } from "@/lib/db/article-effective-date"; // #590
 import { getDb } from "@/lib/db/connection";
 import { ToolsRepository } from "@/lib/db/repositories/tools.repository";
 import { NewsRepository } from "@/lib/db/repositories/news";
@@ -177,8 +178,9 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
         .select()
         .from(articles)
         // #434: string, {tool} and {name} mentions all match.
-        .where(toolMentionMatches(articles.toolMentions, tool.name))
-        .orderBy(desc(articles.publishedDate))
+        // #536: exclude non-active articles (the `status = 'active'` predicate /api/news reads under).
+        .where(and(eq(articles.status, "active"), toolMentionMatches(articles.toolMentions, tool.name)))
+        .orderBy(newestArticleFirst)
         .limit(20);
 
       for (const article of toolArticles) {

@@ -4,15 +4,16 @@ import { cache, Suspense } from "react";
 import { insightsArticleTemplateEnabled } from "@/app/[lang]/insights/preview-gate";
 import { ArticleTemplate } from "@/components/news/article-template";
 import NewsDetailContent from "@/components/news/news-detail-content";
-import type { Locale } from "@/i18n/config";
+import { isLocale, type Locale } from "@/i18n/config";
 import { getDictionary } from "@/i18n/get-dictionary";
 import { toMetaDescription } from "@/lib/article-summary";
 import {
   type NewsArticleDetail,
   type NewsArticleTool,
   type NewsArticleView,
-  loadNewsArticle,
 } from "@/lib/news-article";
+import { getArticle } from "@/lib/semantic/ops/article";
+import { SemanticError } from "@/lib/semantic/errors";
 import { ENGLISH_ONLY_OG_LOCALE, englishOnlyAlternates } from "@/lib/seo/alternates";
 
 // #368: ISR with the 60-second window the /api/news fetch used; slugs render on first request.
@@ -38,10 +39,12 @@ type DetailProps = Parameters<typeof NewsDetailContent>[0];
  */
 const fetchArticle = cache(
   async (slug: string): Promise<{ article: NewsArticleView; tool: NewsArticleTool | null; tools: NewsArticleDetail["tools"] }> => {
-    const detail = await loadNewsArticle(slug, "/[lang]/news/[slug]");
-    if (!detail) notFound();
-    // #198: `tools` (one tag per kind, #187) feeds the Article template only.
-    return { article: detail.article, tool: detail.tool, tools: detail.tools };
+    try {
+      return await getArticle(slug);
+    } catch (error) {
+      if (error instanceof SemanticError && error.status === 404) notFound();
+      throw error;
+    }
   }
 );
 
@@ -99,6 +102,9 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
 
 export default async function NewsArticlePage({ params }: PageProps): Promise<React.JSX.Element> {
   const { lang, slug } = await params;
+  // #593: Next.js renders the page beside the layout, so the layout's #340 notFound() does not stop
+  // this render; a `lang` that is not a locale (`sitemap.txt`) threw in the article date, a 500.
+  if (!isLocale(lang)) notFound();
   const dict = await getDictionary(lang as Locale);
 
   // Fetch the article data
@@ -107,7 +113,7 @@ export default async function NewsArticlePage({ params }: PageProps): Promise<Re
   // #198: the Article template has its own flag so the Insights launch leaves indexed news pages as they are (#421).
   if (insightsArticleTemplateEnabled()) {
     return (
-      <main className="container mx-auto max-w-3xl px-4 py-8">
+      <main className="aipr-reading-pane max-w-3xl">
         {/* #198: the template's labels come from the locale's dictionary (#421 review). */}
         <ArticleTemplate lang={lang} labels={dict.news.article} article={article} tool={tool} tools={tools} />
       </main>
@@ -115,7 +121,7 @@ export default async function NewsArticlePage({ params }: PageProps): Promise<Re
   }
 
   return (
-    <main className="px-3 md:px-6 py-8 max-w-7xl mx-auto">
+    <main className="aipr-reading-pane max-w-7xl">
       <article>
         <Suspense
           fallback={

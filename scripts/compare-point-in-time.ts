@@ -47,6 +47,7 @@ import {
   PIT_HISTORY_ROWS_QUERY,
   PIT_LATEST_COLLECTED_QUERY,
   PIT_LEDGER_QUERY,
+  PIT_LEDGER_SHARDS_QUERY,
   READ_ONLY_PROBE,
   ReadOnlyCompareWriteError,
   ReadOnlyNotAppliedError,
@@ -105,6 +106,11 @@ export function fixtureDriver(fixture: CompareFixture): ReadOnlyTransactionDrive
         }
         return [...totals.values()];
       }
+      // #536: the period's ledger rows; a fixture row without `period` belongs to its collected_date's month.
+      case PIT_LEDGER_SHARDS_QUERY:
+        return (fixture.ledger ?? [])
+          .filter((row) => String(row["period"] ?? row.collected_date.slice(0, 7)) === param)
+          .map((row) => ({ collector: row.collector, shard: row["shard"], status: row["status"] }));
       default:
         throw new CompareError("fixture driver received a statement it does not know");
     }

@@ -7,8 +7,8 @@
  *   readable but never written.
  * What: checks the word counter and its bounds; scans `app/`, `lib/` and
  *   `scripts/` for any write to a predecessor table and for any remaining
- *   call of the removed generator; drives the monthly cron, the admin
- *   "State of AI" route, `/api/state-of-ai/current` and the summary GET with
+ *   call of the removed generator; drives the monthly cron,
+ *   `/api/state-of-ai/current` and the summary GET with
  *   the generator and the readers replaced, and checks each reaches the merged
  *   generator or reader with the right arguments.
  * Test: `npx vitest run tests/unit/monthly-report-182.test.ts`. No database,
@@ -25,7 +25,6 @@ const mocks = vi.hoisted(() => ({
   getStoredSummaryVersion: vi.fn(),
   getLatestStoredSummary: vi.fn(),
   getCurrentSummary: vi.fn(),
-  requireAdmin: vi.fn(),
 }));
 
 vi.mock("../../lib/services/whats-new-summary.service", async (importOriginal) => ({
@@ -51,8 +50,6 @@ vi.mock("../../lib/services/state-of-ai-summary.service", async (importOriginal)
   return { StateOfAiSummaryService: ReadOnlyStateOfAi, ActualStateOfAi: actual.StateOfAiSummaryService };
 });
 
-vi.mock("../../lib/api-auth", () => ({ requireAdmin: mocks.requireAdmin }));
-
 import {
   MONTHLY_REPORT_MAX_WORDS,
   MONTHLY_REPORT_MIN_WORDS,
@@ -62,7 +59,6 @@ import {
 } from "../../lib/services/monthly-report-words";
 import * as stateOfAiModule from "../../lib/services/state-of-ai-summary.service";
 import { GET as monthlyCron } from "../../app/api/cron/monthly-summary/route";
-import { POST as adminGenerate } from "../../app/api/admin/state-of-ai/generate/route";
 import { GET as stateOfAiCurrent } from "../../app/api/state-of-ai/current/route";
 import { GET as summaryGet } from "../../app/api/whats-new/summary/route";
 
@@ -181,23 +177,6 @@ describe("#182 callers reach the merged generator", () => {
     );
 
     expect(mocks.generateMonthlySummary).toHaveBeenCalledWith("2026-12", false, "cron-monthly-summary");
-  });
-
-  it("the admin State of AI route delegates with the admin as generator and keeps month/year", async () => {
-    mocks.requireAdmin.mockResolvedValue({ userId: "user_admin_1" });
-    mocks.generateMonthlySummary.mockResolvedValue({ summary: report("2026-09", 2), isNew: true, generationTimeMs: 5 });
-
-    const res = await adminGenerate(
-      new NextRequest("http://localhost/api/admin/state-of-ai/generate", {
-        method: "POST",
-        body: JSON.stringify({ month: 9, year: 2026, forceRegenerate: true }),
-      })
-    );
-
-    expect(res.status).toBe(201);
-    expect(mocks.generateMonthlySummary).toHaveBeenCalledWith("2026-09", true, "user_admin_1");
-    const body = await res.json();
-    expect(body.summary).toMatchObject({ month: 9, year: 2026, version: 2, generatedBy: "user_admin_1" });
   });
 });
 

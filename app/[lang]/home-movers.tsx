@@ -83,8 +83,8 @@ function MoverList({
 
 export function HomeMovers({ up, down, lang, text, snapshotDate }: HomeMoversProps) {
   return (
-    <section aria-labelledby="home-movers-heading" className="px-3 md:px-6 py-12 bg-muted/30">
-      <div className="max-w-7xl mx-auto">
+    <section aria-labelledby="home-movers-heading" className="py-12 bg-muted/30">
+      <div className="w-full">
         <div className="mb-8">
           <h2 id="home-movers-heading" className="text-3xl font-bold text-foreground mb-2">
             {text.title}

@@ -12,7 +12,9 @@
  * - Idempotent per period; concurrent/duplicate runs for the same period return 409
  * - #95 step 7: `RANKINGS_REQUIRE_FRESH_METRICS=true` turns on the blocking freshness mode;
  *   a refused run (`StaleMetricsError`) writes nothing, alerts and returns 409. Unset: flag mode.
- * Test: `tests/unit/publish-active-185.test.ts`.
+ * - #95 (owner decision D02): a run whose period is 2027-01 or later scores from
+ *   point-in-time metrics (the dated metrics history); earlier periods score live `tools.data`.
+ * Test: `tests/unit/publish-active-185.test.ts`, `tests/unit/point-in-time-cron-flag-95.test.ts`.
  */
 
 import { NextResponse } from "next/server";
@@ -23,7 +25,11 @@ import {
   freshnessModeFromEnv,
   RankingGenerationInProgressError,
   StaleMetricsError,
+  toPeriod,
 } from "@/lib/services/ranking-generation.service";
+
+// #95: D02 turns point-in-time metrics on from the 2027-01-01 publish; "YYYY-MM" compares as text.
+const POINT_IN_TIME_FROM_PERIOD = "2027-01";
 
 /**
  * Send a failure alert via webhook when the cron route encounters an error.
@@ -121,7 +127,13 @@ export async function GET(request: Request) {
     // #185: per-list boards under the active profile set; never the combined layout.
     // #95 step 7: the route owns the env read; unset passes no mode, so the service default runs.
     const metricsFreshness = freshnessModeFromEnv(process.env["RANKINGS_REQUIRE_FRESH_METRICS"]);
-    const result = await publishActiveRankings(metricsFreshness ? { metricsFreshness } : {});
+    // #95: the rule reads the period this run publishes and passes that same period on, so they cannot differ.
+    const period = toPeriod(new Date());
+    const usePointInTimeMetrics = period >= POINT_IN_TIME_FROM_PERIOD;
+    const result = await publishActiveRankings({
+      ...(usePointInTimeMetrics ? { period, usePointInTimeMetrics } : {}),
+      ...(metricsFreshness ? { metricsFreshness } : {}),
+    });
 
     const duration = Date.now() - startTime;
     loggers.api.info("Cron: Ranking regeneration complete", {
@@ -129,6 +141,8 @@ export async function GET(request: Request) {
       algorithmVersion: result.algorithmVersion,
       toolCount: result.toolCount,
       publishedAt: result.publishedAt,
+      // #95: null when point-in-time was not requested; otherwise `applied`, history and fallback counts.
+      pointInTime: result.pointInTime,
       durationMs: duration,
     });
 
@@ -177,6 +191,8 @@ export async function GET(request: Request) {
         // #95: the freshness guard's finding (flag-only).
         stale_metrics: result.staleMetrics,
         metrics_freshness: result.metricsFreshness,
+        // #95: what the point-in-time path used; null before the 2027-01 period.
+        point_in_time: result.pointInTime,
         durationMs: duration,
       },
       { status: 200 }

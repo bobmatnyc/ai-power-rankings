@@ -261,6 +261,8 @@ export const REJECTION_REASON_CODES = Object.freeze([
   "semantic_dup",
   "previously_rejected",
   "unresolvable_host", // #476: aggregator/wrapper URL dropped before scoring
+  "index_page", // #537: index, archive or homepage result dropped before scoring
+  "off_topic", // #537: recency result with no AI-coding term, dropped before scoring
   "blocked_domain",
   "extraction_failed",
   "assessment_failed",
@@ -269,6 +271,7 @@ export const REJECTION_REASON_CODES = Object.freeze([
   "low_avg",
   "low_relevance_and_avg",
   "summary_rejected",
+  "unverified_date", // #536: search date only, the article page named no date
   "ingest_failed",
   "other",
 ]);
@@ -281,10 +284,13 @@ const OUTCOME_REASON_CODES = new Map([
   ["skipped_semantic", "semantic_dup"],
   ["skipped_previously_rejected", "previously_rejected"],
   ["skipped_unresolvable_host", "unresolvable_host"], // #476
+  ["skipped_index_page", "index_page"], // #537
+  ["skipped_off_topic", "off_topic"], // #537
   ["extraction_failed", "extraction_failed"],
   ["assessment_failed", "assessment_failed"],
   ["quality_rejected_unexpanded", "teaser_unexpanded"],
   ["summary_rejected", "summary_rejected"],
+  ["skipped_unverified_date", "unverified_date"], // #536
   ["ingest_failed", "ingest_failed"],
 ]);
 
@@ -402,7 +408,8 @@ export function formatRunCountsLine(candidateOutcomes) {
 /**
  * Why: #476 — Vercel keeps runtime logs about an hour on this project, so the
  *   `DISCOVERY_PASS` log lines of the 06:00Z run are gone when this script reads it.
- * What: One DISCOVERY_PASSES line with the recency, primary, vendor and Brave counts
+ * What: One DISCOVERY_PASSES line with the recency, primary, vendor and Brave counts,
+ *   plus the feed count when the run stored one (#516),
  *   from the run_counts entry's `discoveryPasses`; `n/a` for a pass that did not run
  *   or failed. Returns null for a run that stored no pass counts. Counts only (#493).
  * Test: `formatDiscoveryPassesLine` cases in tests/unit/discovery-pass-counts-476.test.ts.
@@ -413,7 +420,8 @@ export function formatDiscoveryPassesLine(candidateOutcomes) {
   if (!passes || typeof passes !== "object") return null;
   return (
     `DISCOVERY_PASSES recency=${countOrNa(passes.recency)} primary=${countOrNa(passes.primary)} ` +
-    `vendor=${countOrNa(passes.vendor)} brave=${countOrNa(passes.brave)}`
+    `vendor=${countOrNa(passes.vendor)} brave=${countOrNa(passes.brave)}` +
+    (passes.feed === undefined ? "" : ` feed=${countOrNa(passes.feed)}`) // #516
   );
 }
 

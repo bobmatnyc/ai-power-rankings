@@ -139,6 +139,13 @@ vi.mock("server-only", () => ({}));
 
 vi.mock("../../lib/db/repositories/tools.repository", () => {
   class ToolsRepository {
+    // #524: the board joins every entry in one call; this fixture resolves each ref by findById, then findBySlug.
+    async findForRankingEntries(refs: Array<{ toolId?: unknown; toolSlug?: unknown }>) {
+      const self = this as unknown as { findById(id: string): Promise<unknown>; findBySlug(slug: string): Promise<unknown> };
+      return Promise.all(
+        refs.map(async (r) => (r.toolId ? await self.findById(String(r.toolId)) : null) ?? (r.toolSlug ? await self.findBySlug(String(r.toolSlug)) : null))
+      );
+    }
     findBySlug = async (slug: string) => db.catalogue.find((r) => r.slug === slug) ?? null;
     findByStatus = async (status: string) => db.catalogue.filter((r) => r.status === status);
     findAll = async () => db.catalogue;

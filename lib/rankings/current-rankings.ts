@@ -13,7 +13,11 @@ import { renumberPrevious } from "@/lib/rankings/metric-gated-board";
 import { modelVersion } from "@/lib/rankings/model-version";
 import { isNoindexToolSlug } from "@/lib/seo/url-table";
 
+import { semanticEntry } from "@/lib/semantic/entry";
+import type { Entry } from "@/lib/semantic/schemas";
+
 export interface CurrentListBoard {
+  entries?: Entry[];
   list: RankingList;
   snapshot: RankingData;
   rankings: CurrentRankingRow[];
@@ -41,6 +45,8 @@ export interface CurrentListBoard {
  * coding metric (`hasCodingMetric`), for the index rule, and the board keeps
  * only rows whose tool carries a coding metric, ranked 1..n with previous ranks
  * renumbered among them; with none it is empty. Throws when a database read throws.
+ * #524: every entry's tool is read in one query (`findForRankingEntries`), so a board costs
+ * the snapshot read plus one tools read. Test: `tests/unit/rankings-batched-tools-524.test.ts`.
  * Test: `tests/unit/home-live-rankings-192.test.tsx`,
  *   `tests/unit/rankings-per-list-read-186.test.ts`,
  *   `tests/unit/models-list-metric-filter-329.test.ts`, `tests/unit/models-public-rank-329.test.ts`,
@@ -57,7 +63,8 @@ export async function loadCurrentRankings(
   // #185: the list's own row or nothing; no fallback to the combined board.
   const snapshot = await rankingsRepository.getCurrentRankings(list);
   if (!snapshot) return null;
-  return boardFromSnapshot(list, snapshot, options);
+  const { board, sources } = await boardViewFromSnapshot(list, snapshot, options);
+  return { ...board, entries: board.rankings.map((row, i) => semanticEntry(row, sources[i]!)) };
 }
 
 /** #195: `openWeightOnly` keeps only rows whose tool's `tools.open_weight` column is true. */
@@ -75,6 +82,28 @@ export async function boardFromSnapshot(
   snapshot: RankingData,
   options: BoardOptions = {}
 ): Promise<CurrentListBoard> {
+  return (await boardViewFromSnapshot(list, snapshot, options)).board;
+}
+
+/** ai-T25: the stored entry behind one board row, and the joined tool's row UUID. */
+export interface BoardSource {
+  entry: Record<string, unknown>;
+  dbId: string | undefined;
+}
+
+/**
+ * ai-T25: `boardFromSnapshot()` plus, for each board row, the stored entry it came from.
+ *
+ * Why: the semantic API must serve the same board rows as `/api/rankings` and also the
+ *   stored values those rows coerce (exact score, published rank, factor scores).
+ * What: the board `boardFromSnapshot()` returns, and `sources[i]` for `board.rankings[i]`.
+ * Test: `tests/unit/semantic-golden-t25.test.ts` (board unchanged), `tests/unit/semantic-api-t25.test.ts` (parity).
+ */
+export async function boardViewFromSnapshot(
+  list: RankingList,
+  snapshot: RankingData,
+  options: BoardOptions = {}
+): Promise<{ board: CurrentListBoard; sources: BoardSource[] }> {
   const rankingsData = snapshot.data;
   let rankings = [];
 
@@ -90,7 +119,11 @@ export async function boardFromSnapshot(
   }
 
   const toolsRepo = new ToolsRepository();
-  const formatted = await Promise.all(rankings.map((ranking: any) => formatRanking(ranking, toolsRepo)));
+  // #524: one tools query for every entry, not one findById/findBySlug per entry.
+  const toolsByEntry = await toolsRepo.findForRankingEntries(
+    rankings.map((ranking: any) => ({ toolId: ranking?.["tool_id"], toolSlug: ranking?.["tool_slug"] }))
+  );
+  const formatted = rankings.map((ranking: any, i: number) => formatRanking(ranking, toolsByEntry[i] ?? null));
 
   // Filter out null values (tools that weren't found), then the tools of other lists.
   const joined = formatted.filter((r): r is FormattedRanking => r !== null);
@@ -113,14 +146,17 @@ export async function boardFromSnapshot(
   const shown = options.openWeightOnly ? await openWeightMembers(members, toolsRepo) : members;
   // #329: a metric-gated list ranks only rows with a coding metric; an unmeasured row's neutral
   // benchmark base would rank it above measured rows, so it is left off the board (option c, Dfe).
+  const sourcesOf = (kept: FormattedRanking[]) => kept.map((m) => ({ entry: m.source, dbId: m.dbId }));
   if (!isMetricGatedList(list)) {
     const rows = shown.map((m) => m.row);
     // #197: with a noindex row dropped, previous ranks are renumbered among the rest, as `/api/rankings/current` does.
-    return { list, snapshot, rankings: rankWithinList(shown.length < listed.length ? withRenumberedMoves(rows) : rows), metricRowCount };
+    const rankings = rankWithinList(shown.length < listed.length ? withRenumberedMoves(rows) : rows);
+    return { board: { list, snapshot, rankings, metricRowCount }, sources: sourcesOf(shown) };
   }
   // #329: previous ranks renumbered among the measured rows, so no move is counted on the unfiltered board.
-  const board = withRenumberedMoves(shown.filter((m) => m.codingMetric).map((m) => m.row));
-  return { list, snapshot, rankings: rankWithinList(board), metricRowCount };
+  const measured = shown.filter((m) => m.codingMetric);
+  const board = withRenumberedMoves(measured.map((m) => m.row));
+  return { board: { list, snapshot, rankings: rankWithinList(board), metricRowCount }, sources: sourcesOf(measured) };
 }
 
 /** #195: the members whose tool's `tools.open_weight` column is true, in board order; a failed read throws. */
@@ -160,7 +196,7 @@ export function rankWithinList(rows: CurrentRankingRow[]): CurrentRankingRow[] {
   });
 }
 
-export type CurrentRankingRow = NonNullable<Awaited<ReturnType<typeof formatRanking>>>["row"];
+export type CurrentRankingRow = NonNullable<ReturnType<typeof formatRanking>>["row"];
 
 type FormattedRanking = {
   row: CurrentRankingRow;
@@ -170,24 +206,16 @@ type FormattedRanking = {
   dbId: string | undefined;
   /** #329: the joined tool carries a coding metric with provenance (`hasCodingMetric`). */
   codingMetric: boolean;
+  /** ai-T25: the stored snapshot entry this row was formatted from. */
+  source: Record<string, unknown>;
 };
 
 /**
  * One snapshot entry joined to its tool: the `/api/rankings` row shape plus the tool's
  * kind and list (#186); null when the tool is missing.
+ * #524: the tool is resolved by `findForRankingEntries` (by id, then slug) before the call.
  */
-async function formatRanking(ranking: any, toolsRepo: ToolsRepository) {
-  // Try to find tool by ID or slug
-  let tool = null;
-
-  if (ranking["tool_id"]) {
-    tool = await toolsRepo.findById(ranking["tool_id"]);
-  }
-
-  if (!tool && ranking["tool_slug"]) {
-    tool = await toolsRepo.findBySlug(ranking["tool_slug"]);
-  }
-
+function formatRanking(ranking: any, tool: Awaited<ReturnType<ToolsRepository["findById"]>>) {
   if (!tool) {
     loggers.api.warn("Tool not found for ranking", {
       toolId: ranking["tool_id"],
@@ -267,5 +295,5 @@ async function formatRanking(ranking: any, toolsRepo: ToolsRepository) {
     tier: ranking["tier"] || "standard",
   };
   // #329: the tool data's canonical metrics and provenance decide whether the row counts for D63.
-  return { row, kind, toolList, dbId: toolAsAny?.["db_id"] as string | undefined, codingMetric: hasCodingMetric(tool) };
+  return { row, kind, toolList, dbId: toolAsAny?.["db_id"] as string | undefined, codingMetric: hasCodingMetric(tool), source: ranking as Record<string, unknown> };
 }

@@ -106,7 +106,7 @@ describe("#329 loader arguments", () => {
 describe("#329 readModelSeeds", () => {
   it("validates the committed seeds together", () => {
     // #329: 8 closed + 5 open-weight + the per-major seed.
-    expect(ALL.map((e) => e.row.slug)).toHaveLength(13 + readModelSeeds("majors", readFile).length);
+    expect(ALL.map((e) => e.row.slug)).toHaveLength(14 + readModelSeeds("majors", readFile).length);
     expect(readModelSeeds("open-weight", readFile).every((e) => e.seedFile === SEEDS["open-weight"].file)).toBe(true);
   });
 

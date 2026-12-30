@@ -5,9 +5,10 @@
 
 import { createHash } from "crypto";
 import { getDb } from "@/lib/db/connection";
+import { articleDatedWithin, newestArticleFirst } from "@/lib/db/article-effective-date"; // #590
 import { articles } from "@/lib/db/article-schema";
 import { rankings, tools } from "@/lib/db/schema";
-import { and, desc, eq, gte, inArray, lte, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, sql } from "drizzle-orm";
 import { RANKING_LISTS } from "@/lib/rankings/lists";
 import { snapshotRows } from "@/lib/rankings/snapshot-rows";
 import { loggers } from "@/lib/logger";
@@ -183,11 +184,10 @@ export class WhatsNewAggregationService {
           .where(
             and(
               eq(articles.status, "active"),
-              gte(articles.publishedDate, startDate),
-              lte(articles.publishedDate, endDate)
+              articleDatedWithin(startDate, endDate) // #590: keeps an undated article, by created_at
             )
           )
-          .orderBy(desc(articles.importanceScore), desc(articles.publishedDate))
+          .orderBy(desc(articles.importanceScore), newestArticleFirst)
           .limit(50),
 
         // 2. Ranking Changes (last 30 days)

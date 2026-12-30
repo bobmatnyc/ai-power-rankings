@@ -10,8 +10,9 @@
  *   are rendered with Drizzle's Postgres dialect and evaluated for the
  *   `col = $n [and …]` shapes those callers use; any other shape throws. Every
  *   write is logged in `writes`. A throw inside `transaction()` restores the rows.
- * Test: used by `lib/services/ranking-db-persistence.test.ts` and
- *   `tests/unit/admin-rankings-build-93.test.ts`.
+ * Test: used by `lib/services/ranking-db-persistence.test.ts`,
+ *   `tests/unit/rankings-set-current-93.test.ts` and
+ *   `tests/unit/set-current-cache-purge-354.test.ts`.
  */
 
 import { getTableName, type SQL, sql } from "drizzle-orm";

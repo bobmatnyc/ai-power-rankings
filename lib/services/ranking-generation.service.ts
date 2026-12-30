@@ -38,8 +38,11 @@ import { getDb } from "@/lib/db/connection";
 import { rankings, tools } from "@/lib/db/schema";
 import {
   applyMetricsHistorySnapshot,
+  assessLedgerShards,
   assessMetricsFreshness,
   foldHistoryRows,
+  latestCollectedDateByPart,
+  type LedgerShardRow,
   METRICS_FRESHNESS_MODES,
   type MetricsFreshness,
   type MetricsFreshnessMode,
@@ -48,7 +51,7 @@ import {
   type PointInTimeReport,
   StaleMetricsError,
 } from "@/lib/metrics-history/point-in-time";
-import { selectLatestCollectedDate, selectMetricsHistoryRows } from "@/lib/metrics-history/read";
+import { selectCollectionLedger, selectLatestCollectedDate, selectMetricsHistoryRows } from "@/lib/metrics-history/read";
 
 // #95 step 7: the cron route takes these from here; app/ never imports lib/metrics-history (D20 privacy guard).
 export { freshnessModeFromEnv, StaleMetricsError } from "@/lib/metrics-history/point-in-time";
@@ -223,6 +226,11 @@ export interface RankingPersistencePort {
   loadMetricsHistoryForPeriod?(period: string): Promise<Map<string, MetricsHistorySnapshot>>;
   /** #95: `MAX(collected_date)` at or before `period`, for the freshness guard. */
   loadLatestMetricsCollectedDate?(period: string): Promise<string | null>;
+  /**
+   * #536: every `metrics_collection_runs` row of `period`, one query, for the per-shard check.
+   * A port without it, or a throw, makes a history-scored run's freshness `unknown`.
+   */
+  loadCollectionLedger?(period: string): Promise<LedgerShardRow[]>;
 }
 
 export interface RegenerateRankingsOptions {
@@ -725,6 +733,13 @@ export function createDbPersistence(): RankingPersistencePort {
       if (!db) throw new Error("Database connection not available");
       return selectLatestCollectedDate(db, period);
     },
+
+    // #536: errors propagate; the freshness guard turns a failed read into unknown.
+    async loadCollectionLedger(period) {
+      const db = getDb();
+      if (!db) throw new Error("Database connection not available");
+      return selectCollectionLedger(db, period);
+    },
   };
 }
 
@@ -744,7 +759,8 @@ async function checkMetricsFreshness(
   mode: MetricsFreshnessMode,
   period: string,
   persistence: RankingPersistencePort,
-  usedHistory: boolean
+  usedHistory: boolean,
+  history: ReadonlyMap<string, MetricsHistorySnapshot> | null
 ): Promise<MetricsFreshness> {
   if (mode === "off") {
     return { mode, status: "off", period, latestCollectedDate: null, reason: null };
@@ -762,11 +778,27 @@ async function checkMetricsFreshness(
   if (!persistence.loadLatestMetricsCollectedDate) {
     return { mode, status: "unknown", period, latestCollectedDate: null, reason: "persistence port has no metrics-history reader" };
   }
+  // #536: without the ledger a failed shard cannot be seen, so the run is unverifiable, never fresh.
+  if (!persistence.loadCollectionLedger) {
+    return { mode, status: "unknown", period, latestCollectedDate: null, reason: "persistence port has no collection-ledger reader" };
+  }
+  let latest: string | null;
+  let partDates: Record<string, string>;
   try {
-    // #95 step 7: stamp the mode that ran; assessMetricsFreshness reports "flag".
-    return { ...assessMetricsFreshness(period, await persistence.loadLatestMetricsCollectedDate(period)), mode };
+    // #95: per-part dates come from the fold the run scored; any throw here is unknown, never fresh.
+    if (!history) throw new Error("no point-in-time history to assess per part");
+    partDates = latestCollectedDateByPart(history);
+    latest = await persistence.loadLatestMetricsCollectedDate(period);
   } catch (error) {
     return { mode, status: "unknown", period, latestCollectedDate: null, reason: `history read failed: ${errorText(error)}` };
+  }
+  try {
+    // #536: one ledger read for the period; every expected shard needs an ok run.
+    const shards = assessLedgerShards(await persistence.loadCollectionLedger(period));
+    // #95 step 7: stamp the mode that ran; assessMetricsFreshness reports "flag".
+    return { ...assessMetricsFreshness(period, latest, partDates, shards), mode };
+  } catch (error) {
+    return { mode, status: "unknown", period, latestCollectedDate: latest, reason: `collection ledger read failed: ${errorText(error)}` };
   }
 }
 
@@ -779,7 +811,7 @@ async function loadPointInTimeTools(
   loadedTools: RankingSourceTool[],
   period: string,
   persistence: RankingPersistencePort
-): Promise<{ tools: RankingSourceTool[]; report: PointInTimeReport }> {
+): Promise<{ tools: RankingSourceTool[]; report: PointInTimeReport; history: Map<string, MetricsHistorySnapshot> }> {
   if (!persistence.loadMetricsHistoryForPeriod) {
     throw new MetricsHistoryReadError(period, "persistence port has no loadMetricsHistoryForPeriod");
   }
@@ -789,7 +821,8 @@ async function loadPointInTimeTools(
   } catch (error) {
     throw new MetricsHistoryReadError(period, errorText(error), { cause: error });
   }
-  return applyMetricsHistorySnapshot(loadedTools, history, period, mergeOverrideLeaves);
+  // #95: hand the fold back so the freshness guard assesses each part without another query.
+  return { ...applyMetricsHistorySnapshot(loadedTools, history, period, mergeOverrideLeaves), history };
 }
 
 /**
@@ -875,6 +908,7 @@ export async function regenerateRankings(
     // the live `tools.data`. Otherwise the live tools are scored unchanged.
     let scoredTools = loadedTools;
     let pointInTime: PointInTimeReport | null = null;
+    let pitHistory: Map<string, MetricsHistorySnapshot> | null = null; // #95: per-part freshness input
     if (options.metricsOverridePath && existsSync(options.metricsOverridePath)) {
       const overrides = JSON.parse(
         readFileSync(options.metricsOverridePath, "utf8")
@@ -896,6 +930,7 @@ export async function regenerateRankings(
       const pit = await loadPointInTimeTools(loadedTools, period, persistence);
       scoredTools = pit.tools;
       pointInTime = pit.report;
+      pitHistory = pit.history;
     }
 
     // #93: refuse before scoring; saveDraft re-checks inside its transaction.
@@ -922,7 +957,7 @@ export async function regenerateRankings(
     });
 
     // #95 step 5: flag a stale snapshot right before the write; flag mode never blocks.
-    const metricsFreshness = await checkMetricsFreshness(freshnessMode, period, persistence, pointInTime?.applied === true);
+    const metricsFreshness = await checkMetricsFreshness(freshnessMode, period, persistence, pointInTime?.applied === true, pitHistory);
     // #95 step 7: require mode fails closed on a stale or unverifiable snapshot; nothing is written.
     if (freshnessMode === "require" && (metricsFreshness.status === "stale" || metricsFreshness.status === "unknown")) {
       throw new StaleMetricsError(metricsFreshness);

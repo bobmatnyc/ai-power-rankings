@@ -33,6 +33,8 @@ const state = vi.hoisted(() => ({
 
 const NOT_FOUND = new Error("NEXT_NOT_FOUND");
 vi.mock("server-only", () => ({}));
+// #524: the board read goes through `unstable_cache`, which needs a Next server; pass it through.
+vi.mock("next/cache", () => ({ unstable_cache: <T,>(fn: T) => fn, revalidatePath: () => {}, revalidateTag: () => {} }));
 vi.mock("next/navigation", () => ({
   notFound: () => {
     throw NOT_FOUND;
@@ -63,6 +65,13 @@ const toolOf = vi.hoisted(() => (id: string) => ({
 
 vi.mock("../../lib/db/repositories/tools.repository", () => ({
   ToolsRepository: class {
+    // #524: the board joins every entry in one call; this fixture resolves each ref by findById, then findBySlug.
+    async findForRankingEntries(refs: Array<{ toolId?: unknown; toolSlug?: unknown }>) {
+      const self = this as unknown as { findById(id: string): Promise<unknown>; findBySlug(slug: string): Promise<unknown> };
+      return Promise.all(
+        refs.map(async (r) => (r.toolId ? await self.findById(String(r.toolId)) : null) ?? (r.toolSlug ? await self.findBySlug(String(r.toolSlug)) : null))
+      );
+    }
     async findById(id: string) {
       return toolOf(id);
     }
@@ -254,5 +263,40 @@ describe("#195 SEO of the open-weight view", () => {
     expect(filtered.alternates?.canonical).toBe(`${ORIGIN}/${lang}/rankings/models`);
     expect(String(filtered.openGraph?.url)).toBe(`${ORIGIN}/${lang}/rankings/models`);
     expect(filtered).toEqual(unfiltered);
+  });
+});
+
+// #561: D59 leaves open-weight models without a Vals Terminal-Bench 4.0 score unscored; the open-weight list says so.
+describe("#561 the unscored open-weight note", () => {
+  const unscoredNoteOf = (tree: ReactNode) => findIn(tree, (p) => p["data-note"] === "open-weight-unscored");
+
+  it("renders on /rankings/models?open=1, and the board rows are unchanged", async () => {
+    const { default: Page } = await openWeightRoute();
+    const tree = await Page(params({ lang: "en", list: "models" }));
+    const [note] = unscoredNoteOf(tree);
+    expect(note?.["children"]).toBe(
+      "Some open-weight models are not listed because Vals has not published a Terminal-Bench 4.0 score for them."
+    );
+    const [grid] = gridOf(tree);
+    expect(grid?.["initialRankings"].map((r: any) => [r.tool.slug, r.rank])).toEqual([
+      ["m2-slug", 1],
+      ["m4-slug", 2],
+    ]);
+  });
+
+  it.each(["models", "coding-harnesses"])("does not render on the unfiltered %s list", async (list) => {
+    const { default: Page } = await unfilteredRoute();
+    const tree = await Page(params({ lang: "en", list }));
+    expect(unscoredNoteOf(tree)).toEqual([]);
+    expect(gridOf(tree).length).toBe(1);
+  });
+
+  it("the note exists in every locale's dictionary", async () => {
+    for (const locale of locales) {
+      const dict = (await import(`../../i18n/dictionaries/${locale}.json`)).default;
+      const text = dict.rankings.lists.openWeightUnscoredNote;
+      expect(typeof text, locale).toBe("string");
+      expect(text.length, locale).toBeGreaterThan(0);
+    }
   });
 });

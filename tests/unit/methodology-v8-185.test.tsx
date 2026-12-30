@@ -19,6 +19,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  */
 
 vi.mock("server-only", () => ({}));
+// #524: the board read goes through `unstable_cache`, which needs a Next server; pass it through.
+vi.mock("next/cache", () => ({ unstable_cache: <T,>(fn: T) => fn, revalidatePath: () => {}, revalidateTag: () => {} }));
 // D6e: the models link shows from one model metric row; the hidden case is in model-page-visibility-d6e.
 vi.mock("../../lib/rankings/current-rankings", async () => {
   const { currentBoard } = await import("./helpers/current-board");

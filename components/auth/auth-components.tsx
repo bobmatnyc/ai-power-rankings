@@ -10,7 +10,7 @@ import {
   useAuth as MockUseAuth,
   UserButton as MockUserButton,
 } from "./no-auth-provider";
-import { UserButtonWithAdmin } from "./user-button-with-admin";
+import { UserButtonWithSubscribe } from "./user-button-with-subscribe";
 
 // Simple client-side detection
 const isClientSide = typeof window !== "undefined";
@@ -621,8 +621,8 @@ export function UserButtonWrapper(props: Record<string, unknown>) {
 
   // After mount and auth is loaded, only show if signed in
   if (authData.isSignedIn === true) {
-    // Use UserButtonWithAdmin for Clerk auth, MockUserButton for disabled auth
-    const ButtonComponent = isAuthDisabled ? MockUserButton : UserButtonWithAdmin;
+    // Use UserButtonWithSubscribe for Clerk auth, MockUserButton for disabled auth
+    const ButtonComponent = isAuthDisabled ? MockUserButton : UserButtonWithSubscribe;
     return <ButtonComponent {...props} />;
   }
 

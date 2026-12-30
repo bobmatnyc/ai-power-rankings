@@ -29,7 +29,14 @@ vi.setConfig({ testTimeout: 60_000 });
 
 const readFile = (file: string) => readFileSync(file, "utf8");
 const ENTRIES = readModelSeeds("all", readFile);
-const LIFECYCLE = readModelLifecycle(readFile);
+const SHIPPED_LIFECYCLE = readModelLifecycle(readFile);
+// #184, #453 (owner ruling Dzg): ergo is a new row whose licence review is reviewed, so the
+// licence gate lets its move into active through. PENDING_ERGO is the same row with the review
+// still pending, to prove the gate still refuses an unreviewed new row.
+const LIFECYCLE = SHIPPED_LIFECYCLE;
+const PENDING_ERGO = ENTRIES.map((e) =>
+  e.row.slug === "ergo" ? { ...e, row: { ...e.row, licenceReview: "pending" as const, licenceReviewRuling: null } } : e
+);
 const CLAUDE_OPUS_DATA = { info: { company: "Anthropic" }, metrics: { users: 9 }, ruling: "D91" };
 // #453 (D83): the open-weight rows with a pending licence review that the lifecycle keeps active
 // were live before the licence gate, as in production; they start active. The gate refuses a
@@ -144,6 +151,26 @@ describe("per-major apply on PGlite (#329)", () => {
     expect(data["metrics"]).toEqual(CLAUDE_OPUS_DATA.metrics);
     expect(data["modelSeed"]).toBeUndefined();
     expect(data["modelLifecycle"]).toMatchObject({ major: 5, availability: { available: true, checked_at: LIFECYCLE.checkedAt } });
+  });
+
+  it("#184: a new row with a pending licence review is inserted inactive and the status step refuses to activate it, so nothing is written", async () => {
+    pg = await freshDb();
+    const before = await snapshot(pg);
+    const log: string[] = [];
+    expect(await loadModelSeeds(asSeedDb(pg), PENDING_ERGO, true, (l) => log.push(l), LIFECYCLE, MODEL_REDIRECT_REPOINTS)).toBe(1);
+    expect(log.some((l) => /^REFUSED status: ergo: /.test(l))).toBe(true);
+    expect(log).toContain("apply: nothing written because a row was refused");
+    expect(await snapshot(pg)).toEqual(before);
+  });
+
+  it("#453 Dzg: a new row with a reviewed licence and a valid ruling activates, and the ruling is stored", async () => {
+    pg = await freshDb();
+    const log: string[] = [];
+    expect(await loadModelSeeds(asSeedDb(pg), ENTRIES, true, (l) => log.push(l), LIFECYCLE, MODEL_REDIRECT_REPOINTS)).toBe(0);
+    expect(log.some((l) => /^REFUSED /.test(l))).toBe(false);
+    expect((await statuses(pg)).get("ergo")).toBe("active");
+    const { rows } = await pg.query<{ data: { modelSeed: Record<string, unknown> } }>(`SELECT data FROM public."tools" WHERE slug = 'ergo'`);
+    expect(rows[0]!.data.modelSeed).toMatchObject({ licenceReview: "reviewed", licenceReviewRuling: "Dzg" });
   });
 
   it("a second run changes nothing", async () => {

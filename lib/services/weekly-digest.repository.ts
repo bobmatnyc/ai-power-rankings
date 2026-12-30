@@ -15,6 +15,7 @@
  */
 
 import { and, desc, eq, gte, lte } from "drizzle-orm";
+import { articleDatedWithin, newestArticleFirst } from "@/lib/db/article-effective-date"; // #590
 import { articles } from "@/lib/db/article-schema";
 import { getDb } from "@/lib/db/connection";
 import { type NewWeeklyDigest, type WeeklyDigest, tools, weeklyDigests } from "@/lib/db/schema";
@@ -66,11 +67,10 @@ export function createWeeklyDigestRepository(): WeeklyDigestRepository {
         .where(
           and(
             eq(articles.status, "active"),
-            gte(articles.publishedDate, window.start),
-            lte(articles.publishedDate, window.end)
+            articleDatedWithin(window.start, window.end) // #590: keeps an undated article, by created_at
           )
         )
-        .orderBy(desc(articles.importanceScore), desc(articles.publishedDate))
+        .orderBy(desc(articles.importanceScore), newestArticleFirst)
         .limit(MAX_DIGEST_ARTICLES);
     },
 

@@ -20,6 +20,8 @@ import { currentBoard } from "./helpers/current-board";
 
 const NOT_FOUND = new Error("NEXT_NOT_FOUND");
 vi.mock("server-only", () => ({}));
+// #524: the board read goes through `unstable_cache`, which needs a Next server; pass it through.
+vi.mock("next/cache", () => ({ unstable_cache: <T,>(fn: T) => fn, revalidatePath: () => {}, revalidateTag: () => {} }));
 vi.mock("next/navigation", () => ({
   notFound: () => {
     throw NOT_FOUND;

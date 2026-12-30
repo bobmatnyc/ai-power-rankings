@@ -1,12 +1,13 @@
 /**
- * #325: the middleware's anonymous `/api/admin/*` 401 is no-store.
+ * #325: the middleware's anonymous 401 on a protected API path is no-store.
  *
- * Why: the middleware refuses an anonymous admin API request before the route runs, so a
+ * Why: the middleware refuses an anonymous protected API request before the route runs, so a
  *   route's own no-store wrapper never sees that response; it went out as
  *   `public, max-age=0, must-revalidate`.
  * What: runs the real middleware handler (Clerk's wrapper replaced by an identity
  *   function, as in `middleware-route-access.test.ts`) with an anonymous `auth`, and reads
- *   the response the middleware itself returns. `requireAdmin` is not involved.
+ *   the response the middleware itself returns. ar-Tfi: `/api/admin` was removed with the
+ *   site admin; `/api/data` and `/api/ai` are the remaining protected API prefixes.
  * Test: `npx vitest run tests/unit/middleware-401-no-store-325.test.ts`.
  */
 
@@ -36,15 +37,11 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-describe("middleware 401 for anonymous admin API requests", () => {
-  // #393: the spend route sits under the same protected prefix.
+describe("middleware 401 for anonymous protected API requests", () => {
   it.each([
-    "/api/admin/crawl-monitor/overview",
-    "/api/admin/crawl-monitor/runs",
-    "/api/admin/crawl-monitor/spend",
-    // #394: so does the balance cross-check route.
-    "/api/admin/crawl-monitor/balances",
-    "/api/admin/automated-ingestion",
+    "/api/data/db-status",
+    "/api/data/articles",
+    "/api/ai/analyze-news",
   ])(
     "%s answers 401 with Cache-Control: no-store",
     async (path) => {

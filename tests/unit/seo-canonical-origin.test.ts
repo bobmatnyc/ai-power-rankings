@@ -47,6 +47,8 @@ const TOOL_ROW = {
 // `server-only` throws outside the react-server export condition that Next.js
 // sets; the pages under test are Server Components, so neutralise the guard.
 vi.mock("server-only", () => ({}));
+// #524: the board read goes through `unstable_cache`, which needs a Next server; pass it through.
+vi.mock("next/cache", () => ({ unstable_cache: <T,>(fn: T) => fn, revalidatePath: () => {}, revalidateTag: () => {} }));
 
 vi.mock("next/headers", () => ({
   cookies: async () => ({ get: () => undefined }),
@@ -157,7 +159,7 @@ const fetchMock = vi.fn(async (input: string | URL | Request) => {
 vi.setConfig({ testTimeout: 60_000 });
 
 // Every module is imported inside a test, after this hook, so import-time env
-// reads (app/layout.tsx's `metadata`) see the simulated Vercel deployment.
+// reads (app/root-document.tsx's `rootMetadata`) see the simulated Vercel deployment.
 beforeEach(() => {
   vi.stubEnv("NEXT_PUBLIC_BASE_URL", undefined);
   vi.stubEnv("NEXTAUTH_URL", undefined);
@@ -312,20 +314,14 @@ const ENGLISH_ONLY_PAGES = [
 
 const SINGLE_PATH_PAGES = [...LOCALIZED_PAGES, ...ENGLISH_ONLY_PAGES];
 
-// #156: dashboard pages built by lib/seo/utils, as [module dir under
-// app/[lang], served route path without the locale].
-const DASHBOARD_PAGES = [
-  ["(authenticated)/dashboard", "/dashboard"],
-  ["(authenticated)/dashboard/tools", "/dashboard/tools"],
-  ["(authenticated)/dashboard/dashboard", "/dashboard/dashboard"],
-  ["(authenticated)/dashboard/rankings", "/dashboard/rankings"],
-] as const;
+// ar-Tfi: the #156 (authenticated)/dashboard pages went with the site admin.
 
 describe("SEO origin on a Vercel deployment (#153)", () => {
   it("root layout metadataBase and site-wide JSON-LD use the production origin", async () => {
-    const mod = await import("../../app/layout");
-    expectProductionUrls(mod.metadata, "app/layout metadata");
-    const blocks = jsonLdIn(mod.default({ children: null }));
+    // #443: the former app/layout.tsx is app/root-document.tsx, rendered by every root layout.
+    const mod = await import("../../app/root-document");
+    expectProductionUrls(mod.rootMetadata, "app/layout metadata");
+    const blocks = jsonLdIn(mod.RootDocument({ lang: "en", children: null }));
     expect(blocks.length).toBe(2);
     expectProductionUrls(blocks, "app/layout JSON-LD");
   });
@@ -431,25 +427,6 @@ describe("SEO origin on a Vercel deployment (#153)", () => {
     expectProductionUrls(metadata, "whats-new index");
     expectEnglishOnly(metadata, "/whats-new/2026-07", "whats-new index");
   });
-
-  it.each(DASHBOARD_PAGES)(
-    "%s metadata is noindex, self-canonical under its locale, with no hreflang (#156)",
-    async (dir, route) => {
-      const mod = await import(/* @vite-ignore */ `../../app/[lang]/${dir}/page.tsx`);
-      // A static `metadata` export cannot know the locale; read it anyway so a
-      // regression fails on the URLs rather than on a missing export.
-      const metadata = mod.generateMetadata
-        ? await mod.generateMetadata(params({ lang: "zh" }))
-        : mod.metadata;
-      expectProductionUrls(metadata, dir);
-      const canonical = `${ORIGIN}/zh${route}`;
-      expect(metadata.alternates?.canonical, `${dir} canonical`).toBe(canonical);
-      // A noindex page offers no translations to index, so it lists none.
-      expect(metadata.alternates?.languages, `${dir} hreflang`).toBeUndefined();
-      expect(metadata.robots?.index, `${dir} robots.index`).toBe(false);
-      expect(String(metadata.openGraph?.url), `${dir} og:url`).toBe(canonical);
-    }
-  );
 
   it("lib/seo/schema JSON-LD builders use the production origin", async () => {
     const schema = await import("../../lib/seo/schema");

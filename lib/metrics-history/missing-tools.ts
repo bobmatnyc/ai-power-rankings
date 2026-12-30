@@ -17,6 +17,9 @@
 
 import type { CollectorPart } from "../metrics-collectors/registry";
 
+/** #184: parts with no registry probe (github, vscode, and the open-weight huggingface key) count as not probed. */
+const UNPROBED_PARTS: readonly string[] = ["github", "vscode", "huggingface"];
+
 /** One eligible tool the part did not record for the checked date. */
 export interface MissingTool {
   part: string;
@@ -62,7 +65,7 @@ export const fetchProbe: RegistryProbe = async (part, identifier) => {
 
 async function classifyOne(tool: MissingTool, probe: RegistryProbe): Promise<FailureClass> {
   const part = tool.part as CollectorPart;
-  if (part === "github" || part === "vscode") return "not_probed";
+  if (UNPROBED_PARTS.includes(part)) return "not_probed";
   if (tool.identifier === null || probeUrl(part, tool.identifier) === null) return "no_mapping";
   try {
     const status = await probe(part, tool.identifier);
@@ -112,7 +115,7 @@ const LABELS: Record<FailureClass, string> = {
 
 /** One report line: `  pypi missing 7: 404 not found=2, ...`. Counts only. */
 export function renderMissingLine(part: string, summary: MissingSummary): string {
-  const probed = part !== "github" && part !== "vscode";
+  const probed = !UNPROBED_PARTS.includes(part);
   const classes = probed
     ? FAILURE_CLASSES.filter((c) => c !== "not_probed" || summary.counts.not_probed > 0)
     : (["not_probed"] as const);

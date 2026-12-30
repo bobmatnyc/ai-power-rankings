@@ -1,0 +1,135 @@
+{
+  "_source": "Supervisor-cleared read-only SELECT of automated_ingestion_runs.candidate_outcomes for runs b35a1982 (2026-12-05 06:00Z) and 6eda15a3 (2026-12-08 06:00Z), #537. Titles and hostnames only: no URLs, reasons or scores. 'expected' is the #537 verdict: keep (AI-coding news), drop (off-topic), either (borderline). Not listed as required drops: the latent.space show-notes pages and the theinformation.com paywall stub, which are articles or stubs, not index pages.",
+  "recency": {
+    "2026-12-08": [
+      {
+        "title": "JPMorgan downgrades GE Vernova, citing expected peak in AI capex - CNBC",
+        "domain": "www.cnbc.com",
+        "expected": "drop"
+      },
+      {
+        "title": "AI coding startup Cognition wants companies to hack themselves before attackers do - Axios",
+        "domain": "www.axios.com",
+        "expected": "keep"
+      },
+      {
+        "title": "OpenAI moves to dismiss school shooting lawsuits after judge rejects bid to seal ChatGPT conversations - TechCrunch",
+        "domain": "techcrunch.com",
+        "expected": "drop"
+      },
+      {
+        "title": "AI's emerging productivity trade-off - Axios",
+        "domain": "www.axios.com",
+        "expected": "drop"
+      },
+      {
+        "title": "Axios AI+SF Summit: Don't succumb to \"handoverism,\" experts say - Axios",
+        "domain": "www.axios.com",
+        "expected": "drop"
+      },
+      {
+        "title": "Instinct and DoorDash team up for agent-led deliveries - TechCrunch",
+        "domain": "techcrunch.com",
+        "expected": "drop"
+      },
+      {
+        "title": "AI boom could mint new geopolitical power players, Goldman Sachs says - Axios",
+        "domain": "www.axios.com",
+        "expected": "drop"
+      },
+      {
+        "title": "Post-Comprehensible AI: So much knowledge, so fast, that almost no one can understand it - Axios",
+        "domain": "www.axios.com",
+        "expected": "drop"
+      },
+      {
+        "title": "Exclusive: Clean energy's AI role due for a big rethink - Axios",
+        "domain": "www.axios.com",
+        "expected": "drop"
+      },
+      {
+        "title": "Cohere updates its open-source transcription model, launches a nano version - TechCrunch",
+        "domain": "techcrunch.com",
+        "expected": "either"
+      }
+    ],
+    "2026-12-05": [
+      {
+        "title": "Economy is in a 'mind the gap' moment, says CFR's Rebecca Patterson - CNBC",
+        "domain": "www.cnbc.com",
+        "expected": "drop"
+      },
+      {
+        "title": "IBM CEO Krishna: AI is discovering new math techniques that quantum could use to break encryption - CNBC",
+        "domain": "www.cnbc.com",
+        "expected": "drop"
+      },
+      {
+        "title": "Tim Cook, Lisa Su join Trump for TSMC groundbreaking at next phase of Arizona chip campus - CNBC",
+        "domain": "www.cnbc.com",
+        "expected": "drop"
+      },
+      {
+        "title": "OpenAI tells employees it must ‘lean into the pressures’ of being public company - CNBC",
+        "domain": "www.cnbc.com",
+        "expected": "drop"
+      },
+      {
+        "title": "The biggest obstacle to runaway AI is paying for compute - TechCrunch",
+        "domain": "techcrunch.com",
+        "expected": "drop"
+      },
+      {
+        "title": "AI coding startup Cognition now worth $78 billion - Axios",
+        "domain": "www.axios.com",
+        "expected": "keep"
+      },
+      {
+        "title": "OpenAI’s annualized revenue reportedly hovers at $50B - TechCrunch",
+        "domain": "techcrunch.com",
+        "expected": "drop"
+      },
+      {
+        "title": "OpenAI is restricting its independent evaluators, Apollo Research exec says - TechCrunch",
+        "domain": "techcrunch.com",
+        "expected": "drop"
+      },
+      {
+        "title": "OpenAI trails fourth-quarter revenue target by nearly 20%, WSJ reports - CNBC",
+        "domain": "www.cnbc.com",
+        "expected": "drop"
+      },
+      {
+        "title": "Nasdaq futures fall sharply as OpenAI reportedly struggles to meet revenue targets - CNBC",
+        "domain": "www.cnbc.com",
+        "expected": "drop"
+      }
+    ]
+  },
+  "indexPages": [
+    {
+      "run": "2026-12-05",
+      "title": "Engineering",
+      "domain": "www.anthropic.com",
+      "rule": "section_title"
+    },
+    {
+      "run": "2026-12-05",
+      "title": "Home \\ Anthropic",
+      "domain": "www-cdn.anthropic.com",
+      "rule": "section_title"
+    },
+    {
+      "run": "2026-12-08",
+      "title": "Research Archives - The JetBrains Blog",
+      "domain": "blog.jetbrains.com",
+      "rule": "archive_title"
+    },
+    {
+      "run": "2026-12-08",
+      "title": "Research - Page 2 of 5 - The JetBrains Blog",
+      "domain": "blog.jetbrains.com",
+      "rule": "paged_listing"
+    }
+  ]
+}

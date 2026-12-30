@@ -28,6 +28,7 @@ import {
   type RankingSourceTool,
   regenerateRankings,
 } from "../../lib/services/ranking-generation.service";
+import { healthyLedger } from "./helpers/collection-ledger";
 
 const now = () => new Date("2026-11-01T09:00:00Z");
 const PERIOD = "2026-11";
@@ -93,6 +94,8 @@ function fakePort(
       if (opts.latest instanceof Error) throw opts.latest;
       return opts.latest === undefined ? "2026-11-01" : opts.latest;
     };
+    // #536: every shard ok, so these cases exercise the date check alone.
+    port.loadCollectionLedger = async () => healthyLedger();
   }
   return port;
 }

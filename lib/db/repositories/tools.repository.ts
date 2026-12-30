@@ -3,11 +3,10 @@
  * Handles data access for AI tools from PostgreSQL database
  */
 
-import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, or, sql } from "drizzle-orm";
 import { getDb } from "../connection";
 import { type NewTool, type Tool, tools } from "../schema";
 import { BaseRepository, type QueryOptions } from "./base.repository";
-import { licenceAllowsActivationSql } from "./licence-review";
 
 interface ToolData {
   id: string;
@@ -180,17 +179,61 @@ export class ToolsRepository extends BaseRepository<ToolData> {
   }
 
   /**
+   * #524: the tool of each ranking snapshot entry, read in one query.
+   *
+   * Why: the board read called `findById` (then `findBySlug`) once per entry, so a
+   *   cache-MISS render paid one to three Neon round trips per entry.
+   * What: one `SELECT` for every row whose UUID, `data.id` or slug is named by a ref,
+   *   then each ref is resolved in memory with the per-entry precedence: a UUID
+   *   `toolId` against the `tools.id` column (case-insensitive, as Postgres compares
+   *   uuids), else `toolId` against `data.id`, else `toolSlug` against the slug. The
+   *   result has one element per ref, in ref order; null when no row matches. No query
+   *   when no ref names a tool. Read-only; throws when there is no database or the read fails.
+   * Test: `tests/unit/rankings-batched-tools-524.test.ts`.
+   */
+  async findForRankingEntries(refs: ReadonlyArray<{ toolId?: unknown; toolSlug?: unknown }>): Promise<Array<ToolData | null>> {
+    const idOf = (ref: { toolId?: unknown }) => (ref.toolId ? String(ref.toolId) : undefined);
+    const slugOf = (ref: { toolSlug?: unknown }) => (ref.toolSlug ? String(ref.toolSlug) : undefined);
+    const ids = [...new Set(refs.flatMap((ref) => idOf(ref) ?? []))];
+    const slugs = [...new Set(refs.flatMap((ref) => slugOf(ref) ?? []))];
+    if (ids.length === 0 && slugs.length === 0) return refs.map(() => null);
+
+    const db = getDb();
+    if (!db) throw new Error("Database not connected");
+    // #290: only UUIDs reach the uuid column; every id and slug is a bound parameter.
+    const uuids = ids.filter(isUuid);
+    const conditions = [
+      ...(uuids.length ? [inArray(tools.id, uuids)] : []),
+      ...(ids.length ? [inArray(sql`${tools.data}->>'id'`, ids)] : []),
+      ...(slugs.length ? [inArray(tools.slug, slugs)] : []),
+    ];
+    const rows = await db.select().from(tools).where(or(...conditions));
+
+    const byUuid = new Map<string, Tool>();
+    const byDataId = new Map<string, Tool>();
+    const bySlug = new Map<string, Tool>();
+    for (const row of rows) {
+      byUuid.set(row.id.toLowerCase(), row);
+      const dataId = (row.data as Record<string, unknown> | null)?.["id"];
+      // The per-entry read took the first `data.id` match (LIMIT 1); keep the first here too.
+      if (typeof dataId === "string" && !byDataId.has(dataId)) byDataId.set(dataId, row);
+      bySlug.set(row.slug, row);
+    }
+    return refs.map((ref) => {
+      const id = idOf(ref);
+      const slug = slugOf(ref);
+      const row =
+        (id !== undefined ? ((isUuid(id) ? byUuid.get(id.toLowerCase()) : undefined) ?? byDataId.get(id)) : undefined) ??
+        (slug !== undefined ? bySlug.get(slug) : undefined);
+      return row ? this.mapDbToolToData(row) : null;
+    });
+  }
+
+  /**
    * Create new tool
    */
   async create(data: Partial<ToolData>): Promise<ToolData> {
     return this.createInDb(data);
-  }
-
-  /**
-   * Update tool
-   */
-  async update(id: string, data: Partial<ToolData>): Promise<ToolData | null> {
-    return this.updateInDb(id, data);
   }
 
   /**
@@ -306,7 +349,7 @@ export class ToolsRepository extends BaseRepository<ToolData> {
     const db = getDb();
     if (!db) throw new Error("Database not connected");
 
-    // #290: match the row by its UUID, as `updateInDb` does; `data->>'id'` matched
+    // #290: match the row by its UUID, as `deleteFromDb` does; `data->>'id'` matched
     // nothing for a row with no `data.id`, so that row was never scored.
     const existing = await this.findByIdFromDb(id);
     if (!existing?.db_id) return null;
@@ -454,45 +497,6 @@ export class ToolsRepository extends BaseRepository<ToolData> {
     const firstResult = results[0];
     if (!firstResult) throw new Error("Failed to create tool");
     return this.mapDbToolToData(firstResult);
-  }
-
-  private async updateInDb(id: string, data: Partial<ToolData>): Promise<ToolData | null> {
-    const db = getDb();
-    if (!db) throw new Error("Database not connected");
-
-    const existing = await this.findByIdFromDb(id);
-    if (!existing) return null;
-
-    const { slug, name, category, status, company_id, ...rest } = data;
-    // #288: the read mapping spreads the JSONB over the columns, so a column field
-    // written to the column only would read back stale. Write it to both.
-    const columns = {
-      ...(slug && { slug }),
-      ...(name && { name }),
-      ...(category && { category }),
-      ...(status && { status }),
-    };
-
-    const updateData: Partial<Tool> = {
-      ...columns,
-      ...(company_id && { companyId: company_id }),
-      data: { ...existing, ...rest, ...columns },
-      updatedAt: new Date(),
-    };
-
-    // #288: match the row the lookup found by its UUID; a row with no `data.id`
-    // (the lookup's UUID fallback) matched nothing under `data->>'id'`.
-    // #453: a write of status active matches only a row already active or one whose stored
-    // licence review allows activation, so a pending review set after the read writes nothing.
-    const byId = eq(tools.id, existing.db_id ?? id);
-    const where =
-      status === "active"
-        ? and(byId, sql`(${tools.status} = 'active' OR ${sql.raw(licenceAllowsActivationSql(`"tools"."data"`))})`)
-        : byId;
-    const results = await db.update(tools).set(updateData).where(where).returning();
-
-    const firstResult = results[0];
-    return firstResult ? this.mapDbToolToData(firstResult) : null;
   }
 
   private async deleteFromDb(id: string): Promise<boolean> {

@@ -1,8 +1,9 @@
 /**
  * Licence-review activation gate (#453).
  *
- * Why: a model row whose licence still needs the owner's review must not go live. Three paths
- *   can make a row `active` (lifecycle `--set-status`, metrics `--activate`, admin PUT); each
+ * Why: a model row whose licence still needs the owner's review must not go live. Two paths
+ *   can make a row `active` (lifecycle `--set-status`, metrics `--activate`; the admin PUT and
+ *   its `ToolsRepository.update` write were removed with the site admin, ar-Tfi); each
  *   asks this module, in the planner and again in its UPDATE, so a row that changed after
  *   planning still cannot activate.
  * What: `licenceActivationRefusal` reads a stored `data.modelSeed` and answers why it may not
@@ -11,8 +12,7 @@
  *   value without a well-formed ruling id refuses. A row with no `modelSeed` or a null
  *   `licenceReview` (closed and legacy rows) is allowed. Rows already `active` are the caller's
  *   concern: every path skips this check for them (D83).
- * Test: `tests/unit/licence-gate-453.test.ts`, `tests/unit/licence-gate-pglite-453.test.ts`,
- *   `tests/unit/admin-tool-licence-453.test.ts`
+ * Test: `tests/unit/licence-gate-453.test.ts`, `tests/unit/licence-gate-pglite-453.test.ts`
  */
 
 /** The values `data.modelSeed.licenceReview` may hold. Null means no review applies. */

@@ -18,6 +18,7 @@ import { extractJsonObject, readCompletion } from "@/lib/services/llm-completion
 import { OPENROUTER_USAGE_REQUEST, recordOpenRouterUsage } from "@/lib/services/provider-usage"; // #325
 // #179: the one-paragraph summary rule every prompt site below interpolates.
 import {
+  assertNotDegradedOutput, // #521
   countWords,
   SUMMARY_PROMPT_RULE,
   SUMMARY_RETRY_BACKOFF_MS,
@@ -25,7 +26,23 @@ import {
   validateSummary,
 } from "@/lib/article-summary";
 import { jinaReaderService } from "./jina-reader.service";
+import { pageHtmlCache } from "./page-html-cache"; // #516
+import {
+  fetchPublicHtml,
+  INSERT_PAGE_FETCH_MAX_BYTES,
+  PAGE_FETCH_MAX_BYTES,
+  PageFetchRefusedError,
+} from "./public-page-fetch"; // #516, #575
 import { assertArticleBody } from "./article-body-guard"; // #477
+import { previewPublishedDate } from "./published-date-resolver"; // #586
+import {
+  extractPagePublishedDate,
+  PAGE_DATE_UNAVAILABLE,
+  type PageDateSignal,
+  pageStatesDate,
+  parsePageDate,
+} from "./page-published-date"; // #536, #588
+import { htmlBlocks, manualPageDate, pageStatesPublicationDate, textBlocks } from "./publication-byline"; // #595
 import { mapToolMentionsToCatalogue, type ToolMappingReport } from "./tool-mention-catalogue"; // #187
 
 // Validation schemas
@@ -118,6 +135,24 @@ type AIAnalysisResult = z.infer<typeof AIAnalysisSchema>;
 /** An analysis with the model id and the catalogue mapping report (#187). */
 type AnalyzedArticle = AIAnalysisResult & { model: string; toolMapping: ToolMappingReport };
 
+/** Request headers of every raw page fetch: the insert path's and the page-date probe's. */
+const PAGE_REQUEST_HEADERS = {
+  "User-Agent": "Mozilla/5.0 (compatible; AINewsBot/1.0; +https://ai-power-ranking.com)",
+  Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+};
+
+/**
+ * #536: `pageDate` is the date the fetched page states; null when it names
+ * none; PAGE_DATE_UNAVAILABLE when Jina gave no date and the raw page fetch failed.
+ */
+type UrlExtraction = {
+  content: string;
+  links: Array<{ href: string; text: string }>;
+  pageDate: PageDateSignal;
+  /** #595: builds the page's text blocks. Only a manual ingest calls it; `content` stays flat. */
+  blocks: () => string[];
+};
+
 /**
  * Content Extraction Service
  */
@@ -125,18 +160,18 @@ export class ContentExtractor {
   /**
    * Extract content from URL
    * Uses Jina Reader API with fallback to basic HTML fetch
+   * #575: `maxBytes` caps the raw page read; the default is the probe's 2 MB (PAGE_FETCH_MAX_BYTES),
+   * which every automated (cron) insert uses. Only a manual ingest passes INSERT_PAGE_FETCH_MAX_BYTES.
    */
-  async extractFromUrl(url: string): Promise<{ content: string; links: Array<{ href: string; text: string }> }> {
-    const result = await this.extractRawFromUrl(url);
+  async extractFromUrl(url: string, options: { maxBytes?: number } = {}): Promise<UrlExtraction> {
+    const result = await this.extractRawFromUrl(url, options.maxBytes ?? PAGE_FETCH_MAX_BYTES);
     // #477: every URL ingest path (automated run, ArticleIngestionService, admin
     // route via ArticleDatabaseService) reaches here; refuse an empty or banner body.
     assertArticleBody(result.content);
     return result;
   }
 
-  private async extractRawFromUrl(
-    url: string
-  ): Promise<{ content: string; links: Array<{ href: string; text: string }> }> {
+  private async extractRawFromUrl(url: string, maxBytes: number): Promise<UrlExtraction> {
     console.log(`[ContentExtractor] Fetching content from URL: ${url}`);
 
     // Try Jina Reader first if available
@@ -152,9 +187,17 @@ export class ContentExtractor {
           });
 
           // Jina returns markdown content without HTML, so no links to extract
+          // #536: Jina's date is its `data.publishedTime`; without one, read the raw page's own date.
+          const jinaDate = result.metadata.pagePublishedTime
+            ? parsePageDate(result.metadata.pagePublishedTime)
+            : null;
           return {
             content: result.content.substring(0, 15000),
             links: [],
+            pageDate: jinaDate
+              ? { value: jinaDate.toISOString(), strength: "structured" }
+              : await this.fetchPageDate(url, maxBytes),
+            blocks: () => textBlocks(result.content), // #595
           };
         }
       } catch (error) {
@@ -169,19 +212,7 @@ export class ContentExtractor {
     // Fallback: Basic HTML fetch
     try {
       console.log("[ContentExtractor] Using basic HTML fetch");
-      const response = await fetch(url, {
-        headers: {
-          "User-Agent": "Mozilla/5.0 (compatible; AINewsBot/1.0; +https://ai-power-ranking.com)",
-          Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-        },
-        signal: AbortSignal.timeout(15_000),
-      });
-
-      if (!response.ok) {
-        throw new Error(`Failed to fetch URL: ${response.status} ${response.statusText}`);
-      }
-
-      const html = await response.text();
+      const html = await this.fetchHtml(url, maxBytes); // #536: shared with fetchPageDate
 
       // Extract links BEFORE stripping HTML
       const links = this.extractLinksFromHtml(html);
@@ -193,13 +224,70 @@ export class ContentExtractor {
       // Limit content length for processing
       return {
         content: content.substring(0, 15000),
-        links: links.slice(0, 50) // Limit to 50 most important links
+        links: links.slice(0, 50), // Limit to 50 most important links
+        pageDate: extractPagePublishedDate(html), // #536: checked against the search date at insert
+        blocks: () => htmlBlocks(this.articleHtml(html)), // #595
       };
     } catch (error) {
       console.error(`[ContentExtractor] Error fetching URL: ${error}`);
       throw new Error(
         `Failed to extract content from URL: ${error instanceof Error ? error.message : "Unknown error"}`
       );
+    }
+  }
+
+  /**
+   * Fetches the raw page HTML; throws on a network error or a non-2xx status.
+   * #516: a page `probePageDate` already fetched is served once from the cache, not fetched again.
+   * #575: public hosts only and a capped body, like the probe; a refusal throws, so nothing is inserted.
+   */
+  private async fetchHtml(url: string, maxBytes: number): Promise<string> {
+    const probed = pageHtmlCache.take(url);
+    if (probed !== undefined) return probed;
+
+    // #575: a plain `fetch` read any size of body and followed redirects to private addresses.
+    return fetchPublicHtml(url, {
+      headers: PAGE_REQUEST_HEADERS,
+      timeoutMs: 15_000,
+      maxBytes, // #575: 2 MB on the cron path; a manual ingest may pass more
+    });
+  }
+
+  /**
+   * Why: #516 — the page's own date decides staleness, and it was read only at insert, after
+   * the paid LLM calls.
+   * What: Fetches the page once through `fetchPublicHtml` (public hosts only, capped body), caches the
+   * HTML for the insert path's later read, and returns the page's date signal. A failed or refused
+   * fetch returns PAGE_DATE_UNAVAILABLE, never throws: the candidate is kept and counted.
+   * Test: `tests/unit/page-date-gate-516.test.ts`, `tests/unit/public-page-fetch-516.test.ts`.
+   */
+  async probePageDate(url: string): Promise<PageDateSignal> {
+    try {
+      const html = await fetchPublicHtml(url, { headers: PAGE_REQUEST_HEADERS, timeoutMs: 8_000 });
+      pageHtmlCache.put(url, html);
+      return extractPagePublishedDate(html);
+    } catch (error) {
+      if (error instanceof PageFetchRefusedError) {
+        console.warn(`[ContentExtractor] Page date probe: ${error.message}`);
+      }
+      return PAGE_DATE_UNAVAILABLE;
+    }
+  }
+
+  /**
+   * #536: the Jina path's page-date read. A failed fetch returns
+   * PAGE_DATE_UNAVAILABLE, never null, so the resolver rejects an automated
+   * candidate instead of trusting its LLM date alone.
+   */
+  private async fetchPageDate(url: string, maxBytes: number): Promise<PageDateSignal> {
+    try {
+      return extractPagePublishedDate(await this.fetchHtml(url, maxBytes));
+    } catch (error) {
+      console.warn(
+        "[ContentExtractor] Page date fetch failed after Jina read:",
+        error instanceof Error ? error.message : "Unknown error"
+      );
+      return PAGE_DATE_UNAVAILABLE;
     }
   }
 
@@ -260,6 +348,27 @@ export class ContentExtractor {
    * Extract text from HTML content
    */
   private extractTextFromHtml(html: string): string {
+    let text = this.articleHtml(html);
+
+    // Remove remaining HTML tags
+    text = text.replace(/<[^>]+>/g, " ");
+
+    // Clean up whitespace
+    text = text
+      .replace(/&nbsp;/g, " ")
+      .replace(/&amp;/g, "&")
+      .replace(/&lt;/g, "<")
+      .replace(/&gt;/g, ">")
+      .replace(/&quot;/g, '"')
+      .replace(/&#039;/g, "'")
+      .replace(/\s+/g, " ")
+      .trim();
+
+    return text;
+  }
+
+  /** The HTML of the page's article, without scripts and styles; the whole page when no article is marked. */
+  private articleHtml(html: string): string {
     // Remove script and style tags
     let text = html
       .replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, "")
@@ -280,20 +389,6 @@ export class ContentExtractor {
         break;
       }
     }
-
-    // Remove remaining HTML tags
-    text = text.replace(/<[^>]+>/g, " ");
-
-    // Clean up whitespace
-    text = text
-      .replace(/&nbsp;/g, " ")
-      .replace(/&amp;/g, "&")
-      .replace(/&lt;/g, "<")
-      .replace(/&gt;/g, ">")
-      .replace(/&quot;/g, '"')
-      .replace(/&#039;/g, "'")
-      .replace(/\s+/g, " ")
-      .trim();
 
     return text;
   }
@@ -378,6 +473,9 @@ export class AIAnalyzer {
    * #180: a summary that fails `validateSummary` is regenerated once after
    * `SUMMARY_RETRY_BACKOFF_MS`; a second failure throws `SummaryRejectedError`
    * (not wrapped, so the caller can mark the candidate rather than the run).
+   * #521: a title or summary that says the body was unavailable, inferred from
+   * the URL, or a consent dialog (or is blank) throws `SummaryRejectedError`
+   * at once, without the retry.
    * Transport and parse errors are not retried here. A caller that never uses
    * the summary (admin recalculation) passes `{ validateSummary: false }`: no
    * check, no retry, no throw.
@@ -394,12 +492,14 @@ export class AIAnalyzer {
   ): Promise<AnalyzedArticle> {
     let result = await this.requestAnalysis(content, metadata);
     if (options.validateSummary === false) return result;
+    assertNotDegradedOutput(result.title, result.summary, result.rewritten_content); // #521: no retry; #575: body too
     let failures = validateSummary(result.summary);
     if (failures.length === 0) return result;
 
     console.warn("[AIAnalyzer] Summary rejected; retrying once", { failures });
     await new Promise((resolve) => setTimeout(resolve, SUMMARY_RETRY_BACKOFF_MS));
     result = await this.requestAnalysis(content, metadata);
+    assertNotDegradedOutput(result.title, result.summary, result.rewritten_content); // #521, #575
     failures = validateSummary(result.summary);
     if (failures.length > 0) {
       console.warn("[AIAnalyzer] Summary rejected after retry", { failures });
@@ -1052,6 +1152,11 @@ export class ArticleIngestionService {
   private _rankingsCalculator: RankingsCalculator | null = null;
 
   // Lazy getters - services are created on first use, not at import time
+  /** #516: the page's own date, read before assessment; see ContentExtractor.probePageDate. */
+  probePageDate(url: string): Promise<PageDateSignal> {
+    return this.contentExtractor.probePageDate(url);
+  }
+
   private get contentExtractor(): ContentExtractor {
     if (!this._contentExtractor) {
       this._contentExtractor = new ContentExtractor();
@@ -1168,6 +1273,8 @@ export class ArticleIngestionService {
       let content: string = "";
       let sourceUrl: string | undefined;
       let extractedLinks: Array<{ href: string; text: string }> = [];
+      let pageDate: PageDateSignal = null; // #536
+      let readBlocks = () => textBlocks(content); // #595: called for a manual ingest only
 
       switch (input.type) {
         case "url":
@@ -1175,9 +1282,15 @@ export class ArticleIngestionService {
             throw new Error("URL input is required for URL type");
           }
           sourceUrl = input.input;
-          const urlResult = await this.contentExtractor.extractFromUrl(input.input);
+          // #575: an automated (cron) candidate keeps the probe's 2 MB cap; a manual ingest gets the larger one.
+          const automated = input.metadata?.isAutoIngested === true || input.metadata?.discoveredVia !== undefined;
+          const urlResult = await this.contentExtractor.extractFromUrl(input.input, {
+            maxBytes: automated ? PAGE_FETCH_MAX_BYTES : INSERT_PAGE_FETCH_MAX_BYTES,
+          });
           content = urlResult.content;
           extractedLinks = urlResult.links;
+          pageDate = urlResult.pageDate; // #536
+          readBlocks = urlResult.blocks ?? (() => []); // #595: no blocks, no confirmed text date
           break;
         case "file":
           if (!input.mimeType || !input.fileName || !input.input) {
@@ -1197,6 +1310,9 @@ export class ArticleIngestionService {
           break;
       }
 
+      // #521: guard the exact text analyzed here, not only inside the extractor.
+      if (input.type === "url") assertArticleBody(content);
+
       // Step 2: Analyze content with AI
       const analysis = await this.aiAnalyzer.analyzeContent(content, {
         url: sourceUrl,
@@ -1204,6 +1320,14 @@ export class ArticleIngestionService {
         author: input.metadata?.author,
         links: extractedLinks,
       });
+      // #588: the LLM date counts only when the text it read states that day; else it is a placeholder.
+      // #595: a manual ingest needs the page to state that day as its publication date, not an event's.
+      const isManual = input.metadata?.discoveredVia === undefined;
+      const blocks = isManual ? readBlocks() : [];
+      const articleDateOnPage = isManual
+        ? pageStatesPublicationDate(blocks, analysis.published_date)
+        : pageStatesDate(content, analysis.published_date);
+      if (isManual) pageDate = manualPageDate(blocks, pageDate);
 
       // Step 3: Get current state for comparison
       const { currentRankings, existingTools, existingCompanies } = await this.getCurrentState(
@@ -1247,7 +1371,16 @@ export class ArticleIngestionService {
             toolMentions: analysis.tool_mentions,
             companyMentions: analysis.company_mentions,
             author: input.metadata?.author,
-            publishedDate: analysis.published_date ? new Date(analysis.published_date) : undefined,
+            // #595: resolved as the insert resolves it in ArticleDatabaseService
+            publishedDate: previewPublishedDate({
+              articleDate: analysis.published_date,
+              articleDateOnPage,
+              searchDate: input.metadata?.publishedDate,
+              pageDate,
+              discoveredVia: input.metadata?.discoveredVia,
+              discoveredAt: input.metadata?.discoveredAt,
+              windowDays: input.metadata?.windowDays,
+            }),
           },
           predictedChanges,
           newTools,
@@ -1290,6 +1423,8 @@ export class ArticleIngestionService {
               toolMapping: analysis.toolMapping, // #187: lets identifyNewEntities skip unmapped names
               company_mentions: analysis.company_mentions,
               published_date: analysis.published_date,
+              page_published_date: pageDate, // #536: read by the resolver in ArticleDatabaseService
+              article_date_on_page: articleDateOnPage, // #588: read by the resolver in ArticleDatabaseService
             },
             // Intentionally omit predictedChanges/newTools/newCompanies here.
             // ArticleDatabaseService recomputes them against the FULL tools table

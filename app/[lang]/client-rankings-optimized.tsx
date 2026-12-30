@@ -119,86 +119,20 @@ const RankingCard = memo(
 
 RankingCard.displayName = "RankingCard";
 
-/**
- * Optimized stats component to prevent layout shifts and reduce re-renders.
- *
- * WHY: Stats update frequently causing layout shifts and repaints. Each stat
- * update triggers a repaint of the entire stats section.
- *
- * DESIGN DECISION: Isolate stats in a memoized component with fixed dimensions
- * to prevent layout shifts and minimize repaints to only changed values.
- */
-const StatsSection = memo(
-  ({
-    loading,
-    totalTools,
-    categoriesCount,
-    avgScore,
-    lastUpdateDate,
-  }: {
-    loading: boolean;
-    totalTools: number;
-    categoriesCount: number;
-    avgScore: number;
-    lastUpdateDate: string;
-  }) => {
-    return (
-      <div
-        className="grid grid-cols-2 md:grid-cols-4 gap-3 md:gap-6 stats-grid"
-        style={{ minHeight: "120px" }}
-      >
-        <div className="text-center flex flex-col justify-center" style={{ minHeight: "80px" }}>
-          <div className="text-3xl font-bold text-primary mb-1">
-            {loading ? (
-              <div className="animate-pulse bg-ds-surface-skeleton h-9 w-12 mx-auto rounded" />
-            ) : totalTools > 0 ? (
-              totalTools
-            ) : (
-              "42"
-            )}
-          </div>
-          <div className="text-sm text-muted-foreground">Total Tools</div>
-        </div>
-        <div className="text-center flex flex-col justify-center" style={{ minHeight: "80px" }}>
-          <div className="text-3xl font-bold text-secondary mb-1">
-            {loading ? (
-              <div className="animate-pulse bg-ds-surface-skeleton h-9 w-8 mx-auto rounded" />
-            ) : categoriesCount > 0 ? (
-              categoriesCount
-            ) : (
-              "8"
-            )}
-          </div>
-          <div className="text-sm text-muted-foreground">Categories</div>
-        </div>
-        <div className="text-center flex flex-col justify-center" style={{ minHeight: "80px" }}>
-          <div className="text-3xl font-bold text-accent mb-1">
-            {loading ? (
-              <div className="animate-pulse bg-ds-surface-skeleton h-9 w-16 mx-auto rounded" />
-            ) : avgScore > 0 ? (
-              avgScore.toFixed(1)
-            ) : (
-              "72.5"
-            )}
-          </div>
-          <div className="text-sm text-muted-foreground">Avg Score</div>
-        </div>
-        <div className="text-center flex flex-col justify-center" style={{ minHeight: "80px" }}>
-          <div className="text-3xl font-bold text-foreground mb-1">
-            {loading ? (
-              <div className="animate-pulse bg-ds-surface-skeleton h-9 w-20 mx-auto rounded" />
-            ) : lastUpdateDate && !lastUpdateDate.includes("2025") ? (
-              lastUpdateDate
-            ) : (
-              "This Week"
-            )}
-          </div>
-          <div className="text-sm text-muted-foreground">Last Update</div>
-        </div>
-      </div>
-    );
-  }
-);
+/** Directory statistics, distinct from the ranked snapshot above. */
+const StatsSection = memo(({ totalTools, categoriesCount, avgScore, lastUpdateDate }: {
+  totalTools: number;
+  categoriesCount: number;
+  avgScore: number;
+  lastUpdateDate: string;
+}) => (
+  <div className="flex flex-wrap items-center gap-x-6 gap-y-2 border-y py-4 text-sm text-muted-foreground tabular-nums">
+    <span><strong>{totalTools}</strong> Total Tools</span>
+    <span><strong>{categoriesCount}</strong> Categories</span>
+    <span><strong>{avgScore > 0 ? avgScore.toFixed(1) : "—"}</strong> Avg Score</span>
+    <span><strong>{lastUpdateDate || "—"}</strong> <span>Last Update</span></span>
+  </div>
+));
 
 StatsSection.displayName = "StatsSection";
 
@@ -231,7 +165,7 @@ function ClientRankings({
   const fetchRecentUpdates = useCallback(async (): Promise<void> => {
     try {
       setRecentUpdatesLoading(true);
-      const response = await fetch('/api/tools/recent-updates');
+      const response = await fetch('/api/semantic/v1/directory/recent');
 
       if (response.ok) {
         const data = await response.json();
@@ -274,7 +208,7 @@ function ClientRankings({
    */
   const fetchToolsStatistics = useCallback(async (): Promise<void> => {
     try {
-      const response = await fetch("/api/tools");
+      const response = await fetch("/api/semantic/v1/directory");
       if (response.ok) {
         const data = await response.json();
         const tools = data.tools || [];
@@ -350,17 +284,16 @@ function ClientRankings({
       />
 
       {/* News Update Card - Shows latest AI news headlines */}
-      <div className="px-3 md:px-6 max-w-7xl mx-auto">
+      <div className="w-full">
         <NewsUpdateCard lang={lang} limit={5} />
       </div>
 
       {/* Optimized Stats Section */}
       <StatsSection
-        loading={false}
         totalTools={totalTools}
         categoriesCount={categoriesCount}
         avgScore={avgScore}
-        lastUpdateDate=""
+        lastUpdateDate={moversSnapshotDate ? new Date(moversSnapshotDate).toLocaleDateString(lang, { timeZone: "UTC" }) : ""}
       />
 
       {/* See #192: movers strip, rendered from the rows the server passed */}
@@ -373,8 +306,8 @@ function ClientRankings({
       />
 
       {/* Recently Updated Section */}
-      <section className="px-3 md:px-6 py-12">
-        <div className="max-w-7xl mx-auto">
+      <section className="py-12">
+        <div className="w-full">
           <div className="flex items-center justify-between mb-8">
             <div>
               <h2 className="text-3xl font-bold text-foreground mb-2 flex items-center">

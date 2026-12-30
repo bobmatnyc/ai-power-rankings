@@ -96,6 +96,14 @@ export const VENDOR_RELEASE_QUERY =
   "AI coding assistant or coding agent announces, launches new release, changelog or new feature for developers";
 
 /**
+ * #516: the recency pass's own fixed query. It sent the primary pass's rotated tool query, so on most
+ * days it asked the last 24 hours about four tools only.
+ * Test: `tests/unit/recency-query-516.test.ts`.
+ */
+export const RECENCY_RELEASE_QUERY =
+  "new AI coding assistant, coding agent or AI code editor release, update or launch for software developers";
+
+/**
  * #476: tracked tools whose name is a common word, a person's or place's name,
  * or a sport. Bare in an OR chain, `"Cursor"`, `"Devin"` or `"Windsurf"` matched
  * sports, robotics, markets and gadget stories on 2026-11-25 (relevance 0-6).
@@ -232,15 +240,36 @@ export function buildToolAnchoredQueries(
   date: Date,
   count: number
 ): string[] {
+  return buildToolAnchoredQueryPlan(toolNames, date, count).map((planned) => planned.query);
+}
+
+/** #516: one rotated query plus its group id, `<index>/<group count>` (no tool names). */
+export interface PlannedQuery {
+  query: string;
+  queryGroup: string;
+}
+
+/**
+ * Same queries as buildToolAnchoredQueries, each with the id of the query
+ * group it renders. #516: the run summary records the id, never the query
+ * text, so a per-pass count can be tied to a rotation slot.
+ * Test: `tests/unit/discovery-pass-funnel-516.test.ts`.
+ */
+export function buildToolAnchoredQueryPlan(
+  toolNames: readonly string[],
+  date: Date,
+  count: number
+): PlannedQuery[] {
   const names = toolNames.length > 0 ? toolNames : FALLBACK_TOOL_NAMES;
   // #476: phrases per tool replace bare names; packing respects provider limits.
   let groups = buildQueryGroups(names);
   if (groups.length === 0) groups = buildQueryGroups(FALLBACK_TOOL_NAMES);
   const start = dayNumber(date) * count;
-  const queries: string[] = [];
+  const planned: PlannedQuery[] = [];
   for (let k = 0; k < count; k++) {
-    queries.push(renderQuery(groups[(start + k) % groups.length]));
+    const index = (start + k) % groups.length;
+    planned.push({ query: renderQuery(groups[index]), queryGroup: `${index}/${groups.length}` });
   }
-  return queries;
+  return planned;
 }
 

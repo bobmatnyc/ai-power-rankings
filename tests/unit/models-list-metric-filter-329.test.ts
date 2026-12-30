@@ -18,6 +18,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const current = vi.hoisted(() => ({ rows: {} as Record<string, unknown> }));
 
 vi.mock("server-only", () => ({}));
+// #524: the board read goes through `unstable_cache`, which needs a Next server; pass it through.
+vi.mock("next/cache", () => ({ unstable_cache: <T,>(fn: T) => fn, revalidatePath: () => {}, revalidateTag: () => {} }));
 vi.mock("../../lib/db/connection", () => ({ getDb: () => ({}) }));
 vi.mock("../../lib/db/repositories/rankings.repository", () => ({
   rankingsRepository: { getCurrentRankings: async (list = "combined") => current.rows[list] ?? null },
@@ -33,6 +35,13 @@ const CODING_METRIC = {
 
 vi.mock("../../lib/db/repositories/tools.repository", () => ({
   ToolsRepository: class {
+    // #524: the board joins every entry in one call; this fixture resolves each ref by findById, then findBySlug.
+    async findForRankingEntries(refs: Array<{ toolId?: unknown; toolSlug?: unknown }>) {
+      const self = this as unknown as { findById(id: string): Promise<unknown>; findBySlug(slug: string): Promise<unknown> };
+      return Promise.all(
+        refs.map(async (r) => (r.toolId ? await self.findById(String(r.toolId)) : null) ?? (r.toolSlug ? await self.findBySlug(String(r.toolSlug)) : null))
+      );
+    }
     async findById(id: string) {
       const t = TOOLS[id];
       if (!t) return null;

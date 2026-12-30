@@ -15,7 +15,6 @@ export interface Repository<T> {
   findById(id: string): Promise<T | null>;
   findBySlug?(slug: string): Promise<T | null>;
   create(data: Partial<T>): Promise<T>;
-  update(id: string, data: Partial<T>): Promise<T | null>;
   delete(id: string): Promise<boolean>;
   count(): Promise<number>;
 }
@@ -28,7 +27,6 @@ export abstract class BaseRepository<T> implements Repository<T> {
   abstract findAll(options?: QueryOptions): Promise<T[]>;
   abstract findById(id: string): Promise<T | null>;
   abstract create(data: Partial<T>): Promise<T>;
-  abstract update(id: string, data: Partial<T>): Promise<T | null>;
   abstract delete(id: string): Promise<boolean>;
   abstract count(): Promise<number>;
 

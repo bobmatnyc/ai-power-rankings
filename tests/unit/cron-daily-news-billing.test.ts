@@ -165,12 +165,13 @@ function discoveryResults(withContent: boolean) {
     : "short";
   return [
     ["Cursor ships background agents for large monorepos", "https://news-a.example.com/cursor"],
-    ["Zed editor publishes latency benchmark results", "https://news-b.example.com/zed"],
-    ["Sourcegraph Cody pricing overhaul announced", "https://news-c.example.com/cody"],
+    ["Zed editor publishes AI coding latency benchmark results", "https://news-b.example.com/zed"],
+    ["Sourcegraph Cody AI coding assistant pricing overhaul announced", "https://news-c.example.com/cody"],
   ].map(([title, url]) => ({
     title,
     url,
-    description: "Discovery fixture.",
+    // #516: the title must name a tool or an AI-coding term to pass the prefilter; the snippet is not read.
+    description: "Discovery fixture about an AI coding tool.",
     source: new URL(url as string).hostname,
     publishedDate: now,
     content: body,
@@ -404,7 +405,7 @@ describe("GET /api/cron/daily-news — assessment circuit breaker fails closed (
     const template = discoveryResults(true)[0]!;
     return Array.from({ length: n }, (_, i) => ({
       ...template,
-      title: `Kestrel${tag}${i} Quillon${tag}${i} Varvex${tag}${i}`,
+      title: `Kestrel${tag}${i} Quillon${tag}${i} Varvex${tag}${i} coding`, // #516: title names a coding term
       url: `https://breaker-${tag}-${i}.example.org/story`,
       source: `breaker-${tag}-${i}.example.org`,
     }));
@@ -491,7 +492,7 @@ describe("GET /api/cron/daily-news — run summary log line (#172)", () => {
     const template = discoveryResults(true)[0]!;
     return {
       ...template,
-      title: `Corvane${tag} Pellith${tag} Draxum${tag}`,
+      title: `Corvane${tag} Pellith${tag} Draxum${tag} coding`,
       url: `https://summary-${tag}.example.org/story`,
       source: `summary-${tag}.example.org`,
       ...overrides,
@@ -506,7 +507,8 @@ describe("GET /api/cron/daily-news — run summary log line (#172)", () => {
       candidate("rej"), // quality-rejected below
       { ...keep[0]!, url: "https://summary-dup.example.org/story" }, // semantic duplicate of k0
       candidate("blk", { url: "https://www.reuters.com/technology/story", source: "reuters.com" }),
-      candidate("old", { publishedDate: sixtyDaysAgo, discoveredVia: "window" }), // stale
+      // #516: a window item needs a coding term in its title; its snippet is no longer read.
+      candidate("old", { publishedDate: sixtyDaysAgo, discoveredVia: "window", title: "Corvaneold Pellithold Draxumold coding" }), // stale
     ]);
     mocks.openRouterGenerate.mockImplementation(async (request: { messages: { content: string }[] }) =>
       request.messages.some((m) => m.content.includes("Corvanerej"))
@@ -563,7 +565,10 @@ describe("GET /api/cron/daily-news — run summary log line (#172)", () => {
     expect(fields["added"]).toBe(payload.data?.articlesIngested);
     expect(fields["discovered"]).toBe(payload.data?.articlesDiscovered);
     // Counts only: no URL, host or provider text in the line.
-    expect(JSON.stringify(fields)).not.toMatch(/https?:|example\.org|reuters/i);
+    // #530: `addedArticles` is the one field that names a host (domain only); it lists every added row.
+    const { addedArticles, ...rest } = fields as Record<string, unknown>;
+    expect(addedArticles).toHaveLength(fields["added"] as number);
+    expect(JSON.stringify(rest)).not.toMatch(/https?:|example\.org|reuters/i);
   });
 
   // #172 (2026-10-24: 12 assessed, 12 rejected): the summary says WHY, in counts only,
@@ -631,7 +636,10 @@ describe("GET /api/cron/daily-news — run summary log line (#172)", () => {
     expect(sum(fields["assessmentFailedReasons"])).toBe(fields["assessmentFailed"]);
 
     // No title, URL, slug, article text or model output reaches the line.
-    expect(JSON.stringify(fields)).not.toMatch(
+    // #530: `addedArticles` (id, slug, date, source, domain) is checked apart from the counts.
+    const { addedArticles, ...rest } = fields as Record<string, unknown>;
+    expect(addedArticles).toHaveLength(fields["added"] as number);
+    expect(JSON.stringify(rest)).not.toMatch(
       /Corvane|Pellith|Draxum|https?:|example\.org|story|reasoning|leak|Discovery fixture|sufficiency/i
     );
   });

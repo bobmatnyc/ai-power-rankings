@@ -110,7 +110,9 @@ describe("run counts persisted with the run row (#476)", () => {
       outcome: "run_counts",
       teaserExpanded: 1,
       teaserFallback: 0,
+      teaserSkipped: 0, // #560
       previouslyRejected: 1,
+      intake: expect.objectContaining({ previouslyRejectedQuality: 1, previouslyRejectedReassessed: 0 }), // #516
     });
   });
 });

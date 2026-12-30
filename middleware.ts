@@ -2,6 +2,7 @@ import { clerkMiddleware } from "@clerk/nextjs/server";
 import { NextResponse } from "next/server";
 import type { NextFetchEvent, NextRequest } from "next/server";
 import { harnessCategoryRewrite } from "./lib/rankings/harness-category-view";
+import { localeNotFoundRewrite } from "./lib/locale-not-found-rewrite";
 import { openWeightRewrite } from "./lib/rankings/open-weight-view";
 import { rootLocaleRedirect } from "./lib/root-locale-redirect";
 import { isApiPath, needsClerk, routeAccess } from "./lib/route-access";
@@ -43,8 +44,9 @@ function authDisabledResponse(): NextResponse | null {
  *   held-source rewrite for every matched path, as before, then the #195
  *   open-weight rewrite (`openWeightRewrite`) and the #196 category rewrite
  *   (`harnessCategoryRewrite`), then the #487 `/` -> `/en` redirect
- *   (`rootLocaleRedirect`). A path that
- *   `needsClerk()` (API, admin, dashboard, sign-in/up and the rest of the
+ *   (`rootLocaleRedirect`), then the #443 site 404 for a first segment that
+ *   is not a locale (`localeNotFoundRewrite`). A path that
+ *   `needsClerk()` (API, sign-in/up and the rest of the
  *   `(authenticated)` group) then runs `clerkHandler`, unchanged. Any other
  *   path gets the auth-disabled answer or passes through without Clerk.
  * Test: `tests/unit/middleware-clerk-scope-368.test.ts`,
@@ -75,6 +77,10 @@ export default function middleware(req: NextRequest, event: NextFetchEvent) {
   // #487: `/` redirects here, at the edge, so the bare domain invokes no page function (and no Clerk).
   const root = rootLocaleRedirect(req);
   if (root) return root;
+
+  // #443: a first segment that is not a locale gets the site 404; the [lang] root layout's notFound() has no boundary above it.
+  const notLocale = routeAccess(req) === "protected" ? null : localeNotFoundRewrite(req);
+  if (notLocale) return notLocale;
 
   // #368: Clerk runs only where auth is used; public pages skip it so the edge can cache them.
   if (needsClerk(req)) return clerkHandler(req, event);
@@ -141,10 +147,10 @@ const clerkHandler = clerkMiddleware(async (auth, req: NextRequest) => {
       const signInUrl = new URL(`/${locale}/sign-in`, req.url);
 
       // SECURITY: Validate redirect URL is internal only (prevent open redirect)
-      // Allow: /en/admin, /en/dashboard
+      // Allow: an internal path such as /en/news
       // Block: //evil.com, https://evil.com, /\evil.com
       const isInternalPath = pathname.startsWith('/') && !pathname.startsWith('//') && !pathname.startsWith('/\\');
-      const safeRedirect = isInternalPath ? pathname : `/${locale}/admin`;
+      const safeRedirect = isInternalPath ? pathname : `/${locale}`;
 
       signInUrl.searchParams.set("redirect_url", safeRedirect);
 
@@ -169,9 +175,5 @@ export const config = {
     '/((?!_next|[^?]*\\.(?:html?|css|js(?!on)|jpe?g|webp|png|gif|svg|ttf|woff2?|ico|csv|docx?|xlsx?|zip|webmanifest)).*)',
     // Always run for API routes
     '/(api|trpc)(.*)',
-    // Always run for the protected page trees; mirrors the page entries of
-    // PROTECTED_ROUTE_PATTERNS in lib/route-access.ts.
-    '/:locale/admin(.*)',
-    '/:locale/dashboard(.*)',
   ],
 };

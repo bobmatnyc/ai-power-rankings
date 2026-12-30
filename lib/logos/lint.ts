@@ -4,10 +4,12 @@
  * Why: a file with no recorded terms, a hash that no longer matches, or a `monogram` vendor
  *   that still ships a mark is a licensing defect that review does not reliably catch.
  * What: `lintLogos` reads the manifest and walks the logos directory under `root`; it returns
- *   one message per problem (empty means clean). It covers `public/logos` only.
+ *   one message per problem (empty means clean). It covers `public/logos` only, including the
+ *   two owner-exception icons (ai-T26).
  *   // See D82: the legacy `public/tool-icons` PNGs are out of scope here; L2 re-sources or
  *   // removes them.
- * Test: `tests/unit/logo-lint.test.ts` (a good fixture and each bad case, in temp dirs).
+ * Test: `tests/unit/logo-lint.test.ts` (a good fixture and each bad case, in temp dirs),
+ *   `tests/unit/logo-owner-exception.test.tsx`.
  */
 
 import { createHash } from "node:crypto";
@@ -42,7 +44,8 @@ export function lintLogos(root: string): string[] {
   if (!parsed.success) return errors;
 
   const listed = new Set<string>();
-  for (const entry of parsed.data.logos) {
+  const exceptions = (parsed.data.owner_exceptions ?? []).map((e) => ({ ...e, vendor: `owner exception ${e.tool}` }));
+  for (const entry of [...parsed.data.logos, ...exceptions]) {
     if (!entry.file) continue;
     listed.add(entry.file);
     const abs = path.join(root, entry.file);

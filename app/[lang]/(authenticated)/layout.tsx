@@ -9,7 +9,7 @@ import { ClerkAvailableProvider } from '@/contexts/clerk-context';
  * Authenticated Route Group Layout
  *
  * This layout ONLY applies to routes under app/[lang]/(authenticated)/
- * including /admin, /dashboard, /sign-in, /sign-up
+ * including /sign-in, /sign-up, /unauthorized and /clerk-debug
  *
  * Clerk is isolated to this route group, preventing it from loading
  * on public pages (95%+ of traffic).

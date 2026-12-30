@@ -28,6 +28,8 @@ const state = vi.hoisted(() => ({ current: {} as Record<string, unknown> }));
 
 const NOT_FOUND = new Error("NEXT_NOT_FOUND");
 vi.mock("server-only", () => ({}));
+// #524: the board read goes through `unstable_cache`, which needs a Next server; pass it through.
+vi.mock("next/cache", () => ({ unstable_cache: <T,>(fn: T) => fn, revalidatePath: () => {}, revalidateTag: () => {} }));
 vi.mock("next/navigation", () => ({
   notFound: () => {
     throw NOT_FOUND;
@@ -47,6 +49,13 @@ vi.mock("../../lib/db/repositories/rankings.repository", () => ({
 /** Tool `h-<subcategory>` is a harness with that subcategory; `h-none` has none; every category is `other`. */
 vi.mock("../../lib/db/repositories/tools.repository", () => ({
   ToolsRepository: class {
+    // #524: the board joins every entry in one call; this fixture resolves each ref by findById, then findBySlug.
+    async findForRankingEntries(refs: Array<{ toolId?: unknown; toolSlug?: unknown }>) {
+      const self = this as unknown as { findById(id: string): Promise<unknown>; findBySlug(slug: string): Promise<unknown> };
+      return Promise.all(
+        refs.map(async (r) => (r.toolId ? await self.findById(String(r.toolId)) : null) ?? (r.toolSlug ? await self.findBySlug(String(r.toolSlug)) : null))
+      );
+    }
     async findById(id: string) {
       const subcategory = id === "h-none" ? null : id.slice(2);
       return { id, db_id: id, slug: id, name: `Tool ${id}`, category: "other", subcategory, kind: "harness", status: "active", info: {} };

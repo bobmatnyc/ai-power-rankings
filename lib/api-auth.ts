@@ -89,14 +89,6 @@ function authNotConfiguredResponse() {
   );
 }
 
-const MOCK_ADMIN_USER = {
-  id: "mock-admin-id",
-  privateMetadata: { isAdmin: true },
-  emailAddresses: [{ emailAddress: "admin@mock.local" }],
-  firstName: "Mock",
-  lastName: "Admin",
-};
-
 /**
  * Next.js 15 safe dynamic import with React Context isolation
  * This prevents useContext errors in production builds
@@ -222,114 +214,6 @@ function authFailureResponse(error: unknown, logLabel: string) {
     },
     { status: 500 }
   );
-}
-
-/**
- * Require admin privileges for an API route.
- *
- * Why: Admin handlers rely on this as their only gate, so any path that
- * returns a user without a verified Clerk session is an open admin API.
- * What: Returns `{ userId, user, error: null }` for a signed-in user whose
- * `privateMetadata.isAdmin` is `true`; otherwise `{ error }` carrying 401
- * (no session), 403 (not an admin), 404 (user lookup empty), 503 (Clerk not
- * configured in a production-like environment, or unavailable) or 500.
- * Outside production, with auth disabled or Clerk keys unset, it returns a
- * mock admin.
- * Test: `tests/unit/api-auth-fail-closed.test.ts`, `tests/unit/admin-api-auth.test.ts`.
- */
-export async function requireAdmin() {
-  const mode = resolveAuthMode();
-  if (mode === "misconfigured") {
-    return { error: authNotConfiguredResponse() };
-  }
-  if (mode === "local-bypass") {
-    return {
-      userId: "mock-admin-id",
-      user: MOCK_ADMIN_USER as any, // Mock user object
-      error: null,
-    };
-  }
-
-  try {
-    // Use safe import to prevent useContext errors
-    const { auth, currentUser, error: importError } = await safeImportClerk();
-
-    if (importError || !auth || !currentUser) {
-      console.error("[API Auth] Clerk import failed for admin check:", importError?.message);
-      return {
-        error: NextResponse.json(
-          {
-            error: "Authentication service unavailable",
-            message: "The authentication service is not properly configured",
-            code: "AUTH_SERVICE_ERROR",
-            details: process.env["NODE_ENV"] === "development" ? importError?.message : undefined,
-          },
-          { status: 503 }
-        ),
-      };
-    }
-
-    // Call auth() in a try-catch to handle React Context errors
-    let authResult: Awaited<ReturnType<typeof auth>>;
-    let user: Awaited<ReturnType<typeof currentUser>>;
-
-    try {
-      authResult = await auth();
-      const userId = authResult?.userId;
-
-      if (!userId) {
-        return {
-          error: NextResponse.json(
-            {
-              error: "Unauthorized",
-              message: "Authentication required",
-              code: "AUTH_REQUIRED",
-            },
-            { status: 401 }
-          ),
-        };
-      }
-
-      user = await currentUser();
-    } catch (contextError) {
-      console.error("[API Auth] React Context error in admin check:", contextError);
-      throw new Error("Authentication context not available in server environment");
-    }
-
-    if (!user) {
-      return {
-        error: NextResponse.json(
-          {
-            error: "User not found",
-            message: "Unable to retrieve user information",
-            code: "USER_NOT_FOUND",
-          },
-          { status: 404 }
-        ),
-      };
-    }
-
-    const isAdmin = user.privateMetadata?.isAdmin === true;
-    const userId = authResult.userId;
-
-    if (!isAdmin) {
-      return {
-        error: NextResponse.json(
-          {
-            error: "Forbidden",
-            message: "Admin privileges required",
-            code: "ADMIN_REQUIRED",
-            userId,
-          },
-          { status: 403 }
-        ),
-      };
-    }
-
-    return { userId, user, error: null };
-  } catch (error) {
-    return { error: authFailureResponse(error, "Admin check failed") };
-  }
 }
 
 /**

@@ -138,7 +138,7 @@ describe("teaser extraction before assessment (#476)", () => {
       // Distinct titles, so semantic dedupe keeps all five.
       ["Cursor", "Windsurf", "Devin", "Copilot", "Aider"].map((tool, i) => ({
         ...candidate(urls[i]!, TEASER),
-        title: `${tool} ships release ${i} with unrelated feature set`,
+        title: `${tool} ships release ${i} with unrelated coding feature set`,
       })),
       () => new Promise<string | null>(() => undefined)
     );
@@ -212,6 +212,55 @@ describe("teaser extraction before assessment (#476)", () => {
     expect(assessedContent(url)).toBe(TEASER);
     expect(result.persistedRunCounts).toMatchObject({ teaserExpanded: 0, teaserFallback: 1 });
     expect(result.status).not.toBe("failed");
+  });
+
+  // #555: a <=100-char snippet goes to the direct-fetch branch; a nav body
+  // fetched there is retried once instead of being scored as the article.
+  it("retries a direct fetch that returned a nav-only body and assesses the full text", async () => {
+    const url = "https://openai.com/index/introducing-gpt-6-3-astra";
+    const nav = Array.from(
+      { length: 12 },
+      (_, i) => `* [Menu ${i}](https://openai.com/m${i}/)(opens in a new window)`
+    ).join("\n");
+    let calls = 0;
+    const { service, fetchArticleContent, assessedContent } = setup(
+      [candidate(url, "OpenAI launches GPT-6.3 Astra.")],
+      async () => (++calls === 1 ? nav : FULL_TEXT)
+    );
+
+    const result = await service.runDailyDiscovery({ days: 14 });
+
+    expect(fetchArticleContent).toHaveBeenCalledTimes(2);
+    expect(assessedContent(url)).toBe(FULL_TEXT);
+    expect(result.candidateOutcomes.find((o) => o.url === url)).toMatchObject({
+      expanded: true,
+      expansion: "expanded",
+    });
+  });
+
+  // #555: the run record tells "never flagged" apart from "attempted and failed".
+  it("records expansion not_flagged, failed and expanded per assessed candidate", async () => {
+    const full = "https://example.com/full-snippet";
+    const failed = "https://teaser.example/fails";
+    const expanded = "https://teaser.example/expands";
+    const { service } = setup(
+      [
+        { ...candidate(full, LONG_SNIPPET), title: "Vals benchmark ranks coding agents" },
+        { ...candidate(failed, TEASER), title: "Windsurf pricing change hits enterprise teams" },
+        { ...candidate(expanded, TEASER), title: "Cursor ships agent mode for large repositories" },
+      ],
+      async (u) => {
+        if (u === failed) throw new Error("extractor down");
+        return FULL_TEXT;
+      }
+    );
+
+    const result = await service.runDailyDiscovery({ days: 14 });
+
+    const expansionOf = (u: string) => result.candidateOutcomes.find((o) => o.url === u)?.expansion;
+    expect(expansionOf(full)).toBe("not_flagged");
+    expect(expansionOf(failed)).toBe("failed");
+    expect(expansionOf(expanded)).toBe("expanded");
   });
 
   // #476: a google.com/url redirect is fetched and deduplicated as the publisher URL.

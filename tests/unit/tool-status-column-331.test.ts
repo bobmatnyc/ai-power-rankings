@@ -4,25 +4,23 @@
  * Why: `mapDbToolToData` once spread the JSONB `data` after the column, so a redirect row whose
  *   `data.status` still said "active" read as active (and the reverse). The column is the source of
  *   truth. `tool-status-column-d58.test.ts` covers one reader with a stubbed database; this file
- *   covers each mapped reader, the sitemap and the admin write-back on a real Postgres table.
+ *   covers each mapped reader and the sitemap on a real Postgres table. The admin write-back it
+ *   also covered was removed with the site admin (ar-Tfi).
  * What: runs the real ToolsRepository over a PGlite `tools` table with two disagreeing rows: column
  *   `redirect` / data `active`, and column `active` / data `redirect`. Each reader returns the column
- *   value; the sitemap lists only the column-active row; an admin refresh keeps the redirect column
- *   and rewrites `data.status` to match it.
+ *   value; the sitemap lists only the column-active row.
  * Test: `npx vitest run tests/unit/tool-status-column-331.test.ts`. No server, no network.
  */
 
 import type { PGlite } from "@electric-sql/pglite";
-import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { linkedDb } from "./fixtures/tool-links-183-fixture";
 
-const { requireAdmin, getDb, holder } = vi.hoisted(() => {
+const { getDb, holder } = vi.hoisted(() => {
   const holder = { db: null as unknown };
-  return { requireAdmin: vi.fn(), getDb: vi.fn(() => holder.db), holder };
+  return { getDb: vi.fn(() => holder.db), holder };
 });
 vi.mock("server-only", () => ({}));
-vi.mock("../../lib/api-auth", () => ({ requireAdmin }));
 vi.mock("../../lib/db/connection", () => ({ getDb }));
 vi.mock("../../lib/services/whats-new-summary.service", () => ({ listPeriods: async () => [] }));
 vi.mock("../../lib/db/repositories/news", () => ({ newsRepository: { getPublishedSlugs: async () => [] } }));
@@ -31,7 +29,6 @@ vi.mock("../../lib/db/repositories/rankings.repository", () => ({
   rankingsRepository: { getCurrentRankings: async () => null },
 }));
 
-import { POST } from "../../app/api/admin/tools/route";
 import { ToolsRepository } from "../../lib/db/repositories/tools.repository";
 import { buildSitemapEntries } from "../../lib/sitemap";
 
@@ -57,8 +54,6 @@ beforeEach(async () => {
     ids[slug] = rows[0]!.id;
   }
   holder.db = db;
-  requireAdmin.mockReset();
-  requireAdmin.mockResolvedValue({ userId: "u", user: {}, error: null });
   repo = new ToolsRepository();
 });
 afterEach(async () => {
@@ -92,20 +87,5 @@ describe("#331 readers whose output follows the column", () => {
     const paths = (await buildSitemapEntries("https://example.test")).map((e) => new URL(e.url).pathname);
     expect(paths).toContain(`/en/tools/${BACK}`);
     expect(paths).not.toContain(`/en/tools/${ALIAS}`);
-  });
-
-  it("an admin refresh of a redirect row keeps the redirect column and syncs data.status to it", async () => {
-    const res = await POST(
-      new NextRequest("http://localhost/api/admin/tools", {
-        method: "POST",
-        body: JSON.stringify({ action: "refresh-display", toolId: ids[ALIAS] }),
-      })
-    );
-    expect(res.status).toBe(200);
-    const { rows } = await pg.query<{ status: string; data_status: string }>(
-      `SELECT status, data->>'status' AS data_status FROM public."tools" WHERE slug = $1`,
-      [ALIAS]
-    );
-    expect(rows[0]).toEqual({ status: "redirect", data_status: "redirect" });
   });
 });

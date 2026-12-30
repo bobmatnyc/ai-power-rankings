@@ -8,7 +8,7 @@
     },
     "model_cards": {
       "url": "https://huggingface.co/<hf_repo>",
-      "use": "repository id, version name and licence tag for open-weight rows",
+      "use": "repository id, version name and licence tag for open-weight rows; total and, for mixture-of-experts models, active parameter counts as the card states them (read 2026-12-11, #184)",
       "terms": "Public Hugging Face model cards, read as published on checked_at."
     }
   },
@@ -264,6 +264,14 @@
         "licence": {
           "value": "apache-2.0",
           "source_url": "https://huggingface.co/openai/gpt-oss-120b"
+        },
+        "parameters_b": {
+          "value": 117,
+          "source_url": "https://huggingface.co/openai/gpt-oss-120b"
+        },
+        "active_parameters_b": {
+          "value": 5.1,
+          "source_url": "https://huggingface.co/openai/gpt-oss-120b"
         }
       }
     },
@@ -477,6 +485,14 @@
         "licence": {
           "value": "mit",
           "source_url": "https://huggingface.co/zai-org/GLM-5.3-Flash"
+        },
+        "parameters_b": {
+          "value": 320,
+          "source_url": "https://huggingface.co/zai-org/GLM-5.3-Flash"
+        },
+        "active_parameters_b": {
+          "value": 18,
+          "source_url": "https://huggingface.co/zai-org/GLM-5.3-Flash"
         }
       }
     },
@@ -503,6 +519,14 @@
         },
         "licence": {
           "value": "minimax-community",
+          "source_url": "https://huggingface.co/MiniMaxAI/MiniMax-M3"
+        },
+        "parameters_b": {
+          "value": 428,
+          "source_url": "https://huggingface.co/MiniMaxAI/MiniMax-M3"
+        },
+        "active_parameters_b": {
+          "value": 23,
           "source_url": "https://huggingface.co/MiniMaxAI/MiniMax-M3"
         }
       }
@@ -624,6 +648,14 @@
         "licence": {
           "value": "muse-model-license",
           "source_url": "https://huggingface.co/meta-models/Muse-Spark-Open-816B-A42B"
+        },
+        "parameters_b": {
+          "value": 816,
+          "source_url": "https://huggingface.co/meta-models/Muse-Spark-Open-816B-A42B"
+        },
+        "active_parameters_b": {
+          "value": 42,
+          "source_url": "https://huggingface.co/meta-models/Muse-Spark-Open-816B-A42B"
         }
       }
     },
@@ -650,6 +682,14 @@
         },
         "licence": {
           "value": "mit",
+          "source_url": "https://huggingface.co/XiaomiMiMo/MiMo-V2.6-Pro-MOPD"
+        },
+        "parameters_b": {
+          "value": 1020,
+          "source_url": "https://huggingface.co/XiaomiMiMo/MiMo-V2.6-Pro-MOPD"
+        },
+        "active_parameters_b": {
+          "value": 42,
           "source_url": "https://huggingface.co/XiaomiMiMo/MiMo-V2.6-Pro-MOPD"
         }
       }
@@ -678,6 +718,14 @@
         "licence": {
           "value": "mit",
           "source_url": "https://huggingface.co/XiaomiMiMo/MiMo-V2.6-Flash-MOPD"
+        },
+        "parameters_b": {
+          "value": 309,
+          "source_url": "https://huggingface.co/XiaomiMiMo/MiMo-V2.6-Flash-MOPD"
+        },
+        "active_parameters_b": {
+          "value": 15,
+          "source_url": "https://huggingface.co/XiaomiMiMo/MiMo-V2.6-Flash-MOPD"
         }
       }
     },
@@ -704,6 +752,14 @@
         },
         "licence": {
           "value": "mit",
+          "source_url": "https://huggingface.co/XiaomiMiMo/MiMo-V2.5-Pro"
+        },
+        "parameters_b": {
+          "value": 1020,
+          "source_url": "https://huggingface.co/XiaomiMiMo/MiMo-V2.5-Pro"
+        },
+        "active_parameters_b": {
+          "value": 42,
           "source_url": "https://huggingface.co/XiaomiMiMo/MiMo-V2.5-Pro"
         }
       }
@@ -820,6 +876,10 @@
         "licence": {
           "value": "apache-2.0",
           "source_url": "https://huggingface.co/Qwen/Qwen3.8-27B"
+        },
+        "parameters_b": {
+          "value": 27,
+          "source_url": "https://huggingface.co/Qwen/Qwen3.8-27B"
         }
       }
     },
@@ -846,6 +906,14 @@
         },
         "licence": {
           "value": "modified-mit",
+          "source_url": "https://huggingface.co/moonshotai/Kimi-K2.6"
+        },
+        "parameters_b": {
+          "value": 1000,
+          "source_url": "https://huggingface.co/moonshotai/Kimi-K2.6"
+        },
+        "active_parameters_b": {
+          "value": 32,
           "source_url": "https://huggingface.co/moonshotai/Kimi-K2.6"
         }
       }
@@ -874,6 +942,14 @@
         "licence": {
           "value": "modified-mit",
           "source_url": "https://huggingface.co/moonshotai/Kimi-K2.7-Code"
+        },
+        "parameters_b": {
+          "value": 1000,
+          "source_url": "https://huggingface.co/moonshotai/Kimi-K2.7-Code"
+        },
+        "active_parameters_b": {
+          "value": 32,
+          "source_url": "https://huggingface.co/moonshotai/Kimi-K2.7-Code"
         }
       }
     },
@@ -900,6 +976,14 @@
         },
         "licence": {
           "value": "modified-mit",
+          "source_url": "https://huggingface.co/moonshotai/Kimi-K2-Thinking"
+        },
+        "parameters_b": {
+          "value": 1000,
+          "source_url": "https://huggingface.co/moonshotai/Kimi-K2-Thinking"
+        },
+        "active_parameters_b": {
+          "value": 32,
           "source_url": "https://huggingface.co/moonshotai/Kimi-K2-Thinking"
         }
       }
@@ -982,6 +1066,10 @@
         "licence": {
           "value": "apache-2.0",
           "source_url": "https://huggingface.co/google/gemma-4-31B-it"
+        },
+        "parameters_b": {
+          "value": 30.7,
+          "source_url": "https://huggingface.co/google/gemma-4-31B-it"
         }
       }
     },
@@ -1008,6 +1096,14 @@
         },
         "licence": {
           "value": "openmdw-1.1",
+          "source_url": "https://huggingface.co/nvidia/NVIDIA-Nemotron-3-Ultra-550B-A55B-BF16"
+        },
+        "parameters_b": {
+          "value": 550,
+          "source_url": "https://huggingface.co/nvidia/NVIDIA-Nemotron-3-Ultra-550B-A55B-BF16"
+        },
+        "active_parameters_b": {
+          "value": 55,
           "source_url": "https://huggingface.co/nvidia/NVIDIA-Nemotron-3-Ultra-550B-A55B-BF16"
         }
       }
@@ -1036,6 +1132,14 @@
         "licence": {
           "value": "openmdw-1.1",
           "source_url": "https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-BF16"
+        },
+        "parameters_b": {
+          "value": 30,
+          "source_url": "https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-BF16"
+        },
+        "active_parameters_b": {
+          "value": 3,
+          "source_url": "https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-BF16"
         }
       }
     },
@@ -1062,6 +1166,10 @@
         },
         "licence": {
           "value": "other",
+          "source_url": "https://huggingface.co/mistralai/Mistral-Medium-3.5-128B"
+        },
+        "parameters_b": {
+          "value": 128,
           "source_url": "https://huggingface.co/mistralai/Mistral-Medium-3.5-128B"
         }
       }
@@ -1090,6 +1198,14 @@
         "licence": {
           "value": "apache-2.0",
           "source_url": "https://huggingface.co/mistralai/Mistral-Small-4-119B-2603"
+        },
+        "parameters_b": {
+          "value": 119,
+          "source_url": "https://huggingface.co/mistralai/Mistral-Small-4-119B-2603"
+        },
+        "active_parameters_b": {
+          "value": 6.5,
+          "source_url": "https://huggingface.co/mistralai/Mistral-Small-4-119B-2603"
         }
       }
     },
@@ -1116,6 +1232,14 @@
         },
         "licence": {
           "value": "apache-2.0",
+          "source_url": "https://huggingface.co/mistralai/Mistral-Large-3-675B-Instruct-2512"
+        },
+        "parameters_b": {
+          "value": 675,
+          "source_url": "https://huggingface.co/mistralai/Mistral-Large-3-675B-Instruct-2512"
+        },
+        "active_parameters_b": {
+          "value": 41,
           "source_url": "https://huggingface.co/mistralai/Mistral-Large-3-675B-Instruct-2512"
         }
       }
@@ -1144,6 +1268,14 @@
         "licence": {
           "value": "llama4",
           "source_url": "https://huggingface.co/meta-llama/Llama-4-Maverick-17B-128E-Instruct"
+        },
+        "parameters_b": {
+          "value": 400,
+          "source_url": "https://huggingface.co/meta-llama/Llama-4-Maverick-17B-128E-Instruct"
+        },
+        "active_parameters_b": {
+          "value": 17,
+          "source_url": "https://huggingface.co/meta-llama/Llama-4-Maverick-17B-128E-Instruct"
         }
       }
     },
@@ -1170,6 +1302,14 @@
         },
         "licence": {
           "value": "mit",
+          "source_url": "https://huggingface.co/XiaomiMiMo/MiMo-V2.5"
+        },
+        "parameters_b": {
+          "value": 310,
+          "source_url": "https://huggingface.co/XiaomiMiMo/MiMo-V2.5"
+        },
+        "active_parameters_b": {
+          "value": 15,
           "source_url": "https://huggingface.co/XiaomiMiMo/MiMo-V2.5"
         }
       }

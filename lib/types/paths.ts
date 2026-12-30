@@ -27,7 +27,7 @@ export type LocalizedPagePath<T extends string = string> = `/${Locale}/${T}`;
 
 // ==================== App Route Types ====================
 
-export type AppRoute = "/" | "/tools" | "/rankings" | "/news" | "/about" | "/admin" | "/api-docs";
+export type AppRoute = "/" | "/tools" | "/rankings" | "/news" | "/about" | "/api-docs";
 
 export type DynamicRoute<T extends string = string> = `${AppRoute}/${T}`;
 
@@ -54,13 +54,6 @@ export type NewsCategoryRoute = `/news/category/${NewsCategory}`;
 
 export type LocalizedNewsRoute = `/${Locale}/news/${ArticleSlug}`;
 export type LocalizedNewsCategoryRoute = `/${Locale}/news/category/${NewsCategory}`;
-
-// ==================== Admin Routes ====================
-
-export type AdminSection = "dashboard" | "tools" | "articles" | "rankings" | "users" | "settings";
-
-export type AdminRoute = `/admin/${AdminSection}`;
-export type AdminSubRoute<T extends string = string> = `/admin/${AdminSection}/${T}`;
 
 // ==================== API Endpoint Types ====================
 
@@ -141,13 +134,6 @@ export function localizedNewsPath(locale: Locale, slug: ArticleSlug): LocalizedN
 }
 
 /**
- * Construct an admin route
- */
-export function adminPath(section: AdminSection): AdminRoute {
-  return `/admin/${section}` as const;
-}
-
-/**
  * Construct an API endpoint
  */
 export function apiPath(endpoint: string): APIPath {
@@ -204,7 +190,6 @@ export interface RouteParams {
   locale?: Locale;
   slug?: string;
   category?: NewsCategory;
-  section?: AdminSection;
 }
 
 export interface ToolRouteParams extends RouteParams {
@@ -221,10 +206,6 @@ export interface NewsRouteParams extends RouteParams {
 
 export interface NewsCategoryRouteParams extends RouteParams {
   category: NewsCategory;
-}
-
-export interface AdminRouteParams extends RouteParams {
-  section: AdminSection;
 }
 
 // ==================== Next.js Specific Types ====================

@@ -1,28 +1,14 @@
 {
   "name": "AI Power Rankings",
-  "short_name": "AI Rankings",
+  "short_name": "AiPR",
   "description": "The definitive monthly rankings and analysis of AI coding tools",
   "icons": [
-    {
-      "src": "/favicon.ico",
-      "sizes": "64x64 32x32 24x24 16x16",
-      "type": "image/x-icon"
-    },
-    {
-      "src": "/icon.png",
-      "type": "image/png",
-      "sizes": "192x192"
-    },
-    {
-      "src": "/apple-icon.png",
-      "type": "image/png",
-      "sizes": "180x180"
-    }
+    { "src": "/aipr.svg", "sizes": "any", "type": "image/svg+xml" }
   ],
   "start_url": "/",
   "display": "standalone",
-  "theme_color": "#3b82f6",
-  "background_color": "#1e293b",
+  "theme_color": "#274fce",
+  "background_color": "#ffffff",
   "orientation": "portrait-primary",
   "scope": "/",
   "lang": "en-US",

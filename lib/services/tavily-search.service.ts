@@ -9,12 +9,13 @@
  */
 
 import { loggers } from '@/lib/logger';
-import { buildToolAnchoredQueries, loadTrackedToolNames } from './discovery-queries';
-import { buildVendorPassRequest } from './vendor-discovery-pass'; // #516
+import { buildToolAnchoredQueryPlan, loadTrackedToolNames, RECENCY_RELEASE_QUERY } from './discovery-queries'; // #516: plan carries the group id
+import { buildVendorPassRequest, vendorDomainGroupId } from './vendor-discovery-pass'; // #516
 import { ProviderApiError } from './provider-api-error'; // #367
+import { safeProviderErrorText } from './provider-error-text'; // #596
 import { recordCrawlUsage, tavilyCredits } from './provider-usage'; // #392
 import { UNRESOLVABLE_EXCLUDE_DOMAINS } from './teaser-detection'; // #476
-import { countedPass, type DiscoveryPassListener } from './discovery-pass-counts'; // #476
+import { countedPass, type DiscoveryPassGroups, type DiscoveryPassListener } from './discovery-pass-counts'; // #476, #516
 
 /**
  * Which discovery pass produced a result.
@@ -50,6 +51,9 @@ export interface TavilySearchResult {
   // #132: records which pass found this result, so downstream freshness logic
   // stops treating Tavily's published_date as the only signal.
   discoveredVia: DiscoveredVia;
+  // #537: set on a recency result whose URL a window pass also returned, so the
+  // recency-only off-topic rule leaves it to the scorer.
+  alsoInWindowPass?: true;
 }
 
 /**
@@ -61,10 +65,13 @@ export interface TavilySearchResult {
  * What: Deduplicates by URL and, on a collision, keeps the `'recency'`-tagged
  * entry BY TAG rather than by array position. Position still decides output
  * ordering (the first occurrence keeps its slot) and still breaks ties when
- * both entries carry the same tag.
+ * both entries carry the same tag. #537: when a recency entry and a window
+ * entry share a URL, the kept recency object gets `alsoInWindowPass: true`.
+ * The object is flagged in place, not copied, because the per-pass funnel
+ * attributes results by object identity.
  * Test: `dedupeSearchResultsPreferRecency` cases in
  * tavily-search.service.recency-tagging.test.ts, including one with the push
- * order deliberately reversed.
+ * order deliberately reversed; the flag in tests/unit/candidate-prefilter-537.test.ts.
  */
 export function dedupeSearchResultsPreferRecency(
   results: TavilySearchResult[]
@@ -76,6 +83,11 @@ export function dedupeSearchResultsPreferRecency(
     if (!existing) {
       byUrl.set(result.url, result);
       continue;
+    }
+    // #537: a recency URL that a window pass also returned is not recency-only.
+    if (existing.discoveredVia !== result.discoveredVia) {
+      const recencyEntry = existing.discoveredVia === "recency" ? existing : result;
+      recencyEntry.alsoInWindowPass = true;
     }
     // Map.set on an existing key preserves the original insertion position,
     // so upgrading the tag never reorders the output.
@@ -191,11 +203,15 @@ export class TavilySearchService {
 
     // #476: tool-anchored queries rotated daily; same call count as before
     // (recency pass + primary + one supplementary = 3 searches).
-    const [primaryQuery, ...supplementaryQueries] = buildToolAnchoredQueries(
+    // #516: with the vendor pass on, only one rotated query is sent. Asking for 2 plans
+    // advanced the slot by 2 a day, so an even group count ran only the even slots.
+    const [primaryPlan, ...supplementaryPlans] = buildToolAnchoredQueryPlan(
       await loadTrackedToolNames(),
       new Date(),
-      2
+      vendorSupplementaryPass ? 1 : 2
     );
+    const primaryQuery = primaryPlan.query;
+    const primaryGroups: DiscoveryPassGroups = { queryGroup: primaryPlan.queryGroup };
 
     try {
       // #125: recent-first pass. Tavily ranks results by relevance, not
@@ -219,10 +235,9 @@ export class TavilySearchService {
       // Brave wasn't configured as a fallback).
       if (includeRecentPass && topic === 'news') {
         try {
-          const recentQuery = primaryQuery;
           // #476: countedPass reports this pass's count (or failure) once.
           const recentResults = await countedPass('recency', onPass, () =>
-            this.executeSearch(recentQuery, {
+            this.executeSearch(RECENCY_RELEASE_QUERY, { // #516: its own query, not the rotated one
               maxResults: 10,
               searchDepth,
               includeDomains,
@@ -251,28 +266,37 @@ export class TavilySearchService {
           includeDomains,
           topic,
           days,
-        })
+        }),
+        primaryGroups // #516
       );
       results.push(...primaryResults);
 
-      // #476: the vendor pass replaces the second rotated tool query (count
-      // stays 2 above so the primary query's rotation is unchanged) with a
+      // #476: the vendor pass replaces the second rotated tool query with a
       // broad release query restricted to vendor first-party domains.
       // #516: topic "general" plus a start_date window — see vendor-discovery-pass.ts.
-      const supplementary: Array<{ query: string; window: SearchWindow }> = vendorSupplementaryPass
-        ? [vendorPassSearch(new Date(), days)]
-        : supplementaryQueries.map((query) => ({ query, window: { includeDomains, topic, days } }));
+      const supplementary: Array<{ query: string; window: SearchWindow; groups: DiscoveryPassGroups }> =
+        vendorSupplementaryPass
+          ? [vendorPassSearch(new Date(), days)]
+          : supplementaryPlans.map(({ query, queryGroup }) => ({
+              query,
+              window: { includeDomains, topic, days },
+              groups: { queryGroup }, // #516
+            }));
 
       // Execute supplementary queries for better coverage
       // #476: the vendor pass is named `vendor` in its count line.
       const supplementaryPassName = vendorSupplementaryPass ? 'vendor' : 'supplementary';
-      for (const { query, window } of supplementary) {
-        const supplementaryResults = await countedPass(supplementaryPassName, onPass, () =>
-          this.executeSearch(query, {
-            maxResults: 10,
-            searchDepth: 'basic',
-            ...window,
-          })
+      for (const { query, window, groups } of supplementary) {
+        const supplementaryResults = await countedPass(
+          supplementaryPassName,
+          onPass,
+          () =>
+            this.executeSearch(query, {
+              maxResults: 10,
+              searchDepth: 'basic',
+              ...window,
+            }),
+          groups // #516
         );
         results.push(...supplementaryResults);
       }
@@ -386,7 +410,7 @@ export class TavilySearchService {
     });
 
     if (!response.ok) {
-      const errorText = await response.text();
+      const errorText = safeProviderErrorText(await response.text(), this.apiKey); // #596
       // #367: typed, so a key/auth failure is never read as a news-site refusal.
       throw new ProviderApiError('tavily', response.status, `Tavily API error: ${response.status} - ${errorText}`);
     }
@@ -455,11 +479,15 @@ interface SearchWindow {
   filterByPublishedDate?: boolean;
 }
 
-/** #516: the vendor pass's query and window for `now` and the run's lookback. */
-function vendorPassSearch(now: Date, days: number | undefined): { query: string; window: SearchWindow } {
+/** #516: the vendor pass's query, window and domain group id for `now` and the run's lookback. */
+function vendorPassSearch(
+  now: Date,
+  days: number | undefined
+): { query: string; window: SearchWindow; groups: DiscoveryPassGroups } {
   const request = buildVendorPassRequest(now, days);
   return {
     query: request.query,
+    groups: { domainGroup: vendorDomainGroupId(now, days) }, // #516
     window: {
       includeDomains: request.includeDomains,
       topic: request.topic,

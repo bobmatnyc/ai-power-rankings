@@ -124,6 +124,70 @@ aipowerranking/
 - Dictionary-based translations
 - Language-specific content delivery
 
+### Semantic API (v1)
+A versioned, self-describing read API for agents and other callers. It runs beside the
+conventional APIs (`/api/rankings`, `/api/rankings/current`, `/api/rankings/trending`,
+`/api/tools`, `/api/tools/{slug}/json`), which are unchanged. Both read the same stored
+rows; neither calls the other over HTTP. Anonymous, `GET` only, locale-free.
+
+- **Discovery:** `GET /api/semantic` lists the versions. `GET /api/semantic/v1` is the
+  catalogue, generated from one registry (`lib/semantic/registry.ts`): each operation's
+  name, version, method, URL template, and input and output JSON Schemas.
+- **Operations** (under `/api/semantic/v1`):
+
+  | Operation | Route | Answers |
+  |---|---|---|
+  | `get_current_board` | `GET /lists/{list}/board{?open}` | Site rows, exact entries, snapshot and header. Use open=1 for open-weight models |
+  | `get_trends` | `GET /lists/{list}/trends{?months}` | Top ten history with source periods |
+  | `list_tools`, `recent_tools` | `GET /directory`, `GET /directory/recent{?days}` | Directory and recent changes |
+  | `get_tool_profile`, `get_tool_details` | `GET /tools/{slug}/profile`, `GET /tools/{slug}/details` | Standing and alternatives, display metrics and news |
+  | `list_news`, `recent_news`, `get_article` | `GET /news{?limit,offset}`, `GET /news/recent{?days,limit}`, `GET /news/{slug}/article` | Feed and article views |
+  | `get_updates`, `get_summary`, `get_editorial` | `GET /updates{?days}`, `GET /updates/summary`, `GET /editorial` | Combined updates, summary and editorial |
+  | `list_boards` | `GET /lists` | The lists (harness, model, productivity): rules, visibility, current snapshot |
+  | `find_tool` | `GET /tools{?name,slug,toolId,list,cursor,limit}` | A tool's stable `toolId`; every match, `ambiguous: true` when more than one |
+  | `list_snapshots` | `GET /lists/{list}/snapshots{?period,cursor,limit}` | A list's published snapshots, newest first |
+  | `get_current_snapshot` | `GET /lists/{list}/snapshots/current` | The current snapshot; carry its id through later calls |
+  | `list_entries` | `GET /snapshots/{id}/entries{?cursor,limit}` | One snapshot's board, in board order |
+  | `get_entry` | `GET /snapshots/{id}/entries/{toolId}` | One entry with peers, ties and stored factors |
+  | `get_method` | `GET /snapshots/{id}/method` | The snapshot's profile weights, scale, tier scheme, tie rule |
+  | `compare_rank` | `GET /changes{?list,toolId,from,to}` (all four required) | One tool across two snapshots |
+  | `get_evidence` | `GET /changes/{changeId}/evidence` | The peers that explain the rank change, checked |
+
+- **Score vs rank:** `score` is the tool's own stored value (0-100, exact). `rank` is its
+  place on the board (1 = best) and depends on every peer. `rank` is the board the site
+  shows (current visibility rules, renumbered); `publishedRank` is the stored rank.
+  `scoreDelta = to.score - from.score`; `placesGained = from.rank - to.rank` (positive =
+  moved up). A score can rise while the rank falls; `get_evidence` lists who joined or
+  left the set of tools ranked above, and `placesGained = leftAhead - joinedAhead`.
+- **Ties:** `ties[]` lists entries with an identical stored score. Published order is
+  kept. The tie rule is inferred from the algorithm version
+  (`source: "inferred_from_algorithm_version"`); no tie-breaker is claimed for a pair.
+- **Missing vs zero:** a stored factor of 0 is `{status: "stored", value: 0}`; an absent
+  factor is `{status: "missing", value: null, reason: "not_in_snapshot"}`. Nothing is
+  coerced or derived. Factor history is private, so `factorHistory` is `"unavailable"`.
+- **Incompatible comparisons:** another algorithm version gives `methodChanged: true` and
+  `scoreDelta: null`, with rank movement still given. Another list gives
+  `status: "list_changed"` with no deltas. A tool on one side only is `new_entrant` or
+  `dropped` with null movement. The same snapshot twice is 400 `same_snapshot`.
+- **Snapshots:** a snapshot id is the published row's id. A republish of a period
+  replaces it; the old id answers 404 `snapshot_not_found` with `supersedes: null`.
+- **Errors and caching:** `{error: {code, message, details?}}` with 400/404/409/500/503.
+  A failed evidence check is 500 `evidence_inconsistent` with no explanation. Collections
+  return `items` and `nextCursor`; a cursor is bound to its snapshot and query.
+- **Caching (#573):** every error response is `Cache-Control: no-store`, so a failed read is
+  never kept by a cache. A success is `no-store` too, except for the reads that wrap a
+  conventional route (`list_tools`, `get_tool_details`, `recent_tools`, `list_news`,
+  `recent_news`, `get_updates`, `get_summary`, `get_editorial`, `get_trends`; `wraps` in the registry). They
+  send the wrapped route's own `Cache-Control` for the same request, plus its
+  `CDN-Cache-Control`, `Vercel-CDN-Cache-Control` and `Vary` when it sets them, read from the
+  wrapped response so the two cannot drift. A wrapped route that sends none, or `no-store`
+  (a degraded What's New feed, an empty trending history), gives `no-store`. A caller's query
+  string selects its own cache entry. Snapshot and ranking operations (`get_current_board`,
+  `list_boards`, `find_tool`, `list_snapshots`, `get_current_snapshot`, `list_entries`,
+  `get_entry`, `get_method`, `compare_rank`, `get_evidence`) and `get_tool_profile`,
+  `get_article` stay `no-store`: the edge cannot be purged on publish, and a
+  snapshot id can disappear on republish.
+
 ### Authentication
 - Secure user authentication via Clerk
 - Protected routes and API endpoints

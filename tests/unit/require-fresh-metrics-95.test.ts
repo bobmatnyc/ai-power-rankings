@@ -25,10 +25,12 @@ vi.mock("next/cache", () => ({
 const history = vi.hoisted(() => ({
   rows: vi.fn(async (): Promise<unknown[]> => []),
   latest: vi.fn(async (): Promise<string | null> => "2026-10-01"),
+  ledger: vi.fn(async (): Promise<unknown[]> => []),
 }));
 vi.mock("../../lib/metrics-history/read", () => ({
   selectMetricsHistoryRows: history.rows,
   selectLatestCollectedDate: history.latest,
+  selectCollectionLedger: history.ledger,
 }));
 
 // Records each call's options; `error` set: the route gets this rejection instead.
@@ -57,6 +59,7 @@ import {
   type FakeToolRow,
   rankingRow,
 } from "../../lib/services/__fixtures__/fake-rankings-db";
+import { healthyLedger } from "./helpers/collection-ledger";
 
 const WEBHOOK = "https://alerts.example.test/hook";
 const stamp = new Date("2026-01-01T00:00:00Z");
@@ -93,6 +96,9 @@ let fetchMock: ReturnType<typeof vi.fn>;
 const webhookCalls = () => fetchMock.mock.calls.filter(([url]) => url === WEBHOOK);
 
 beforeEach(() => {
+  // #95: the cron requests point-in-time metrics from the 2027-01 period; pin a live-scored month.
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-11-01T09:00:00.000Z"));
   fake = createFakeRankingsDb({
     rankings: [structuredClone(PUBLISHED)],
     tools: [tool("h1", "harness", 900_000), tool("m1", "model", 800_000), tool("p1", "productivity", 500_000)],
@@ -102,6 +108,8 @@ beforeEach(() => {
   publish.error = null;
   history.rows.mockReset().mockResolvedValue([]);
   history.latest.mockReset().mockResolvedValue("2026-10-01");
+  // #536: every shard ok, so these cases exercise the date check alone.
+  history.ledger.mockReset().mockResolvedValue(healthyLedger());
   vi.stubEnv("CRON_SECRET", "s");
   vi.stubEnv("ALERT_WEBHOOK_URL", WEBHOOK);
   vi.stubEnv("RANKINGS_REQUIRE_FRESH_METRICS", undefined);
@@ -112,6 +120,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.restoreAllMocks();
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();

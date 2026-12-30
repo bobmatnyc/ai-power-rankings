@@ -19,6 +19,69 @@ export const NEWS_MAX_AGE_DAYS = 7;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
+// See #521: mirrors findDegradedOutput in lib/article-summary.ts. The script runs
+// under plain `node` with no install, so it cannot import that TS module; the unit
+// test compares this list with the TS export and fails on drift.
+const BODY_SUBJECT =
+  String.raw`(?:article(?:'s)? (?:body|text|content|copy)|(?:article |story )?body copy|full (?:text|article)|source (?:article|text)|original article|page content|extracted (?:text|content|page)|(?:supplied|provided) (?:text|content|page))`;
+const CONSENT_UI = String.raw`(?:cookie|consent)[- ](?:consent |preferences? )?(?:banner|dialog|dialogue|notice|wall|pop-?up|panel|prompt)`;
+
+/** See #521: `[code, pattern]` pairs a title or summary matches when the article body was missing. */
+export const DEGRADED_OUTPUT_PATTERNS = [
+  [
+    "body_unavailable",
+    new RegExp(
+      String.raw`\b${BODY_SUBJECT}\b[^.;:]{0,40}?\b(?:not (?:been )?(?:captured|available|accessible|provided|supplied|retrieved|extracted|included|loaded)|unavailable|inaccessible|missing|could not be (?:captured|retrieved|accessed|extracted|loaded))\b`,
+      "i"
+    ),
+  ],
+  // #521: "No article text was available", "unable to retrieve the article
+  // content", "the article body was empty", and a title's "(Body Not Captured)".
+  [
+    "body_not_retrieved",
+    new RegExp(
+      String.raw`\bno ${BODY_SUBJECT}\b[^.;:]{0,30}?\b(?:available|provided|supplied|captured|retrieved|extracted|accessible|returned|included)\b` +
+        String.raw`|\bno (?:article |story )?body (?:copy|text)\b` +
+        String.raw`|\b(?:unable|failed|could not|couldn't|cannot|can't) (?:to )?(?:access|retrieve|extract|capture|load|read|fetch|obtain)\b[^.;:]{0,15}?\b${BODY_SUBJECT}\b` +
+        String.raw`|\b${BODY_SUBJECT}\b[^.;:]{0,20}?\b(?:is|was|were|appears|came back) (?:empty|blank)\b` +
+        String.raw`|\(\s*(?:body|text|content) (?:not (?:captured|available|supplied|retrieved|extracted)|unavailable|missing)\b`,
+      "i"
+    ),
+  ],
+  // #575: "The supplied text ... contains only site navigation, newsletter prompts and
+  // featured-content teasers" (run b8cc3de5, article c846c5d1) passed every check above. The
+  // subject must be the material the analyzer was given, and the chrome must follow "only" at
+  // once, so news about a pricing page or an editor's menus is not matched.
+  [
+    "page_chrome_only",
+    /\b(?:supplied|provided|extracted|returned|scraped|fetched|source) (?:text|content|page|material)\b[^.;]{0,40}?\b(?:contains|contained|consists of|consisted of|includes|included|shows|showed|offered|has|had|is|was)\b (?:only|nothing but|little more than|mostly) (?:of )?(?:the )?(?:site |page |website )?(?:navigation|menus?|newsletter|sign-?up|subscription prompts|teasers?|related links|footer|boilerplate|site chrome)\b/i,
+  ],
+  [
+    "inferred_from_url",
+    /\b(?:inferred|guessed|derived|reconstructed) from (?:the )?url\b|\burl suggests\b|\bbased (?:solely |only )?on the url\b/i,
+  ],
+  [
+    "consent_dialog",
+    new RegExp(
+      String.raw`\b(?:content|text|page|material|body)\b[^.;]{0,20}?\b(?:is|was|consists|contains|contained|shows|showed|appears|returned|offered)\b[^.;]{0,40}?\b${CONSENT_UI}\b`,
+      "i"
+    ),
+  ],
+];
+
+/**
+ * See #521: true when a `/api/news` item's title, description or summary says the
+ * article body was missing. Unlike findDegradedOutput, a blank field is not
+ * degraded: the check judges what readers see, and an item with no text is
+ * still counted by date as before.
+ */
+export function isDegradedNewsItem(item) {
+  if (item === null || typeof item !== "object") return false;
+  return [item.title, item.description, item.summary].some(
+    (text) => typeof text === "string" && DEGRADED_OUTPUT_PATTERNS.some(([, pattern]) => pattern.test(text))
+  );
+}
+
 const pass = (name, detail) => ({ level: "PASS", name, detail });
 const warn = (name, detail) => ({ level: "WARN", name, detail });
 const fail = (name, detail) => ({ level: "FAIL", name, detail });
@@ -161,7 +224,12 @@ export function checkRankingsApi(res, now) {
   return pass(name, `${count} entries, period ${period}`);
 }
 
-/** e. `/api/news`: newest `event_date` within 7 days of `now`. */
+/**
+ * e. `/api/news`: the newest non-degraded `event_date` is within 7 days of `now`.
+ *
+ * See #521: a placeholder whose body was not captured does not count as fresh.
+ * Every detail line reports how many fetched items are degraded.
+ */
 export function checkNewsApi(res, now) {
   const name = "api-news";
   const bad = statusIs(name, res, 200);
@@ -169,13 +237,19 @@ export function checkNewsApi(res, now) {
   const parsed = parseJson(name, res);
   if (parsed.result) return parsed.result;
   const news = Array.isArray(parsed.json.news) ? parsed.json.news : [];
-  const times = news.map((n) => Date.parse(n?.event_date)).filter((t) => Number.isFinite(t));
-  if (times.length === 0) return fail(name, "no news item with an event_date");
+  const dated = news.filter((n) => Number.isFinite(Date.parse(n?.event_date)));
+  if (dated.length === 0) return fail(name, "no news item with an event_date");
+  const degraded = news.filter(isDegradedNewsItem).length;
+  const tally = `${degraded} of ${news.length} items degraded`;
+  const times = dated.filter((n) => !isDegradedNewsItem(n)).map((n) => Date.parse(n.event_date));
+  if (times.length === 0) return fail(name, `no non-degraded news item with an event_date; ${tally}`);
   const newest = Math.max(...times);
   const ageDays = (now.getTime() - newest) / DAY_MS;
   const iso = new Date(newest).toISOString();
-  if (ageDays > NEWS_MAX_AGE_DAYS) return fail(name, `newest ${iso} is ${ageDays.toFixed(1)} days old`);
-  return pass(name, `newest ${iso}`);
+  if (ageDays > NEWS_MAX_AGE_DAYS) {
+    return fail(name, `newest non-degraded ${iso} is ${ageDays.toFixed(1)} days old (max ${NEWS_MAX_AGE_DAYS}); ${tally}`);
+  }
+  return pass(name, `newest non-degraded ${iso}; ${tally}`);
 }
 
 /** f. The weekly digest page for `week` is 200. */

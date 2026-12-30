@@ -308,15 +308,3 @@ export function validateSentimentScore(score: unknown): string {
   const numScore = safeToNumber(score, -1, 1, 0);
   return numScore.toFixed(2);
 }
-
-// ==================== Date Validation ====================
-
-/**
- * Validate and parse published date
- */
-export function validatePublishedDate(dateValue: unknown): Date {
-  if (!dateValue) return new Date();
-
-  const date = new Date(String(dateValue));
-  return Number.isNaN(date.getTime()) ? new Date() : date;
-}

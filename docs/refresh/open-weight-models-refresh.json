@@ -69,6 +69,8 @@
       "facts": {
         "current_version": { "value": "Kimi-K3", "source_url": "https://huggingface.co/moonshotai/Kimi-K3" },
         "hf_repo": { "value": "moonshotai/Kimi-K3", "source_url": "https://huggingface.co/moonshotai/Kimi-K3" },
+        "parameters_b": { "value": 2800, "source_url": "https://huggingface.co/moonshotai/Kimi-K3" },
+        "active_parameters_b": { "value": 104, "source_url": "https://huggingface.co/moonshotai/Kimi-K3" },
         "release_date": { "value": "2026-09-02", "source_url": "https://huggingface.co/moonshotai/Kimi-K3" }
       }
     },
@@ -111,6 +113,26 @@
         "parameters_b": { "value": 428, "source_url": "https://huggingface.co/MiniMaxAI/MiniMax-M3.1-Flash" },
         "active_parameters_b": { "value": 23, "source_url": "https://huggingface.co/MiniMaxAI/MiniMax-M3.1-Flash" },
         "release_date": { "value": "2026-10-23", "source_url": "https://huggingface.co/MiniMaxAI/MiniMax-M3.1-Flash" }
+      }
+    },
+    {
+      "slug": "ergo",
+      "name": "Ergo",
+      "vendor": "Amazon",
+      "company": "Amazon",
+      "kind": "model",
+      "modality": "text",
+      "status": "inactive",
+      "open_weight": true,
+      "source_url": "https://aws.amazon.com/ergo",
+      "description": "Open-weight model family from Amazon (AWS), served on Amazon Bedrock. Current release: Ergo 1.0.",
+      "licence_review": "reviewed",
+      "licence_review_ruling": "Dzg",
+      "facts": {
+        "current_version": { "value": "1.0", "source_url": "https://aws.amazon.com/ergo" },
+        "hf_repo": { "value": "amazon-fmr/ergo", "source_url": "https://huggingface.co/amazon-fmr/ergo" },
+        "licence": { "value": "amazon-ergo-open-weights", "source_url": "https://aws.amazon.com/ergo" },
+        "parameters_b": { "value": 1100, "source_url": "https://techcrunch.com/2026/12/01/amazon-releases-its-first-open-weight-model-ergo-to-protect-enterprise-exhaust/" }
       }
     }
   ]

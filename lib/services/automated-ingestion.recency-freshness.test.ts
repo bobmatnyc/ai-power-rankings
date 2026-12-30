@@ -300,6 +300,7 @@ describe("AutomatedIngestionService - widened window reaches the resolver (#132)
     const articleDate = daysAgo(25);
     const resolved = resolveEffectivePublishedDate({
       articleDate,
+      articleDateOnPage: true, // #588: the page states it
       searchDate: metadata.publishedDate,
       discoveredVia: metadata.discoveredVia,
       discoveredAt: metadata.discoveredAt,

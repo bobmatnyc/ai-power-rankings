@@ -13,7 +13,7 @@ export default async function SignUpPage({
         routing="path"
         path={`/${lang}/sign-up`}
         signInUrl={`/${lang}/sign-in`}
-        fallbackRedirectUrl={`/${lang}/admin`}
+        fallbackRedirectUrl={`/${lang}`}
         forceRedirectUrl={undefined}
       />
     </div>

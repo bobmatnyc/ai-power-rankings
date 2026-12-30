@@ -8,15 +8,17 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { LazySection } from "@/components/ui/lazy-section";
-import { ResponsiveCrownIcon } from "@/components/ui/crown-icon-server";
+import { MastheadLines } from "@/components/ui/aipr-brand";
 import { RankingsTableSkeleton } from "@/components/ui/skeleton";
 import type { Locale } from "@/i18n/config";
 import { getDictionary } from "@/i18n/get-dictionary";
 import { getAllKeywords } from "@/lib/metadata/static-keywords";
 import { canonicalLocale, localizedAlternates } from "@/lib/seo/alternates";
 import { siteOrigin } from "@/lib/site-origin";
+import { rootTitled } from "../root-document";
 import { STATIC_CATEGORIES } from "@/lib/data/static-categories";
-import { type CurrentRankingRow, loadCurrentRankings } from "@/lib/rankings/current-rankings";
+import { getCurrentBoard } from "@/lib/semantic/ops/current-board";
+import type { CurrentRankingRow } from "@/lib/rankings/current-rankings";
 
 // Source homepage category counts from generated data so they never drift.
 const categoryCount = (id: string): number =>
@@ -74,7 +76,8 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
     // #156: one builder for canonical and og:url, so they cannot disagree.
     const alternates = localizedAlternates(lang, "");
     const metadata = {
-      title: dict.seo?.title || "AI Power Rankings",
+      // #443: the old root layout's template suffixed this title; [lang] is the root layout now, so apply it here.
+      title: rootTitled(dict.seo?.title || "AI Power Rankings"),
       description:
         dict.seo?.description || "Comprehensive rankings of AI coding tools and assistants",
       keywords: allKeywords,
@@ -118,35 +121,19 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
 
     // Return minimal fallback metadata
     return {
-      title: "AI Power Rankings",
+      // #443: as above, the old root template's suffix.
+      title: rootTitled("AI Power Rankings"),
       description: "Comprehensive rankings of AI coding tools and assistants",
       keywords: "AI tools, coding assistant, artificial intelligence, rankings",
     };
   }
 }
 
-/**
- * The home page's rankings and snapshot date (#192).
- *
- * Why: the page showed a hardcoded top 3 with no rank changes, so the movers
- * strip was always empty and the list went stale.
- * What: reads the current snapshot through `loadCurrentRankings`, the function
- * `/api/rankings` uses, and returns its rows with the snapshot's
- * `published_at` (else `created_at`) as an ISO string. When no snapshot is
- * current, logs a warning and returns no rows, so the page renders its empty
- * state. #368: a thrown read propagates and fails the render, so ISR keeps the
- * last good page.
- * Test: `tests/unit/home-live-rankings-192.test.tsx`, `tests/unit/isr-read-errors-368.test.tsx`.
- */
+/** Same operation as GET /api/semantic/v1/lists/harness/board, without a network hop. */
 async function readHomeRankings(): Promise<{ rankings: CurrentRankingRow[]; snapshotDate?: string }> {
-  // #368: a thrown read propagates (ISR keeps the last good page); only "no snapshot" is empty.
-  const current = await loadCurrentRankings();
-  if (!current) {
-    console.warn("[Page] Home: No current rankings snapshot; rendering the empty state");
-    return { rankings: [] };
-  }
-  const { snapshot, rankings } = current;
-  return { rankings, snapshotDate: (snapshot.published_at ?? snapshot.created_at).toISOString() };
+  const { rankings, header } = await getCurrentBoard("harness");
+  if (!header.publishedAt) console.warn("[Page] Home: No current rankings snapshot, rendering the empty state");
+  return { rankings, snapshotDate: header.publishedAt ?? undefined };
 }
 
 export default async function Home({ params }: PageProps): Promise<React.JSX.Element> {
@@ -236,28 +223,18 @@ export default async function Home({ params }: PageProps): Promise<React.JSX.Ele
         <HomeInsightSlot lang={lang}>
         {/* Hero Section */}
         <section className="relative overflow-hidden">
-          {/* Background gradient */}
-          <div className="absolute inset-0 bg-gradient-to-br from-primary/5 via-secondary/5 to-accent/5" />
-
-          <div className="relative px-3 md:px-6 py-12 mx-auto max-w-7xl">
-            <div className="text-center mb-12">
+          <div className="relative aipr-gutter py-10 max-w-7xl">
+            <MastheadLines />
+            <div className="aipr-hero relative lg:w-3/5">
               <Badge className="mb-4 bg-primary/10 text-primary border-primary/20">
                 <Star className="h-3 w-3 mr-1" />
                 {dict.home.hero.badge}
               </Badge>
-              <h1 className="text-4xl md:text-6xl font-bold text-foreground mb-4 flex items-center justify-center gap-3">
-                <ResponsiveCrownIcon priority={true} />
-                <span>
-                  {dict.common.appName.split(" ")[0]}{" "}
-                  <span className="text-gradient">
-                    {dict.common.appName.split(" ").slice(1).join(" ")}
-                  </span>
-                </span>
-              </h1>
-              <p className="text-xl text-muted-foreground max-w-3xl mx-auto mb-8">
+              <h1 className="aipr-title">{lang === "en" ? "AI Power Rankings" : dict.common.appName}</h1>
+              <p className="text-base text-muted-foreground max-w-xl mb-6">
                 {dict.home.hero.description}
               </p>
-              <div className="flex flex-col sm:flex-row gap-4 justify-center items-center">
+              <div className="flex flex-col sm:flex-row flex-wrap gap-3 items-center">
                 <Button
                   size="lg"
                   className="gradient-primary text-ds-text-on-fill hover:opacity-90 transition-opacity px-8 py-3 w-full sm:w-auto min-w-[200px]"
@@ -282,11 +259,11 @@ export default async function Home({ params }: PageProps): Promise<React.JSX.Ele
               </div>
 
               {/* Secondary CTA for newsletter signup */}
-              <div className="mt-6">
-                <p className="text-sm text-muted-foreground mb-3">
-                  Get weekly updates on the latest AI tool rankings
+              <div className="mt-4 flex flex-wrap items-center gap-1">
+                <p className="text-sm text-muted-foreground mb-0">
+                  Get updates on AI tool rankings
                 </p>
-                <SignupUpdatesButton className="text-primary hover:text-primary/80" />
+                <SignupUpdatesButton lang={lang} />
               </div>
             </div>
 
@@ -304,13 +281,13 @@ export default async function Home({ params }: PageProps): Promise<React.JSX.Ele
 
         {/* Categories Overview - Lazy loaded for better initial performance */}
         <LazySection fallbackHeight="600px">
-          <section className="px-3 md:px-6 py-12 bg-muted/30">
-            <div className="max-w-7xl mx-auto">
-              <h2 className="text-3xl font-bold text-foreground mb-8 text-center">
+          <section className="py-12 bg-muted/30">
+            <div className="aipr-gutter max-w-7xl">
+              <h2 className="text-3xl font-bold text-foreground mb-8">
                 {dict.home.categories.title}
               </h2>
 
-            <div className="grid md:grid-cols-2 lg:grid-cols-4 gap-3 md:gap-6">
+            <div className="grid sm:grid-cols-2 2xl:grid-cols-4 gap-4">
               <Link href={`/${lang}/rankings?category=ide-assistant`} className="block h-full">
                 <Card className="group hover:shadow-lg transition-all duration-200 cursor-pointer border-border/50 hover:border-primary/20 h-full">
                   <CardHeader className="pb-3">
@@ -402,13 +379,13 @@ export default async function Home({ params }: PageProps): Promise<React.JSX.Ele
 
         {/* Trust Signals for T-042 SEO - Lazy loaded */}
         <LazySection fallbackHeight="500px">
-          <section className="px-3 md:px-6 py-12 bg-background">
-            <div className="max-w-7xl mx-auto">
-            <div className="text-center mb-8">
+          <section className="py-12 bg-background">
+            <div className="aipr-gutter max-w-7xl">
+            <div className="mb-8">
               <h2 className="text-2xl font-bold text-foreground mb-4">
                 Trusted by Developers Worldwide
               </h2>
-              <p className="text-muted-foreground max-w-2xl mx-auto">
+              <p className="text-muted-foreground max-w-2xl">
                 Our data-driven methodology and transparent ranking process has earned the trust of
                 the developer community
               </p>
@@ -463,9 +440,9 @@ export default async function Home({ params }: PageProps): Promise<React.JSX.Ele
 
         {/* Methodology Brief - Lazy loaded */}
         <LazySection fallbackHeight="700px">
-          <section id="methodology" className="container mx-auto px-2 md:px-4 py-16">
-          <div className="mx-auto max-w-4xl">
-            <h2 className="mb-8 text-center text-3xl font-bold">{dict.home.methodology.title}</h2>
+          <section id="methodology" className="aipr-gutter py-16">
+          <div className="max-w-4xl">
+            <h2 className="mb-8 text-3xl font-bold">{dict.home.methodology.title}</h2>
 
             <div className="grid gap-6 md:grid-cols-2">
               <Card className="hover:shadow-lg transition-shadow">

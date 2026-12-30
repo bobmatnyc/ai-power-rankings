@@ -41,6 +41,8 @@ vi.mock("../../i18n/client", () => ({ useI18n: () => ({ dict: en, lang: "fr" }) 
 vi.mock("../../components/layout/client-layout", () => ({ ClientLayout: () => null }));
 vi.mock("../../components/analytics/GoogleAnalytics", () => ({ GoogleAnalytics: () => null }));
 vi.mock("server-only", () => ({}));
+// #499: the home card reads through `unstable_cache`; pass-through keeps each test's read fresh.
+vi.mock("next/cache", () => ({ unstable_cache: <T,>(fn: T) => fn, revalidatePath: () => {}, revalidateTag: () => {} }));
 
 const CREATED = new Date("2026-11-02T07:31:00.000Z");
 const GENERATED = new Date("2026-11-03T09:00:00.000Z");

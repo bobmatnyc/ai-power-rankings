@@ -998,6 +998,21 @@
         "checked_at": "2026-10-28"
       },
       "coding_source_url": "https://www.vals.ai/benchmarks/terminal-bench-2"
+    },
+    {
+      "slug": "ergo",
+      "line": "ergo",
+      "tier": "Ergo",
+      "major": 1,
+      "point": "1.0",
+      "target_status": "active",
+      "availability": {
+        "available": true,
+        "basis": "hf_weights",
+        "source_url": "https://huggingface.co/amazon-fmr/ergo",
+        "checked_at": "2026-10-28"
+      },
+      "coding_source_url": "https://huggingface.co/amazon-fmr/ergo"
     }
   ]
 }

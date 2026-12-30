@@ -44,6 +44,65 @@ describe("needsFullText (#476)", () => {
   });
 });
 
+// #555: the 2026-12-12 openai.com launch page body (937 chars) whose menu lines
+// carry "(opens in a new window)" and so ran past the 4-word line rule.
+const OPENAI_NAV_BODY = [
+  "Skip to main content",
+  "* [Research](https://openai.com/research/)(opens in a new window)",
+  "* [Safety](https://openai.com/safety/)(opens in a new window)",
+  "* [For Business](https://openai.com/business/)(opens in a new window)",
+  "* [For Developers](https://openai.com/api/)(opens in a new window)",
+  "* [ChatGPT](https://chatgpt.com/)(opens in a new window)",
+  "* [Sora](https://openai.com/sora/)(opens in a new window)",
+  "* [Codex](https://openai.com/codex/)(opens in a new window)",
+  "* [Stories](https://openai.com/stories/)(opens in a new window)",
+  "* [Company](https://openai.com/about/)(opens in a new window)",
+  "* [Careers](https://openai.com/careers/)(opens in a new window)",
+  "* [News](https://openai.com/news/)(opens in a new window)",
+  "* API Platform(opens in a new window)",
+  "* Foundation(opens in a new window).",
+  "Log in Try ChatGPT(opens in a new window)",
+  "Introducing GPT-6.3 Astra | OpenAI",
+  "GPT-6.3 Astra is our newest model for agentic coding and long-horizon tasks.",
+].join("\n");
+
+const PARAGRAPH =
+  "OpenAI released GPT-6.3 Astra today, a model tuned for agentic coding that keeps long tasks on track across many files.";
+
+describe("nav-heavy vendor pages (#555)", () => {
+  it("flags the 937-char openai.com nav body", () => {
+    expect(OPENAI_NAV_BODY.length).toBe(937);
+    expect(isNavBoilerplate(OPENAI_NAV_BODY)).toBe(true);
+    expect(needsFullText(OPENAI_NAV_BODY)).toBe(true);
+  });
+
+  it("flags the same body with its whitespace collapsed to one line", () => {
+    const collapsed = OPENAI_NAV_BODY.replace(/\s+/g, " ");
+    expect(collapsed.length).toBeGreaterThan(TEASER_MAX_CHARS);
+    expect(needsFullText(collapsed)).toBe(true);
+  });
+
+  it("does not flag a prose article", () => {
+    const article = Array.from({ length: 6 }, () => PARAGRAPH).join("\n\n");
+    expect(isNavBoilerplate(article)).toBe(false);
+    expect(needsFullText(article)).toBe(false);
+  });
+
+  it("does not flag a prose article with two '(opens in a new window)' links", () => {
+    const article = [
+      PARAGRAPH,
+      `The [system card](https://openai.com/astra-card)(opens in a new window) lists the evaluations. ${PARAGRAPH}`,
+      PARAGRAPH,
+      `Pricing is on the [API page](https://openai.com/api/pricing)(opens in a new window) for all tiers. ${PARAGRAPH}`,
+      PARAGRAPH,
+    ].join("\n\n");
+    expect(isNavBoilerplate(article)).toBe(false);
+    expect(needsFullText(article)).toBe(false);
+    const oneLine = article.replace(/\s+/g, " ");
+    expect(needsFullText(oneLine)).toBe(false);
+  });
+});
+
 describe("resolvePublisherUrl (#476)", () => {
   it.each([
     [

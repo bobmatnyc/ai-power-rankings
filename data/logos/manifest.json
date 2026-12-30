@@ -1,4 +1,28 @@
 {
   "version": 1,
-  "logos": []
+  "logos": [],
+  "owner_exceptions": [
+    {
+      "tool": "cursor",
+      "file": "public/logos/cursor.png",
+      "owner_decision_date": "2026-12-27",
+      "owner_decision_ref": "Dvx",
+      "source_url": "https://cursor.com/brand",
+      "terms_url": "https://cursor.com/brand",
+      "fetched_at": "2026-12-26",
+      "sha256": "3a76e431d6b2ea68fafbf613c1b0d04264cb0ef1034d7197f82421d8ad388b86",
+      "note": "Shown by owner decision, not under a vendor grant."
+    },
+    {
+      "tool": "claude-code",
+      "file": "public/logos/claude-code.png",
+      "owner_decision_date": "2026-12-27",
+      "owner_decision_ref": "Dvx",
+      "source_url": "https://marketplace.visualstudio.com/items?itemName=anthropic.claude-code",
+      "terms_url": "https://www.anthropic.com/legal/trademark-guidelines",
+      "fetched_at": "2026-12-26",
+      "sha256": "e8dba9ae740e482533638ba1f4a45f6dc79cf0695428977f085d210781ae094b",
+      "note": "Shown by owner decision, not under a vendor grant."
+    }
+  ]
 }

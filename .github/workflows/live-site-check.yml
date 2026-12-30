@@ -11,7 +11,7 @@ name: Live site check
 
 on:
   schedule:
-    - cron: '15 7 * * *'
+    - cron: '8 7 * * *'
     # #516: backup. Must equal BACKUP_CRON.
     - cron: '41 11 * * *'
   workflow_dispatch:

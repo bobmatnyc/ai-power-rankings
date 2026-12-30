@@ -64,15 +64,12 @@ export function SignupForUpdatesModal({
       <DialogContent className="sm:max-w-[450px]">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
-            {dict.newsletter?.modal?.title || "Sign In"}
-            <span className="inline-flex items-center rounded-full bg-ds-surface-tag-blue px-2.5 py-0.5 text-xs font-medium text-blue-800 dark:text-blue-400">
-              Coming Soon
-            </span>
+            Register for updates
           </DialogTitle>
           <DialogDescription>
             {isSignedIn
               ? "You're signed in! Welcome to AI Power Rankings."
-              : "Sign in to access AI Power Rankings (authentication coming soon)"}
+              : "Create an AiPR account or sign in to manage your email preferences."}
           </DialogDescription>
         </DialogHeader>
 
@@ -114,7 +111,7 @@ export function SignupForUpdatesModal({
             <div className="space-y-4">
               <div className="text-center space-y-4">
                 <p className="text-sm text-muted-foreground">
-                  Create an account to access AI Power Rankings and receive weekly updates
+                  Choose whether to receive updates after registration.
                 </p>
 
                 <Button
@@ -122,7 +119,7 @@ export function SignupForUpdatesModal({
                   className="w-full"
                   size="lg"
                 >
-                  Sign Up
+                  Register for updates
                 </Button>
 
                 <p className="text-xs text-muted-foreground">

@@ -1,27 +1,6 @@
-// Centralized category color system
-export function getCategoryColor(category: string): string {
-  const colors: Record<string, string> = {
-    "ide-assistant": "bg-blue-100 text-blue-900 dark:bg-blue-900/20 dark:text-blue-400",
-    "autonomous-agent": "bg-purple-100 text-purple-900 dark:bg-purple-900/20 dark:text-purple-400",
-    "code-completion": "bg-green-100 text-green-900 dark:bg-green-900/20 dark:text-green-400",
-    testing: "bg-orange-100 text-orange-900 dark:bg-orange-900/20 dark:text-orange-400",
-    documentation: "bg-pink-100 text-pink-900 dark:bg-pink-900/20 dark:text-pink-400",
-    "code-review": "bg-indigo-100 text-indigo-900 dark:bg-indigo-900/20 dark:text-indigo-400",
-    security: "bg-red-100 text-red-900 dark:bg-red-900/20 dark:text-red-400",
-    "cloud-ide": "bg-cyan-100 text-cyan-900 dark:bg-cyan-900/20 dark:text-cyan-400",
-    collaboration: "bg-teal-100 text-teal-900 dark:bg-teal-900/20 dark:text-teal-400",
-    "ai-chat": "bg-violet-100 text-violet-900 dark:bg-violet-900/20 dark:text-violet-400",
-    "devops-assistant":
-      "bg-emerald-100 text-emerald-900 dark:bg-emerald-900/20 dark:text-emerald-400",
-    product: "bg-amber-100 text-amber-900 dark:bg-amber-900/20 dark:text-amber-400",
-    default: "bg-gray-100 text-gray-900 dark:bg-gray-900/20 dark:text-gray-400",
-  };
-
-  return (
-    colors[category] ||
-    colors["default"] ||
-    "bg-gray-100 text-gray-900 dark:bg-gray-900/20 dark:text-gray-400"
-  );
+// Category names carry the distinction. Reserve saturated colors for movement.
+export function getCategoryColor(_category: string): string {
+  return "bg-ds-accent-subtle text-ds-accent border-transparent hover:bg-ds-accent-subtle";
 }
 
 // Get just the background color class (for cases where text color is handled separately)
