@@ -10,7 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  * What: the default case runs the real publish path against the in-memory Drizzle stand-in
  *   (`fake-rankings-db`) with the history read module replaced by spies. The stale case
  *   hands the route a mocked publish result; the clock is pinned to 2026-11, before the route
- *   turns point-in-time on (2027-01). `fetch` is stubbed; `ALERT_WEBHOOK_URL` points at a test URL.
+ *   turns point-in-time on (2027-02). `fetch` is stubbed; `ALERT_WEBHOOK_URL` points at a test URL.
  * Test: `npx vitest run tests/unit/regenerate-rankings-freshness-95.test.ts`. No network, no database.
  */
 
@@ -71,7 +71,7 @@ let fetchMock: ReturnType<typeof vi.fn>;
 const webhookCalls = () => fetchMock.mock.calls.filter(([url]) => url === WEBHOOK);
 
 beforeEach(() => {
-  // #95: the cron requests point-in-time metrics from the 2027-01 period; pin a live-scored month.
+  // #95: the cron requests point-in-time metrics from the 2027-02 period; pin a live-scored month.
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date("2026-11-01T09:00:00.000Z"));
   db.client = createFakeRankingsDb({

@@ -12,7 +12,7 @@
  * - Idempotent per period; concurrent/duplicate runs for the same period return 409
  * - #95 step 7: `RANKINGS_REQUIRE_FRESH_METRICS=true` turns on the blocking freshness mode;
  *   a refused run (`StaleMetricsError`) writes nothing, alerts and returns 409. Unset: flag mode.
- * - #95 (owner decision D02): a run whose period is 2027-01 or later scores from
+ * - #95: a run whose period is 2027-02 or later scores from
  *   point-in-time metrics (the dated metrics history); earlier periods score live `tools.data`.
  * Test: `tests/unit/publish-active-185.test.ts`, `tests/unit/point-in-time-cron-flag-95.test.ts`.
  */
@@ -28,8 +28,8 @@ import {
   toPeriod,
 } from "@/lib/services/ranking-generation.service";
 
-// #95: D02 turns point-in-time metrics on from the 2027-01-01 publish; "YYYY-MM" compares as text.
-const POINT_IN_TIME_FROM_PERIOD = "2027-01";
+// #95: 2027-01 scores live like 2026-12, because collected npm and VS Code values have faults; "YYYY-MM" compares as text.
+const POINT_IN_TIME_FROM_PERIOD = "2027-02";
 
 /**
  * Send a failure alert via webhook when the cron route encounters an error.
@@ -191,7 +191,7 @@ export async function GET(request: Request) {
         // #95: the freshness guard's finding (flag-only).
         stale_metrics: result.staleMetrics,
         metrics_freshness: result.metricsFreshness,
-        // #95: what the point-in-time path used; null before the 2027-01 period.
+        // #95: what the point-in-time path used; null before the 2027-02 period.
         point_in_time: result.pointInTime,
         durationMs: duration,
       },
