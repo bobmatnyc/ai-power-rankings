@@ -39,10 +39,10 @@ import {
   extractPagePublishedDate,
   PAGE_DATE_UNAVAILABLE,
   type PageDateSignal,
-  pageStatesDateInAnyLocale, // #590
   pageStatesDate,
   parsePageDate,
 } from "./page-published-date"; // #536, #588
+import { htmlBlocks, manualPageDate, pageStatesPublicationDate, textBlocks } from "./publication-byline"; // #595
 import { mapToolMentionsToCatalogue, type ToolMappingReport } from "./tool-mention-catalogue"; // #187
 
 // Validation schemas
@@ -149,6 +149,8 @@ type UrlExtraction = {
   content: string;
   links: Array<{ href: string; text: string }>;
   pageDate: PageDateSignal;
+  /** #595: builds the page's text blocks. Only a manual ingest calls it; `content` stays flat. */
+  blocks: () => string[];
 };
 
 /**
@@ -195,6 +197,7 @@ export class ContentExtractor {
             pageDate: jinaDate
               ? { value: jinaDate.toISOString(), strength: "structured" }
               : await this.fetchPageDate(url, maxBytes),
+            blocks: () => textBlocks(result.content), // #595
           };
         }
       } catch (error) {
@@ -223,6 +226,7 @@ export class ContentExtractor {
         content: content.substring(0, 15000),
         links: links.slice(0, 50), // Limit to 50 most important links
         pageDate: extractPagePublishedDate(html), // #536: checked against the search date at insert
+        blocks: () => htmlBlocks(this.articleHtml(html)), // #595
       };
     } catch (error) {
       console.error(`[ContentExtractor] Error fetching URL: ${error}`);
@@ -344,6 +348,27 @@ export class ContentExtractor {
    * Extract text from HTML content
    */
   private extractTextFromHtml(html: string): string {
+    let text = this.articleHtml(html);
+
+    // Remove remaining HTML tags
+    text = text.replace(/<[^>]+>/g, " ");
+
+    // Clean up whitespace
+    text = text
+      .replace(/&nbsp;/g, " ")
+      .replace(/&amp;/g, "&")
+      .replace(/&lt;/g, "<")
+      .replace(/&gt;/g, ">")
+      .replace(/&quot;/g, '"')
+      .replace(/&#039;/g, "'")
+      .replace(/\s+/g, " ")
+      .trim();
+
+    return text;
+  }
+
+  /** The HTML of the page's article, without scripts and styles; the whole page when no article is marked. */
+  private articleHtml(html: string): string {
     // Remove script and style tags
     let text = html
       .replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, "")
@@ -364,20 +389,6 @@ export class ContentExtractor {
         break;
       }
     }
-
-    // Remove remaining HTML tags
-    text = text.replace(/<[^>]+>/g, " ");
-
-    // Clean up whitespace
-    text = text
-      .replace(/&nbsp;/g, " ")
-      .replace(/&amp;/g, "&")
-      .replace(/&lt;/g, "<")
-      .replace(/&gt;/g, ">")
-      .replace(/&quot;/g, '"')
-      .replace(/&#039;/g, "'")
-      .replace(/\s+/g, " ")
-      .trim();
 
     return text;
   }
@@ -1263,6 +1274,7 @@ export class ArticleIngestionService {
       let sourceUrl: string | undefined;
       let extractedLinks: Array<{ href: string; text: string }> = [];
       let pageDate: PageDateSignal = null; // #536
+      let readBlocks = () => textBlocks(content); // #595: called for a manual ingest only
 
       switch (input.type) {
         case "url":
@@ -1278,6 +1290,7 @@ export class ArticleIngestionService {
           content = urlResult.content;
           extractedLinks = urlResult.links;
           pageDate = urlResult.pageDate; // #536
+          readBlocks = urlResult.blocks ?? (() => []); // #595: no blocks, no confirmed text date
           break;
         case "file":
           if (!input.mimeType || !input.fileName || !input.input) {
@@ -1308,9 +1321,13 @@ export class ArticleIngestionService {
         links: extractedLinks,
       });
       // #588: the LLM date counts only when the text it read states that day; else it is a placeholder.
-      // #590: a manual ingest also reads the date forms the automated check does not.
-      const statesDate = input.metadata?.discoveredVia === undefined ? pageStatesDateInAnyLocale : pageStatesDate;
-      const articleDateOnPage = statesDate(content, analysis.published_date);
+      // #595: a manual ingest needs the page to state that day as its publication date, not an event's.
+      const isManual = input.metadata?.discoveredVia === undefined;
+      const blocks = isManual ? readBlocks() : [];
+      const articleDateOnPage = isManual
+        ? pageStatesPublicationDate(blocks, analysis.published_date)
+        : pageStatesDate(content, analysis.published_date);
+      if (isManual) pageDate = manualPageDate(blocks, pageDate);
 
       // Step 3: Get current state for comparison
       const { currentRankings, existingTools, existingCompanies } = await this.getCurrentState(
@@ -1354,7 +1371,16 @@ export class ArticleIngestionService {
             toolMentions: analysis.tool_mentions,
             companyMentions: analysis.company_mentions,
             author: input.metadata?.author,
-            publishedDate: previewPublishedDate(analysis.published_date), // #586: no January 1 for "2025"
+            // #595: resolved as the insert resolves it in ArticleDatabaseService
+            publishedDate: previewPublishedDate({
+              articleDate: analysis.published_date,
+              articleDateOnPage,
+              searchDate: input.metadata?.publishedDate,
+              pageDate,
+              discoveredVia: input.metadata?.discoveredVia,
+              discoveredAt: input.metadata?.discoveredAt,
+              windowDays: input.metadata?.windowDays,
+            }),
           },
           predictedChanges,
           newTools,
