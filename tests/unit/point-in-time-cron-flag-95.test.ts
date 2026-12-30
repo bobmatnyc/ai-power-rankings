@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
- * The monthly cron turns point-in-time metrics on from the 2027-01 period (#95, owner decision D02).
+ * The monthly cron turns point-in-time metrics on from the 2027-02 period (#95).
  *
- * Why: D02 scores the public rankings from `tool_metrics_history` from the 2027-01-01 publish on;
- *   every earlier period keeps scoring live `tools.data`. The rule must read the period the run
+ * Why: the public rankings are scored from `tool_metrics_history` from the 2027-02-01 publish on;
+ *   every earlier period, 2027-01 included, keeps scoring live `tools.data`. The rule must read the period the run
  *   publishes, and a history refusal on that path must never turn into a live-scored publish.
  * What: drives the cron route through the real `publishActiveRankings()` against the in-memory
  *   Drizzle stand-in (`fake-rankings-db`). The history read module is replaced by spies, the
@@ -57,7 +57,7 @@ import { healthyLedger } from "./helpers/collection-ledger";
 
 const WEBHOOK = "https://alerts.example.test/hook";
 const stamp = new Date("2026-01-01T00:00:00Z");
-const FIRST_RUN = "2027-01-01T09:00:00.000Z";
+const FIRST_RUN = "2027-02-01T09:00:00.000Z";
 
 function tool(id: string, kind: string, users: number): FakeToolRow {
   return {
@@ -72,6 +72,8 @@ function tool(id: string, kind: string, users: number): FakeToolRow {
     updatedAt: stamp,
   };
 }
+
+const TOOLS = [tool("h1", "harness", 900_000), tool("m1", "model", 800_000), tool("p1", "productivity", 500_000)];
 
 const PUBLISHED: FakeRankingRow = rankingRow({
   id: "published-2026-12",
@@ -107,7 +109,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
   fake = createFakeRankingsDb({
     rankings: [structuredClone(PUBLISHED)],
-    tools: [tool("h1", "harness", 900_000), tool("m1", "model", 800_000), tool("p1", "productivity", 500_000)],
+    tools: structuredClone(TOOLS),
   });
   db.client = fake.client;
   publish.calls = [];
@@ -131,10 +133,13 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe("the cron's point-in-time boundary (#95, D02)", () => {
+describe("the cron's point-in-time boundary (#95)", () => {
   it.each([
     ["2026-12-01T09:00:00.000Z", "2026-12"],
     ["2026-12-31T23:59:59.999Z", "2026-12"],
+    ["2027-01-01T00:00:00.000Z", "2027-01"],
+    ["2027-01-01T09:00:00.000Z", "2027-01"],
+    ["2027-01-31T23:59:59.999Z", "2027-01"],
   ])("a run at %s (period %s) scores live, exactly as before", async (iso, period) => {
     at(iso);
 
@@ -150,10 +155,39 @@ describe("the cron's point-in-time boundary (#95, D02)", () => {
     expect(history.latest).not.toHaveBeenCalled();
   });
 
+  it("2027-01 publishes the boards 2026-12 would, even with fresh history and require mode on (#95)", async () => {
+    // Fresh January history: a run that read it would stamp and score h1 differently.
+    history.rows.mockResolvedValue([h1Row("2027-01-01")]);
+    history.latest.mockResolvedValue("2027-01-01");
+    vi.stubEnv("RANKINGS_REQUIRE_FRESH_METRICS", "true");
+    const boards: unknown[] = [];
+    for (const [iso, period] of [
+      ["2026-12-31T23:59:59.999Z", "2026-12"],
+      ["2027-01-01T00:00:00.000Z", "2027-01"],
+    ] as const) {
+      const run = createFakeRankingsDb({ rankings: [], tools: structuredClone(TOOLS) });
+      db.client = run.client;
+      at(iso);
+      const response = await cron();
+      expect(response.status).toBe(200);
+      expect(await response.json()).toMatchObject({
+        period,
+        stale_metrics: false,
+        metrics_freshness: { mode: "require", status: "not_applicable" },
+      });
+      boards.push(run.state.rankings.map(({ list, data }) => ({ list, data })));
+    }
+
+    expect(boards[0]).toHaveLength(3);
+    expect(boards[1]).toEqual(boards[0]);
+    expect(webhookTexts()).toEqual([]);
+  });
+
   it.each([
-    ["2027-01-01T00:00:00.000Z", "2027-01"],
-    [FIRST_RUN, "2027-01"],
-    ["2027-02-01T09:00:00.000Z", "2027-02"],
+    ["2027-02-01T00:00:00.000Z", "2027-02"],
+    [FIRST_RUN, "2027-02"],
+    ["2027-12-01T09:00:00.000Z", "2027-12"],
+    ["2028-01-01T09:00:00.000Z", "2028-01"],
   ])("a run at %s requests point-in-time metrics for period %s", async (iso, period) => {
     at(iso);
     history.rows.mockResolvedValue([h1Row(`${period}-01`)]);
@@ -176,14 +210,14 @@ describe("the cron's point-in-time boundary (#95, D02)", () => {
 
   it("the completion log of the first run states that point-in-time applied", async () => {
     at(FIRST_RUN);
-    history.rows.mockResolvedValue([h1Row("2027-01-01")]);
-    history.latest.mockResolvedValue("2027-01-01");
+    history.rows.mockResolvedValue([h1Row("2027-02-01")]);
+    history.latest.mockResolvedValue("2027-02-01");
     const info = vi.spyOn(loggers.api, "info");
 
     expect((await cron()).status).toBe(200);
     expect(info).toHaveBeenCalledWith(
       "Cron: Ranking regeneration complete",
-      expect.objectContaining({ period: "2027-01", pointInTime: expect.objectContaining({ applied: true, snapshotTools: 1 }) })
+      expect.objectContaining({ period: "2027-02", pointInTime: expect.objectContaining({ applied: true, snapshotTools: 1 }) })
     );
   });
 });
@@ -197,7 +231,7 @@ describe("history refusals on the first point-in-time run (#95)", () => {
     const body = await response.json();
 
     expect(response.status).toBe(500);
-    expect(body).toMatchObject({ success: false, details: expect.stringMatching(/2027-01 could not be read/) });
+    expect(body).toMatchObject({ success: false, details: expect.stringMatching(/2027-02 could not be read/) });
     expect(webhookTexts()).toEqual(["[CRON FAILURE] /api/cron/regenerate-rankings"]);
     expect(fake.state.writes).toEqual([]);
     expect(fake.state.rankings).toEqual([PUBLISHED]);
@@ -213,8 +247,8 @@ describe("history refusals on the first point-in-time run (#95)", () => {
     const body = await response.json();
 
     expect(response.status).toBe(409);
-    expect(body).toMatchObject({ success: false, period: "2027-01", metrics_freshness: { status: "stale" } });
-    expect(publish.calls).toEqual([{ period: "2027-01", usePointInTimeMetrics: true, metricsFreshness: "require" }]);
+    expect(body).toMatchObject({ success: false, period: "2027-02", metrics_freshness: { status: "stale" } });
+    expect(publish.calls).toEqual([{ period: "2027-02", usePointInTimeMetrics: true, metricsFreshness: "require" }]);
     expect(webhookTexts()).toEqual(["[CRON FAILURE] /api/cron/regenerate-rankings"]);
     expect(fake.state.writes).toEqual([]);
     expect(fake.state.rankings).toEqual([PUBLISHED]);
