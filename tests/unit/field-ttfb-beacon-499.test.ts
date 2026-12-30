@@ -9,7 +9,7 @@
  *   derives the route and TTFB from a navigation entry and returns null for webdriver,
  *   prerendered, bfcache/back-forward, browser-cache and bot-UA navigations.
  *   `installFieldTtfbBeacon` sends one beacon after load (or on pagehide), never two, and
- *   never on a webdriver page. No DOM: a plain object stands in for `window`.
+ *   never on a webdriver page; a remount in the same document does not send again. No DOM: a plain object stands in for `window`.
  * Test: `npx vitest run tests/unit/field-ttfb-beacon-499.test.ts`.
  */
 
@@ -225,5 +225,48 @@ describe("#499 installFieldTtfbBeacon", () => {
     fire("pagehide");
     flushTimers();
     expect(sendBeacon).not.toHaveBeenCalled();
+  });
+
+  // A language switch remounts the [lang] root layout inside the same document.
+  it("sends nothing more when the component remounts after the send", () => {
+    const { win, sendBeacon, fire, flushTimers } = fakeWindow();
+    const cleanup = installFieldTtfbBeacon(win, RENDERED_AT);
+    fire("load");
+    flushTimers();
+    expect(sendBeacon).toHaveBeenCalledTimes(1);
+
+    cleanup();
+    win.document.readyState = "complete";
+    for (let i = 1; i <= 2; i += 1) {
+      const unmount = installFieldTtfbBeacon(win, RENDERED_AT + i);
+      flushTimers();
+      fire("pagehide");
+      unmount();
+    }
+    expect(sendBeacon).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["loading", "complete"])(
+    "sends exactly once, with the document's own render time, when it remounts before the send (%s)",
+    (readyState) => {
+      const { win, sendBeacon, fire, flushTimers } = fakeWindow({ readyState });
+      installFieldTtfbBeacon(win, RENDERED_AT)();
+      installFieldTtfbBeacon(win, RENDERED_AT + 60_000);
+      fire("load");
+      flushTimers();
+      fire("pagehide");
+      expect(sendBeacon).toHaveBeenCalledTimes(1);
+      expect(JSON.parse(sendBeacon.mock.calls[0]?.[1] ?? "{}").renderedAt).toBe(RENDERED_AT);
+    }
+  );
+
+  it("sends one beacon for each new document", () => {
+    for (let i = 0; i < 2; i += 1) {
+      const { win, sendBeacon, fire, flushTimers } = fakeWindow();
+      installFieldTtfbBeacon(win, RENDERED_AT);
+      fire("load");
+      flushTimers();
+      expect(sendBeacon).toHaveBeenCalledTimes(1);
+    }
   });
 });

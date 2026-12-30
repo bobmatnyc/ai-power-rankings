@@ -11,7 +11,8 @@
  *   It returns null for a webdriver browser, a prerendered or prerendering document,
  *   a back/forward or browser-cache document, a bot user agent and an out-of-range
  *   value. `installFieldTtfbBeacon` sends once with `navigator.sendBeacon`, on a task
- *   after `load`, or on `pagehide` if the page leaves first.
+ *   after `load`, or on `pagehide` if the page leaves first. A remount in the same
+ *   document (a language switch, React strict mode) never sends a second one.
  * Test: `tests/unit/field-ttfb-beacon-499.test.ts`.
  */
 
@@ -79,21 +80,31 @@ export function buildBeaconPayload(env: BeaconEnvironment): FieldTtfbPayload | n
   return payload;
 }
 
+// #499: a language switch remounts the [lang] root layout without a new document, so the
+// sent flag, and the render time of the HTML that was measured, belong to the document.
+const beaconByDocument = new WeakMap<object, { renderedAt: number | undefined; sent: boolean }>();
+
 /**
- * Sends at most one beacon for this document. Returns a cleanup that removes the listeners.
+ * Sends at most one beacon for this document, however often it is installed. Returns a
+ * cleanup that removes the listeners; a later install in the same document takes over an
+ * unsent beacon.
  */
 export function installFieldTtfbBeacon(win: BeaconWindow, renderedAt: number | undefined): () => void {
-  let done = false;
+  const beacon = beaconByDocument.get(win.document) ?? { renderedAt, sent: false };
+  beaconByDocument.set(win.document, beacon);
+  if (beacon.sent) return () => {};
+
+  let removed = false;
   const send = () => {
-    if (done) return;
-    done = true;
+    if (removed || beacon.sent) return;
+    beacon.sent = true;
     cleanup();
     const payload = buildBeaconPayload({
       navigationEntry: win.performance.getEntriesByType("navigation")[0] as NavigationEntryLike | undefined,
       webdriver: win.navigator.webdriver,
       prerendering: win.document.prerendering,
       userAgent: win.navigator.userAgent,
-      renderedAt,
+      renderedAt: beacon.renderedAt,
       nowMs: win.performance.now(),
     });
     if (payload && typeof win.navigator.sendBeacon === "function") {
@@ -118,7 +129,7 @@ export function installFieldTtfbBeacon(win: BeaconWindow, renderedAt: number | u
   else win.addEventListener("load", onLoad);
   win.addEventListener("pagehide", send);
   return () => {
-    done = true;
+    removed = true;
     cleanup();
   };
 }
