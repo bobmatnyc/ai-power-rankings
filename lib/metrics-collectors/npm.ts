@@ -6,13 +6,14 @@
  * What: see scripts/collect-npm-metrics.ts for the CLI that drives it.
  *   #95: a failed registry lookup or search throws, so it is never read as "no package".
  *   A failed downloads request leaves that figure out of the metrics, never 0; the other
- *   values are kept. Requests retry a timeout, network error, 429 or 5xx (fetch-retry.ts).
+ *   values are kept. Requests retry a timeout, network error, 429 or 5xx (fetch-retry.ts);
+ *   the last-week request does not.
  *   Downloads are fetched only for the package that is returned.
  * Test: `tests/unit/metrics-collectors-95.test.ts`, `tests/unit/metrics-failed-not-zero-95.test.ts`
  */
 
 import { fetchWithRetry } from "./fetch-retry";
-import type { CollectorOptions } from "./fetch-signal";
+import { type CollectorOptions, fetchSignal } from "./fetch-signal";
 
 /** #95: the names npm can hold; for any other name a 400, 405 or 422 also means "no such package". */
 const NPM_NAME = /^(?:@[a-z0-9~-][a-z0-9._~-]*\/)?[a-z0-9~-][a-z0-9._~-]*$/i;
@@ -118,10 +119,10 @@ export class NpmMetricsCollector {
    */
   private async getDownloads(period: "last-month" | "last-week", packageName: string): Promise<number | undefined> {
     try {
-      const response = await fetchWithRetry(
-        `${this.downloadsUrl}/point/${period}/${encodeURIComponent(packageName)}`,
-        this.signal
-      );
+      const url = `${this.downloadsUrl}/point/${period}/${encodeURIComponent(packageName)}`;
+      // #95: one attempt for last-week: scoring never reads it, and its retry waits cost other tools their slot.
+      const response =
+        period === "last-week" ? await fetch(url, { signal: fetchSignal(this.signal) }) : await fetchWithRetry(url, this.signal);
       if (!response.ok) throw new Error(`npm downloads API error: ${response.status}`);
       const downloads = (await response.json())?.downloads;
       if (typeof downloads !== "number" || !Number.isFinite(downloads)) throw new Error("npm downloads API body has no count");
@@ -137,7 +138,7 @@ export class NpmMetricsCollector {
     return this.getDownloads("last-month", packageName);
   }
 
-  /** Last-week downloads; undefined when the request failed (#95). */
+  /** Last-week downloads, from one attempt; undefined when the request failed (#95). */
   async getWeeklyDownloads(packageName: string): Promise<number | undefined> {
     return this.getDownloads("last-week", packageName);
   }

@@ -16,7 +16,8 @@
  *   #95: an adapter whose `degraded()` gives a reason (github without its token) ends
  *   `partial` with that reason in `error`, even when every tool was recorded.
  *   #95: a found tool with a figure whose request failed (`missing`) is recorded without that
- *   figure and counted `flagged`; the shard ends `partial` and `error` counts the figures.
+ *   figure and counted `flagged`, and `error` counts the figures. The shard ends `partial`
+ *   unless every failed figure is in `UNSCORED_FIGURES`.
  * Test: `tests/unit/metrics-collect-shard-95.test.ts`, `tests/unit/metrics-failed-not-zero-95.test.ts`
  */
 
@@ -29,6 +30,9 @@ import {
 } from "../metrics-collectors/registry";
 
 export const SHARD_DEADLINE_MS = 270_000;
+
+/** #95: `part.key` figures scoring never reads; a failed one is reported but leaves the shard's status alone. */
+const UNSCORED_FIGURES: ReadonlySet<string> = new Set(["npm.downloads_last_week"]);
 
 export interface MetricLeaf {
   value: unknown;
@@ -218,7 +222,8 @@ export async function runMetricsShard(request: ShardRequest, deps: ShardDeps): P
     if (counts.failed > 0 || counts.skipped_timeout > 0) status = "partial";
     // #95: a failed figure is visible in the ledger and response: keys and counts, no tool name.
     if (missing.size > 0) {
-      status = "partial";
+      // #95: a failed weekly figure alone does not make the shard partial.
+      if ([...missing.keys()].some((key) => !UNSCORED_FIGURES.has(`${request.part}.${key}`))) status = "partial";
       error = `failed requests, figure not stored: ${[...missing].map(([key, n]) => `${request.part}.${key}=${n}`).join(", ")}`;
     }
     // #95: a degraded run (github without its token) keeps its rows but is never `ok`.

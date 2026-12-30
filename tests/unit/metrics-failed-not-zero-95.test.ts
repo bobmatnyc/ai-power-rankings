@@ -133,13 +133,26 @@ describe("#95 npm: a failed downloads request is never 0", () => {
     expect(result.error).not.toContain("greptile");
   });
 
-  it("week 429, month ok: the month figure is kept and the week figure is absent", async () => {
-    stub(npmRoute("greptile", { week: () => json({}, 429) }));
+  it.each(FAILURES)("week %s, month ok: one attempt, no week figure, flagged and in error, shard ok", async (_name, week) => {
+    const urls = stub(npmRoute("greptile", { week }));
     const { result, store } = await run("npm", [tool("greptile")]);
+    expect(urls.filter(isWeek)).toHaveLength(1);
     expect(npmLeaves(store)["downloads_last_month"]?.value).toBe(400);
     expect(npmLeaves(store)).not.toHaveProperty("downloads_last_week");
-    expect(result.status).toBe("partial");
-    expect(result.error).toContain("downloads_last_week");
+    expect(result).toMatchObject({ status: "ok", counts: { recorded: 1, flagged: 1, failed: 0 } });
+    expect(result.error).toContain("npm.downloads_last_week=1");
+    expect(store.runs[0]).toMatchObject({ status: "ok", error: result.error });
+  });
+
+  it("month and week 429: month gets 3 attempts, week 1, and the shard is partial", async () => {
+    const urls = stub(npmRoute("greptile", { month: () => json({}, 429), week: () => json({}, 429) }));
+    const { result, store } = await run("npm", [tool("greptile")]);
+    expect(urls.filter(isMonth)).toHaveLength(3);
+    expect(urls.filter(isWeek)).toHaveLength(1);
+    expect(npmLeaves(store)).not.toHaveProperty("downloads_last_month");
+    expect(npmLeaves(store)).not.toHaveProperty("downloads_last_week");
+    expect(result).toMatchObject({ status: "partial", counts: { recorded: 1, flagged: 1 } });
+    expect(result.error).toContain("npm.downloads_last_month=1, npm.downloads_last_week=1");
   });
 
   it("a downloads 404 for a package the registry has is no figure, not 0", async () => {
@@ -226,6 +239,33 @@ describe("#95 npm: bounded retry inside the shard deadline", () => {
     const matched = stub(npmRoute("greptile"));
     await run("npm", [tool("greptile")]);
     expect(matched).toHaveLength(3);
+  });
+
+  // The load of npm shard 0: 40 of 56 tools have a package (159 recorded over 4 shards). 589 ms a
+  // request is the latency at which the collector before retries takes that shard's 216 s.
+  // The 429s are spread evenly, so a retry usually succeeds; a longer outage can still skip tools.
+  it("56 tools with 27% of downloads calls 429 and Retry-After 5: no tool is skipped", async () => {
+    let calls = 0;
+    let limited = 0;
+    stub(async (url) => {
+      await new Promise((resolve) => setTimeout(resolve, 589));
+      if (isMonth(url) || isWeek(url)) {
+        const refuse = (calls++ * 27) % 100 < 27;
+        if (refuse) limited++;
+        return refuse ? json({}, 429, { "retry-after": "5" }) : downloads(400);
+      }
+      if (isSearch(url)) return json({ objects: [] });
+      const name = url.split("/").pop()!;
+      return name.startsWith("agent-") ? npmDoc(name) : json({}, 404);
+    });
+    const tools = Array.from({ length: 56 }, (_, i) => tool(i < 40 ? `agent-${i}` : `none-${i}`));
+    const { result, store } = await run("npm", tools);
+    expect(result.counts.skipped_timeout).toBe(0);
+    expect(limited / calls).toBeCloseTo(0.27, 1);
+    expect(result.counts).toMatchObject({ attempted: 56, recorded: 40, not_found: 16, failed: 0 });
+    const weeks = store.rows.map((r) => r.metrics["npm"]!["downloads_last_week"]?.value);
+    expect(weeks).toContain(undefined);
+    expect(weeks).not.toContain(0);
   });
 
   it("56 tools with every downloads call 429 and Retry-After 60 still end at the 270 s deadline, with no 0 stored", async () => {
