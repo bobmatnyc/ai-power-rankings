@@ -4,9 +4,9 @@
  * Why: a vendor mark may be shown only where its terms allow it. Every file under
  *   `public/logos/` therefore needs a recorded source, terms and hash, and a vendor whose
  *   terms forbid the mark is shown as a monogram with no file (D82). The check must run in
- *   CI, so the rules live in code, not in a review habit. The one exception (ai-T26, owner
- *   decision Dvx, 2026-12-27) is `owner_exceptions`: the official Cursor and Claude Code icons
- *   are shown by owner decision, not under a vendor grant, so they are never `permitted`.
+ *   CI, so the rules live in code, not in a review habit. The one exception (ai-T26,
+ *   owner decision of 27 December 2026) is `owner_exceptions`: the official Cursor and Claude
+ *   Code icons are shown by owner decision, not under a vendor grant, so they are never `permitted`.
  * What: `logoManifestSchema` (zod) types `data/logos/manifest.json`; `validateManifest`
  *   returns one message per problem instead of throwing, so the lint reports all of them;
  *   `permittedLogoUrl` maps a vendor to the public URL of its `permitted` file;
@@ -48,7 +48,10 @@ export const logoEntrySchema = z.object({
 });
 export type LogoEntry = z.infer<typeof logoEntrySchema>;
 
-/** The only tools an owner exception may name (ai-T26, Dvx). A new one needs a new owner decision. */
+/**
+ * The only tools an owner exception may name (ai-T26, owner decision of 27 December 2026).
+ * A new one needs a new owner decision.
+ */
 export const OWNER_EXCEPTION_TOOLS = ["cursor", "claude-code"] as const;
 
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "must be an ISO date (YYYY-MM-DD)");
