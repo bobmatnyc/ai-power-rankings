@@ -159,7 +159,7 @@ describe("#95 github reads the repo from the fields the app stores it in", () =>
       "fetch",
       vi.fn(async (url: string) => {
         urls.push(url);
-        return json({ stargazers_count: 7, forks_count: 1 }, 200, { "x-ratelimit-remaining": "59" });
+        return json({ stargazers_count: 7, forks_count: 1, watchers_count: 7, open_issues_count: 1, subscribers_count: 1 }, 200, { "x-ratelimit-remaining": "59" });
       })
     );
     return urls;

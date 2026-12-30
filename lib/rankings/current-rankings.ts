@@ -12,6 +12,7 @@ import {
 import { renumberPrevious } from "@/lib/rankings/metric-gated-board";
 import { modelVersion } from "@/lib/rankings/model-version";
 import { isNoindexToolSlug } from "@/lib/seo/url-table";
+import { toolIconPath } from "@/lib/tools/tool-icon-path";
 
 import { semanticEntry } from "@/lib/semantic/entry";
 import type { Entry } from "@/lib/semantic/schemas";
@@ -228,11 +229,9 @@ function formatRanking(ranking: any, tool: Awaited<ReturnType<ToolsRepository["f
   const toolInfo = (tool.info || {}) as any;
   const toolAsAny = tool as Record<string, any> | undefined;
 
-  // Extract logo and fix path if needed (database has /tools/ but files are in /tool-icons/)
-  let logoPath = toolAsAny?.logo_url || toolAsAny?.logo || toolInfo?.logo || null;
-  if (logoPath && logoPath.startsWith('/tools/')) {
-    logoPath = logoPath.replace('/tools/', '/tool-icons/');
-  }
+  // #592: the Cursor and Claude Code tool pages use the same rule. `any` as before: the row
+  // carries null for no logo, and the board components type `logo` as `string | undefined`.
+  const logoPath: any = toolIconPath(toolAsAny?.logo_url || toolAsAny?.logo || toolInfo?.logo);
 
   // #186: membership reads the kind column and data.modality (D52) of the joined tool.
   const kind = toolAsAny?.["kind"];

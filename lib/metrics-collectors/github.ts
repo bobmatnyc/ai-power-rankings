@@ -11,10 +11,11 @@
  *   #95: a failed token check records its HTTP status and rate-limit headers (`verifyFailure`).
  * Test: `tests/unit/metrics-collectors-95.test.ts`, `tests/unit/metrics-github-tokenless-95.test.ts`,
  *   `tests/unit/metrics-collection-health-95.test.ts`, `tests/unit/metrics-github-token-shards-95.test.ts`,
- *   `tests/unit/metrics-transient-retry-95.test.ts`
+ *   `tests/unit/metrics-transient-retry-95.test.ts`, `tests/unit/metrics-failed-not-zero-95.test.ts`
  */
 
-import { type CollectorOptions, fetchSignal } from "./fetch-signal";
+import { fetchWithRetry } from "./fetch-retry";
+import type { CollectorOptions } from "./fetch-signal";
 
 export interface GitHubMetrics {
   stars: number;
@@ -87,6 +88,22 @@ function headerInt(response: Response, name: string): number | null {
   if (raw === null || raw.trim() === "") return null;
   const value = Number.parseInt(raw, 10);
   return Number.isFinite(value) ? value : null;
+}
+
+/** #95: 5xx only. A 429 closes the request budget (`githubRequest`), so it is not retried here. */
+const isServerError = (status: number): boolean => status >= 500;
+
+/** #95: a count from a GitHub body; a missing one is an incomplete body, not 0. */
+function requiredCount(body: any, key: string): number {
+  const value = body?.[key];
+  if (typeof value !== "number" || !Number.isFinite(value)) throw new Error(`GitHub API body has no ${key}`);
+  return value;
+}
+
+/** #95: a list length from a GitHub body; a body that is not a list is a failure, not 0. */
+function listLength(body: unknown): number {
+  if (!Array.isArray(body)) throw new Error("GitHub API body is not a list");
+  return body.length;
 }
 
 export class GitHubMetricsCollector {
@@ -196,10 +213,9 @@ export class GitHubMetricsCollector {
   async verifyToken(): Promise<boolean> {
     this.verifyFailure = null;
     try {
-      const response = await fetch(`${this.baseUrl}/rate_limit`, {
-        signal: fetchSignal(this.signal),
-        headers: this.requestHeaders(),
-      });
+      // #95: one 5xx or timeout here would fail the whole shard.
+      const init = { headers: this.requestHeaders() };
+      const response = await fetchWithRetry(`${this.baseUrl}/rate_limit`, this.signal, init, isServerError);
 
       if (!response.ok) {
         // #95: the 2026-12-02 shards failed here with no status recorded. Response headers only:
@@ -243,10 +259,8 @@ export class GitHubMetricsCollector {
    */
   private async githubRequest(endpoint: string, notFound?: () => Error): Promise<any> {
     // #95: no sleep on a low budget; the budget guard stops the run instead of waiting out a reset.
-    const response = await fetch(`${this.baseUrl}${endpoint}`, {
-      signal: fetchSignal(this.signal),
-      headers: this.requestHeaders(),
-    });
+    const init = { headers: this.requestHeaders() };
+    const response = await fetchWithRetry(`${this.baseUrl}${endpoint}`, this.signal, init, isServerError);
 
     this.readRateLimit(response);
 
@@ -284,7 +298,7 @@ export class GitHubMetricsCollector {
       `/repos/${owner}/${repo}/commits?since=${since.toISOString()}&per_page=100`
     );
 
-    return Array.isArray(commits) ? commits.length : 0;
+    return listLength(commits);
   }
 
   /**
@@ -297,7 +311,7 @@ export class GitHubMetricsCollector {
 
     // GitHub doesn't return total count in response body, need to parse Link header
     // For now, just return array length for first page
-    return Array.isArray(contributors) ? contributors.length : 0;
+    return listLength(contributors);
   }
 
   /**
@@ -313,11 +327,11 @@ export class GitHubMetricsCollector {
     );
 
     const metrics: GitHubMetrics = {
-      stars: repoData.stargazers_count || 0,
-      forks: repoData.forks_count || 0,
-      watchers: repoData.watchers_count || 0,
-      open_issues: repoData.open_issues_count || 0,
-      subscribers_count: repoData.subscribers_count || 0,
+      stars: requiredCount(repoData, "stargazers_count"),
+      forks: requiredCount(repoData, "forks_count"),
+      watchers: requiredCount(repoData, "watchers_count"),
+      open_issues: requiredCount(repoData, "open_issues_count"),
+      subscribers_count: requiredCount(repoData, "subscribers_count"),
       created_at: repoData.created_at,
       updated_at: repoData.updated_at,
       pushed_at: repoData.pushed_at,
