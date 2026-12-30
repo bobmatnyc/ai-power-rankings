@@ -12,6 +12,7 @@ import { loggers } from '@/lib/logger';
 import { buildToolAnchoredQueryPlan, loadTrackedToolNames, RECENCY_RELEASE_QUERY } from './discovery-queries'; // #516: plan carries the group id
 import { buildVendorPassRequest, vendorDomainGroupId } from './vendor-discovery-pass'; // #516
 import { ProviderApiError } from './provider-api-error'; // #367
+import { safeProviderErrorText } from './provider-error-text'; // #596
 import { recordCrawlUsage, tavilyCredits } from './provider-usage'; // #392
 import { UNRESOLVABLE_EXCLUDE_DOMAINS } from './teaser-detection'; // #476
 import { countedPass, type DiscoveryPassGroups, type DiscoveryPassListener } from './discovery-pass-counts'; // #476, #516
@@ -409,7 +410,7 @@ export class TavilySearchService {
     });
 
     if (!response.ok) {
-      const errorText = await response.text();
+      const errorText = safeProviderErrorText(await response.text(), this.apiKey); // #596
       // #367: typed, so a key/auth failure is never read as a news-site refusal.
       throw new ProviderApiError('tavily', response.status, `Tavily API error: ${response.status} - ${errorText}`);
     }

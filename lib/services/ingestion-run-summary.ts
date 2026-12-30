@@ -131,6 +131,14 @@ export interface IngestionRunCounts {
   passes?: DiscoveryPassStatsByPass;
   /** #516: per vendor feed, its status and where its items went (counts only); absent when no feed was read. */
   feeds?: FeedReports;
+  /** #596: each search provider that failed, with its HTTP status (null: no answer); absent when none failed. */
+  searchProviderFailures?: SearchProviderFailure[];
+}
+
+/** #596: a provider name and its HTTP status only, never provider text. */
+export interface SearchProviderFailure {
+  provider: "tavily" | "brave";
+  status: number | null;
 }
 
 /**
@@ -319,10 +327,17 @@ export function noteToolMapping(
 /** #367: leads the run's content-fetch failure line (summarizeFailedFetches). */
 export const FETCH_FAILURE_PREFIX = "Content fetch failed for";
 
+/** #596: leads the run error when every configured search provider failed. */
+export const ALL_SEARCH_FAILED_PREFIX = "All search providers failed";
+/** #596: leads the run error when one search provider failed and another answered. */
+export const SEARCH_FALLBACK_PREFIX = "Search provider failed, another answered";
+
 export type RunFailureCause =
   | "provider_billing"
   | "provider_auth"
   | "fetch_failed"
+  | "all_search_failed" // #596
+  | "search_provider_failed" // #596: the run went on with another provider
   | "assessment_truncated"
   | "assessment_unparseable"
   | "assessment_failed"
@@ -350,6 +365,8 @@ export function classifyRunFailure(errors: readonly string[]): RunFailureCause |
     return "assessment_failed";
   }
   if (first.startsWith("Pipeline timeout")) return "pipeline_timeout";
+  if (first.startsWith(`Pipeline error: ${ALL_SEARCH_FAILED_PREFIX}`)) return "all_search_failed"; // #596
+  if (first.startsWith(SEARCH_FALLBACK_PREFIX)) return "search_provider_failed"; // #596
   if (first.startsWith("Pipeline error")) return "pipeline_error";
   if (first.startsWith("No search API configured")) return "no_search_provider";
   if (first.startsWith("Could not fetch content")) return "no_content_fetched";
