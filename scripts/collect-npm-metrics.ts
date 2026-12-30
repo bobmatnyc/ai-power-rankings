@@ -156,10 +156,10 @@ async function main() {
         console.log(`${idx + 1}. ${result.tool} (${result.slug})`);
         console.log(`   Package: ${result.metrics?.package_name}`);
         console.log(
-          `   Monthly downloads: ${result.metrics?.downloads_last_month.toLocaleString()}`
+          `   Monthly downloads: ${result.metrics?.downloads_last_month?.toLocaleString() ?? "request failed"}`
         );
         console.log(
-          `   Weekly downloads: ${result.metrics?.downloads_last_week.toLocaleString()}`
+          `   Weekly downloads: ${result.metrics?.downloads_last_week?.toLocaleString() ?? "request failed"}`
         );
         console.log(`   Version: ${result.metrics?.current_version}`);
         console.log("");
