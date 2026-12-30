@@ -9,7 +9,7 @@ ships a file, or a `reference-only` file under `public/`.
 
 ## Owner exception: Cursor and Claude Code
 
-Two official icons are shown by owner decision (Dvx, 2026-12-27), not under a vendor grant. They are
+Two official icons are shown by owner decision of 27 December 2026, not under a vendor grant. They are
 recorded under `owner_exceptions` in the manifest, never as `permitted`. No other tool is covered.
 
 | Tool | File | Source | Terms | Fetched | SHA-256 |
