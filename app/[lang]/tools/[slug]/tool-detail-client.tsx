@@ -10,6 +10,7 @@ import { StatusIndicator } from "@/components/ui/status-indicator";
 import { ToolIcon } from "@/components/ui/tool-icon";
 import type { Dictionary } from "@/i18n/get-dictionary";
 import { linkDomain, trackEvent } from "@/lib/analytics/track";
+import { detailIconPath } from "@/lib/tools/tool-icon-path";
 
 interface ToolInfo {
   links?: {
@@ -248,7 +249,7 @@ export function ToolDetailClient({ slug, lang, dict, profile, version }: ToolDet
             <ToolIcon
               name={tool.name}
               slug={tool.slug || slug}
-              logo={tool.logo_url}
+              logo={detailIconPath(tool.slug || slug, tool.logo_url)} // #592
               size={64}
               className="flex-shrink-0 mt-1"
             />
