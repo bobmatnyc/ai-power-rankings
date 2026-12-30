@@ -4,8 +4,9 @@
  * Now queries the articles table which contains the actual data
  */
 
-import { and, desc, eq, getTableColumns, gte, lte, type SQL, sql } from "drizzle-orm";
+import { and, desc, eq, getTableColumns, type SQL, sql } from "drizzle-orm";
 import { getDb } from "../connection";
+import { articleDatedWithin, articleEffectiveDate, newestArticleFirst } from "../article-effective-date"; // #590
 import { articles, type Article } from "../article-schema";
 import { type NewsEventType, newsEventTypeSql } from "../news-event-type";
 import { toolMentionMatches } from "../tool-mention-match"; // #434
@@ -107,7 +108,7 @@ export class NewsRepository {
         .select()
         .from(articles)
         .where(eq(articles.status, "active"))
-        .orderBy(desc(articles.publishedDate));
+        .orderBy(newestArticleFirst);
 
       return results.map((article) => this.mapArticleToNews(article));
     } catch (error) {
@@ -140,7 +141,7 @@ export class NewsRepository {
       })
       .from(articles)
       .where(eq(articles.status, "active"))
-      .orderBy(desc(articles.publishedDate), desc(articles.id));
+      .orderBy(newestArticleFirst, desc(articles.id));
 
     return results.map((row) => ({
       slug: row.slug,
@@ -225,7 +226,7 @@ export class NewsRepository {
    * (#140). `event_type` was the reason the pool existed; it is a SQL
    * expression now, so nothing is left to filter after the fetch.
    * What: Adds `event_type` to the projection, applies `filters` in the WHERE,
-   * and pairs the rows with a real `COUNT(*)`. `id` breaks `published_date`
+   * and pairs the rows with a real `COUNT(*)`. `id` breaks date
    * ties so a row cannot repeat on one page and vanish from the next. Throws
    * when either read fails, so an empty page always means zero matches (#152).
    * Test: `lib/db/repositories/news.test.ts`,
@@ -257,7 +258,7 @@ export class NewsRepository {
    *
    * Why: A failed read turned into an empty page, which a cached consumer such
    * as the RSS feed would then serve as a valid, empty document (#150).
-   * What: Same predicate, ordering (`published_date` desc, `id` desc), limit and
+   * What: Same predicate, ordering (#590: `published_date`, else `created_at`, desc; `id` desc), limit and
    * offset as `getPaginatedFiltered`, which delegates here. Throws when no
    * database is configured or the query fails.
    * Test: `lib/db/repositories/news.test.ts`, `tests/unit/news-rss-route.test.ts`,
@@ -273,7 +274,7 @@ export class NewsRepository {
       .select({ ...getTableColumns(articles), eventType: newsEventTypeSql() })
       .from(articles)
       .where(this.filterWhere({ eventType: options.eventType ?? null }))
-      .orderBy(desc(articles.publishedDate), desc(articles.id))
+      .orderBy(newestArticleFirst, desc(articles.id))
       .limit(options.limit ?? 20)
       .offset(options.offset ?? 0);
 
@@ -306,18 +307,16 @@ export class NewsRepository {
       throw new Error("Database connection unavailable");
     }
 
-    const effectiveDate = sql`coalesce(${articles.publishedDate}, ${articles.createdAt})`;
-
     const results = await db
       .select()
       .from(articles)
       .where(
         and(
           eq(articles.status, "active"),
-          sql`${effectiveDate} >= now() - make_interval(days => ${days}::int)`
+          sql`${articleEffectiveDate} >= now() - make_interval(days => ${days}::int)`
         )
       )
-      .orderBy(sql`${effectiveDate} desc`, desc(articles.id))
+      .orderBy(newestArticleFirst, desc(articles.id))
       .limit(limit);
 
     return results.map((article) => this.mapArticleToNews(article));
@@ -359,10 +358,9 @@ export class NewsRepository {
         .from(articles)
         .where(and(
           eq(articles.status, "active"),
-          gte(articles.publishedDate, startDate),
-          lte(articles.publishedDate, endDate)
+          articleDatedWithin(startDate, endDate) // #590: keeps an undated article, by created_at
         ))
-        .orderBy(desc(articles.publishedDate));
+        .orderBy(newestArticleFirst);
 
       return results.map(this.mapArticleToNews);
     } catch (error) {
@@ -405,7 +403,7 @@ export class NewsRepository {
         .select()
         .from(articles)
         .where(eq(articles.status, "active"))
-        .orderBy(desc(articles.publishedDate))
+        .orderBy(newestArticleFirst)
         .limit(limit);
 
       return results.map(this.mapArticleToNews);
@@ -454,7 +452,7 @@ export class NewsRepository {
             sql`(${toolMentionMatches(articles.toolMentions, toolName)} OR ${articles.title} ILIKE ${`%${toolName}%`})`
           )
         )
-        .orderBy(desc(articles.publishedDate))
+        .orderBy(newestArticleFirst)
         .limit(limit);
 
       return results.map((article) => this.mapArticleToNews(article));

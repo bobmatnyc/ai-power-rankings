@@ -13,6 +13,7 @@
 import { loggers } from "@/lib/logger";
 import { INGEST_THRESHOLDS, type QualityAssessment } from "@/lib/services/article-quality.service";
 import type { DiscoveryPassStatsByPass } from "./discovery-pass-funnel"; // #516
+import type { FeedReports } from "./feed-discovery"; // #516
 
 export const RUN_SUMMARY_MSG = "[AutomatedIngestion] Run summary";
 
@@ -49,6 +50,8 @@ export function domainOf(url: string | undefined | null): string | null {
  */
 export interface IngestionRunCounts {
   discovered: number;
+  /** #575: search results whose URL was over SEARCH_URL_MAX_CHARS, dropped before any URL parsing. */
+  droppedLongUrl: number;
   /** #537: index, archive or homepage results dropped before the freshness gate and any LLM call. */
   droppedIndexPage: number;
   /** #537: recency-pass results naming no tracked tool or AI-coding term, dropped before any LLM call. */
@@ -62,6 +65,30 @@ export interface IngestionRunCounts {
   urlDuplicates: number;
   /** #476: candidates skipped because a run within the lookback rejected their URL. */
   previouslyRejected: number;
+  /** #516: the part of `previouslyRejected` the quality LLM rejected before. */
+  previouslyRejectedQuality: number;
+  /** #516: the part of `previouslyRejected` refused as `stale_article_date` before. */
+  previouslyRejectedStale: number;
+  /** #516: memory hits the raw URL would have missed; matched only by URL identity. */
+  rememberedByIdentityOnly: number;
+  /** #516: assessed candidates whose URL identity the memory held. Target 0; above 0 means a gap in the skip. */
+  previouslyRejectedReassessed: number;
+  /** #516: the memory read failed, so every candidate was assessed. */
+  rejectedMemoryReadFailed: boolean;
+  /** #516: stale before any LLM call: the search-date gate plus the page-date check. */
+  staleBeforeAssessment: number;
+  /** #516: stale only at insert, after the quality LLM and the analysis call. */
+  staleAtInsert: number;
+  /** #516: candidates whose host is a vendor domain (A2 numerator). */
+  vendorDomain: number;
+  /** #516: candidates whose title or URL names a tracked tool (not a generic coding term). */
+  namesTrackedTool: number;
+  /** #516: candidates the coding-scope rule evaluated (A2 denominator). */
+  a2Denominator: number;
+  /** #516: candidates the scope rule failed on and kept (fail open). */
+  scopeFilterErrors: number;
+  /** #516: pages whose date could not be read before assessment; handled as before. */
+  pageDateUnreadable: number;
   semanticDuplicates: number;
   /** #366: the part of `semanticDuplicates` dropped as the same event (isSameEvent), not for title similarity. */
   sameEventDuplicates: number;
@@ -102,6 +129,16 @@ export interface IngestionRunCounts {
    * counting failed; never set by emptyRunCounts, so the other fields are unchanged.
    */
   passes?: DiscoveryPassStatsByPass;
+  /** #516: per vendor feed, its status and where its items went (counts only); absent when no feed was read. */
+  feeds?: FeedReports;
+  /** #596: each search provider that failed, with its HTTP status (null: no answer); absent when none failed. */
+  searchProviderFailures?: SearchProviderFailure[];
+}
+
+/** #596: a provider name and its HTTP status only, never provider text. */
+export interface SearchProviderFailure {
+  provider: "tavily" | "brave";
+  status: number | null;
 }
 
 /**
@@ -201,9 +238,31 @@ export function classifyAssessments(results: ReadonlyArray<AssessmentVerdict | u
   return { rejectReasons, rejectScoreBuckets: { average, relevance }, assessmentFailedReasons };
 }
 
+/** #516: the run-level intake counts persisted with the run row (the per-pass ones ride on `passes`). */
+export const INTAKE_COUNT_KEYS = [
+  "previouslyRejectedQuality",
+  "previouslyRejectedStale",
+  "rememberedByIdentityOnly",
+  "previouslyRejectedReassessed",
+  "rejectedMemoryReadFailed",
+  "staleBeforeAssessment",
+  "staleAtInsert",
+  "vendorDomain",
+  "namesTrackedTool",
+  "a2Denominator",
+  "scopeFilterErrors",
+  "pageDateUnreadable",
+] as const;
+export type IntakeCounts = Pick<IngestionRunCounts, (typeof INTAKE_COUNT_KEYS)[number]>;
+
+export function pickIntakeCounts(counts: IngestionRunCounts): IntakeCounts {
+  return Object.fromEntries(INTAKE_COUNT_KEYS.map((key) => [key, counts[key]])) as IntakeCounts;
+}
+
 export function emptyRunCounts(): IngestionRunCounts {
   return {
     discovered: 0,
+    droppedLongUrl: 0, // #575
     droppedIndexPage: 0, // #537
     droppedOffTopic: 0, // #537
     stale: 0,
@@ -211,6 +270,18 @@ export function emptyRunCounts(): IngestionRunCounts {
     candidates: 0,
     urlDuplicates: 0,
     previouslyRejected: 0, // #476
+    previouslyRejectedQuality: 0, // #516
+    previouslyRejectedStale: 0,
+    rememberedByIdentityOnly: 0,
+    previouslyRejectedReassessed: 0,
+    rejectedMemoryReadFailed: false,
+    staleBeforeAssessment: 0,
+    staleAtInsert: 0,
+    vendorDomain: 0,
+    namesTrackedTool: 0,
+    a2Denominator: 0,
+    scopeFilterErrors: 0,
+    pageDateUnreadable: 0,
     semanticDuplicates: 0,
     sameEventDuplicates: 0,
     fetched: 0,
@@ -256,10 +327,17 @@ export function noteToolMapping(
 /** #367: leads the run's content-fetch failure line (summarizeFailedFetches). */
 export const FETCH_FAILURE_PREFIX = "Content fetch failed for";
 
+/** #596: leads the run error when every configured search provider failed. */
+export const ALL_SEARCH_FAILED_PREFIX = "All search providers failed";
+/** #596: leads the run error when one search provider failed and another answered. */
+export const SEARCH_FALLBACK_PREFIX = "Search provider failed, another answered";
+
 export type RunFailureCause =
   | "provider_billing"
   | "provider_auth"
   | "fetch_failed"
+  | "all_search_failed" // #596
+  | "search_provider_failed" // #596: the run went on with another provider
   | "assessment_truncated"
   | "assessment_unparseable"
   | "assessment_failed"
@@ -287,6 +365,8 @@ export function classifyRunFailure(errors: readonly string[]): RunFailureCause |
     return "assessment_failed";
   }
   if (first.startsWith("Pipeline timeout")) return "pipeline_timeout";
+  if (first.startsWith(`Pipeline error: ${ALL_SEARCH_FAILED_PREFIX}`)) return "all_search_failed"; // #596
+  if (first.startsWith(SEARCH_FALLBACK_PREFIX)) return "search_provider_failed"; // #596
   if (first.startsWith("Pipeline error")) return "pipeline_error";
   if (first.startsWith("No search API configured")) return "no_search_provider";
   if (first.startsWith("Could not fetch content")) return "no_content_fetched";

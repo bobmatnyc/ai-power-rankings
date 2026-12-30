@@ -13,7 +13,7 @@
  * Test: tests/unit/discovery-pass-counts-476.test.ts.
  */
 
-export type DiscoveryPassName = "recency" | "primary" | "vendor" | "supplementary" | "brave";
+export type DiscoveryPassName = "recency" | "primary" | "vendor" | "supplementary" | "brave" | "feed"; // #516: feed
 
 /** Result count per pass that completed; a pass that did not run or failed is absent. */
 export type DiscoveryPassCounts = Partial<Record<DiscoveryPassName, number>>;

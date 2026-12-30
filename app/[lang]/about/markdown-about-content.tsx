@@ -103,7 +103,7 @@ export function MarkdownAboutContent({
   const processedContent = processMarkdownWithComponents(content.htmlContent, lang);
 
   return (
-    <main className="container mx-auto p-4 md:p-8 max-w-4xl">
+    <main className="aipr-reading-pane max-w-4xl">
       <article
         className="prose prose-lg dark:prose-invert max-w-none
           prose-headings:font-bold prose-headings:tracking-tight

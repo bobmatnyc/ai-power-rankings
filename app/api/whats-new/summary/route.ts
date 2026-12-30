@@ -5,7 +5,7 @@
  */
 
 import { type NextRequest, NextResponse } from "next/server";
-import { cachedJsonResponse } from "@/lib/api-cache";
+import { cachedJsonResponse, WHATS_NEW_SUMMARY_CACHE } from "@/lib/api-cache";
 import {
   WhatsNewSummaryService,
   getStoredSummaryVersion,
@@ -83,7 +83,7 @@ export async function GET(request: NextRequest) {
       },
       `/api/whats-new/summary?period=${period || "current"}${versionParam !== null ? `&version=${versionParam}` : ""}`,
       200, // HTTP status code
-      { maxAge: 300, sMaxAge: 300 } // Cache for 5 minutes
+      WHATS_NEW_SUMMARY_CACHE // #573: 5 minutes, shared with the semantic get_summary
     );
   } catch (error) {
     loggers.api.error("Monthly summary API error", {

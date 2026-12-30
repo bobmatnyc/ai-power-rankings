@@ -37,6 +37,8 @@ const CLASS = /(?<![\w-])-?(?:text|bg|border)-[a-z][a-z0-9-]*(?:\/\d+)?(?![\w$/-
 /** Matches the class shape but is not a class: CSS property names in inline styles, and prose. */
 const NOT_A_CLASS: Record<string, string> = {
   "border-radius": "CSS property in e-mail and OG inline styles",
+  "text-decoration": "CSS property in e-mail inline styles",
+  "border-bottom": "CSS property in e-mail inline styles",
   "border-top": "CSS property in e-mail inline styles",
   "text-align": "CSS property in lib/performance/css-optimizer.ts",
   "text-generation": "prose in the OG image route",

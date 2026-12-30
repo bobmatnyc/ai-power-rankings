@@ -11,6 +11,7 @@
 import { loggers } from '@/lib/logger';
 import { ProviderApiError } from './provider-api-error'; // #367
 import { recordCrawlUsage, tavilyCredits } from './provider-usage'; // #392
+import { stripUserinfo } from './url-identity'; // #516
 
 /**
  * Result from Tavily Extract API for a single URL
@@ -119,7 +120,7 @@ export class TavilyExtractService {
 
         const requestBody: Record<string, unknown> = {
           api_key: this.apiKey,
-          urls: [url],
+          urls: [stripUserinfo(url)], // #516: Tavily answers 400 "Invalid URL format" to userinfo
           extract_depth,
           format,
           timeout,
@@ -213,10 +214,24 @@ export class TavilyExtractService {
         }
 
         // Don't retry on certain errors
+        // #516: Tavily writes "Invalid URL format" and "API key"; the checks were case-sensitive, so a 400
+        // for a malformed URL was retried 3 times.
+        const lowerMessage = errorMessage.toLowerCase();
+        // #575: Tavily's own 402/429/432 naming the API key is a billing or quota failure, not a bad
+        // page. Rethrow it typed, never as null, so the caller's billing alarm still fires.
+        // #586: keyed on the status, not only the text: a 402/429/432 body may carry "404" or
+        // "invalid url" (a request id, an echoed URL), and the null below would hide it.
+        const billingOrQuota =
+          lastError instanceof ProviderApiError &&
+          (lastError.status === 402 || lastError.status === 429 || lastError.status === 432);
+        if (lastError instanceof ProviderApiError && lowerMessage.includes('api key')) {
+          throw lastError;
+        }
         if (
-          errorMessage.includes('404') ||
-          errorMessage.includes('invalid url') ||
-          errorMessage.includes('api key')
+          !billingOrQuota && // #586: a billing or quota error is retried, then thrown
+          (lowerMessage.includes('404') ||
+            lowerMessage.includes('invalid url') ||
+            lowerMessage.includes('api key'))
         ) {
           loggers.api.info('[TavilyExtract] Non-retryable error, stopping attempts', {
             url: url.substring(0, 100),

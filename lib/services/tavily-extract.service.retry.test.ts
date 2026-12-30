@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ProviderApiError } from "./provider-api-error";
 import { TavilyExtractService } from "./tavily-extract.service";
 
 /**
@@ -67,5 +68,109 @@ describe("TavilyExtractService - retry exhaustion", () => {
     const results = await batchCall;
 
     expect(results).toEqual([{ url: RATE_LIMITED_URL, content: null }]);
+  });
+});
+
+/**
+ * #516: the 2026-12-19 run sent `https://press@openai.com/...`; Tavily answered 400
+ * "Validation Error: Invalid URL format" and the case-sensitive 'invalid url' check let all
+ * three attempts run.
+ */
+describe("TavilyExtractService - invalid URL (#516)", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it("does not retry a 400 'Invalid URL format'", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue({
+      ok: false,
+      status: 400,
+      text: async () =>
+        '{"detail":{"error":"All URLs failed validation.","failed_results":[{"error":"Validation Error: Invalid URL format"}]}}',
+    } as unknown as Response);
+
+    const call = new TavilyExtractService("test-key").extractContent("https://bad.example/x");
+    await vi.runAllTimersAsync();
+
+    await expect(call).resolves.toBeNull();
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it("sends the URL without userinfo", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue({
+      ok: true,
+      json: async () => ({ results: [{ raw_content: "body" }], response_time: 0.1 }),
+    } as unknown as Response);
+
+    await new TavilyExtractService("test-key").extractContent("https://press@openai.com/index/x");
+
+    expect(JSON.parse(fetchSpy.mock.calls[0][1]?.body as string).urls).toEqual(["https://openai.com/index/x"]);
+  });
+});
+
+/**
+ * #575: lowercasing the text checks (#516) made a Tavily 402, 429 or 432 whose body names the
+ * "API key" return null, so a billing failure was reported as "no content".
+ */
+describe("TavilyExtractService - provider error naming the API key (#575)", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it.each([402, 429, 432])("throws ProviderApiError for a %i whose text says 'API key'", async (status) => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue({
+      ok: false,
+      status,
+      text: async () => '{"detail":{"error":"This request exceeds your plan\'s limit for this API key."}}',
+    } as unknown as Response);
+
+    const call = new TavilyExtractService("test-key").extractContent("https://news.example/x");
+    const assertion = expect(call).rejects.toSatisfy(
+      (error: unknown) => error instanceof ProviderApiError && error.provider === "tavily" && error.status === status
+    );
+    await vi.runAllTimersAsync();
+    await assertion;
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+  });
+});
+
+/**
+ * #586: the #575 arm keyed on the text "api key". A 402, 429 or 432 whose body carries "404" or
+ * "invalid url" (a request id, an echoed URL) still returned null and skipped the billing alarm.
+ */
+describe("TavilyExtractService - billing or quota status whose text says 404 (#586)", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it.each([
+    [402, '{"detail":"Payment required","request_id":"req-404a91"}'],
+    [429, '{"detail":"Too many requests for https://news.example/invalid url"}'],
+    [432, '{"detail":"Plan limit reached","request_id":"404-77c1"}'],
+  ])("throws ProviderApiError for a %i, never null", async (status, body) => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue({
+      ok: false,
+      status,
+      text: async () => body,
+    } as unknown as Response);
+
+    const call = new TavilyExtractService("test-key").extractContent("https://news.example/x");
+    const assertion = expect(call).rejects.toSatisfy(
+      (error: unknown) => error instanceof ProviderApiError && error.provider === "tavily" && error.status === status
+    );
+    await vi.runAllTimersAsync();
+    await assertion;
   });
 });

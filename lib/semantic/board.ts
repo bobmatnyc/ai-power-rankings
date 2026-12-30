@@ -22,7 +22,8 @@ import { RANKING_LISTS, type RankingList } from "@/lib/rankings/lists";
 import type { Board } from "@/lib/semantic/compare-core";
 import { SemanticError, snapshotNotFound } from "@/lib/semantic/errors";
 import type { Entry, Factors, Snapshot } from "@/lib/semantic/schemas";
-import { exactScore, factorsOf, publishedRank, tieRuleFor } from "@/lib/semantic/values";
+import { semanticEntry } from "./entry";
+import { factorsOf, tieRuleFor } from "@/lib/semantic/values";
 import { rankingEntries } from "@/lib/tools/ranking-entry";
 
 export const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -66,28 +67,9 @@ async function boardOfRow(row: RankingData & { list: RankingList }): Promise<Sto
   const factors: Record<string, Factors> = {};
   board.rankings.forEach((r, i) => {
     const source = sources[i]!;
-    // The stable id is the tools row UUID; the joined `tool.id` can be a JSONB id.
-    const toolId = source.dbId ?? String(r.tool.id);
-    const previousRank = typeof r.previousRank === "number" && r.previousRank > 0 ? r.previousRank : null;
-    const rankChange = typeof r.rankChange === "number" ? r.rankChange : 0;
-    const score = exactScore(source.entry);
-    entries.push({
-      toolId,
-      slug: r.tool.slug,
-      name: r.tool.name,
-      rank: r.rank,
-      publishedRank: publishedRank(source.entry),
-      score,
-      scoreStatus: score === null ? "missing" : "stored",
-      tier: r.tier,
-      movement: {
-        previousRank,
-        rankChange: previousRank === null ? 0 : rankChange,
-        direction: previousRank === null ? "new" : rankChange > 0 ? "up" : rankChange < 0 ? "down" : "same",
-      },
-      reconstructed: source.entry["reconstructed"] === true,
-    });
-    factors[toolId] = factorsOf(source.entry);
+    const entry = semanticEntry(r, source);
+    entries.push(entry);
+    factors[entry.toolId] = factorsOf(source.entry);
   });
   return { snapshot: snapshotOf(row), entries, factors, metricRowCount: board.metricRowCount };
 }

@@ -457,6 +457,7 @@
     "title": "AI 实力排行榜",
     "subtitle": "使用算法{version}的AI编码工具综合排名",
     "subtitleNoVersion": "AI编码工具综合排名",
+    "columns": {"tool": "工具", "category": "类别", "tier": "等级", "change": "变化", "grid": "网格", "list": "列表"},
     "stats": {
       "totalTools": "工具总数",
       "categories": "分类",

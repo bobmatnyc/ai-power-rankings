@@ -65,7 +65,7 @@ function warnUncached(list: RankingList, options: BoardOptions, cause: "error" |
   });
 }
 
-const readBoardCached = unstable_cache(readStorableBoard, ["current-rankings", "v1"], {
+const readBoardCached = unstable_cache(readStorableBoard, ["current-rankings", "v2"], {
   revalidate: RANKINGS_CACHE_SECONDS,
   tags: [RANKINGS_CACHE_TAG],
 });

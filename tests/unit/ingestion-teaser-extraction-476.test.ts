@@ -138,7 +138,7 @@ describe("teaser extraction before assessment (#476)", () => {
       // Distinct titles, so semantic dedupe keeps all five.
       ["Cursor", "Windsurf", "Devin", "Copilot", "Aider"].map((tool, i) => ({
         ...candidate(urls[i]!, TEASER),
-        title: `${tool} ships release ${i} with unrelated feature set`,
+        title: `${tool} ships release ${i} with unrelated coding feature set`,
       })),
       () => new Promise<string | null>(() => undefined)
     );

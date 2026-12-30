@@ -13,7 +13,11 @@ import { renumberPrevious } from "@/lib/rankings/metric-gated-board";
 import { modelVersion } from "@/lib/rankings/model-version";
 import { isNoindexToolSlug } from "@/lib/seo/url-table";
 
+import { semanticEntry } from "@/lib/semantic/entry";
+import type { Entry } from "@/lib/semantic/schemas";
+
 export interface CurrentListBoard {
+  entries?: Entry[];
   list: RankingList;
   snapshot: RankingData;
   rankings: CurrentRankingRow[];
@@ -59,7 +63,8 @@ export async function loadCurrentRankings(
   // #185: the list's own row or nothing; no fallback to the combined board.
   const snapshot = await rankingsRepository.getCurrentRankings(list);
   if (!snapshot) return null;
-  return boardFromSnapshot(list, snapshot, options);
+  const { board, sources } = await boardViewFromSnapshot(list, snapshot, options);
+  return { ...board, entries: board.rankings.map((row, i) => semanticEntry(row, sources[i]!)) };
 }
 
 /** #195: `openWeightOnly` keeps only rows whose tool's `tools.open_weight` column is true. */

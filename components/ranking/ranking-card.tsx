@@ -12,7 +12,7 @@ import { CategoryIcon } from "@/lib/category-icons";
 import { calculateTier, getTierColor } from "@/lib/ranking-utils";
 import { extractTextFromRichText, type RichTextBlock } from "@/lib/richtext-utils";
 
-interface RankingData {
+export interface RankingData {
   rank: number;
   /** #186: the tier within the row's list (D53); absent rows use the rank tiers. */
   tier?: string;
@@ -64,19 +64,6 @@ export function RankingCard({
   const tier = ranking.tier && /^[SABCD]$/.test(ranking.tier) ? ranking.tier : calculateTier(ranking.rank);
   const toolSlug = ranking.tool.slug || ranking.tool.id;
 
-  const getMedal = (rank: number): string => {
-    switch (rank) {
-      case 1:
-        return "🏆";
-      case 2:
-        return "🥈";
-      case 3:
-        return "🥉";
-      default:
-        return "";
-    }
-  };
-
   return (
     <Link
       href={`/${lang}/tools/${toolSlug}`}
@@ -121,7 +108,7 @@ export function RankingCard({
             </div>
             <div className="flex items-center space-x-2 flex-shrink-0">
               <Badge variant="secondary" className="bg-primary/10 text-primary border-primary/20">
-                <span className="text-xs mr-1">{getMedal(ranking.rank)}</span>#{ranking.rank}
+                #{ranking.rank}
               </Badge>
               <Badge className={`${getTierColor(tier)} font-bold px-2 py-0.5`}>{tier}</Badge>
               <RankingChange

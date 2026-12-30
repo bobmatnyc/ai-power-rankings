@@ -154,31 +154,15 @@ const RATCHET_ALLOWLIST: ReadonlyArray<{
   // (migration-190e1.md "Not migrated"), exempted per file and capped at the
   // measured count so the exemption cannot grow.
   {
-    path: /^components\/ui\/whats-new-modal\.tsx$/,
-    colourCap: 12,
-    reason: "Df8: kind badges are bg-<hue>-100 text-<hue>-800 in both modes; the tag tokens switch to 900 at 30 % and 300 in dark.",
-  },
-  {
     path: /^components\/ui\/changelog-modal\.tsx$/,
     colourCap: 5,
     reason:
       "Df8: a light-only 100/800 badge, and text-blue-700 / text-red-700 in both modes; --ds-accent-hover and --ds-danger hold them in light only.",
   },
   {
-    path: /^components\/ui\/signup-for-updates-modal\.tsx$/,
-    colourCap: 2,
-    reason: "Df8: text-blue-800 / dark:text-blue-400; --ds-text-tag-blue is blue-300 in dark.",
-  },
-  {
     path: /^components\/ui\/tech-stack-modal\.tsx$/,
     colourCap: 2,
     reason: "Df8: a bg-green-100 text-green-800 badge in both modes; the tag tokens switch in dark.",
-  },
-  {
-    path: /^components\/contact\/contact-form\.tsx$/,
-    colourCap: 18,
-    reason:
-      "Df8: no exact token for the sign-up card gradient stops, its blue-200/900 border and mail icon (HSL not exact), the alerts' 20 % dark tints and 800/200 text, or the gray-400/800 dots.",
   },
   {
     // #443: app/error.tsx moved to app/[lang]/error.tsx when [lang] became a root layout.

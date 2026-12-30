@@ -205,6 +205,7 @@
     "title": "AI Power Rankings",
     "subtitle": "Комплексні рейтинги AI інструментів кодування з алгоритмом {version}",
     "subtitleNoVersion": "Комплексні рейтинги AI інструментів кодування",
+    "columns": {"tool": "Інструмент", "category": "Категорія", "tier": "Рівень", "change": "Зміна", "grid": "Сітка", "list": "Список"},
     "stats": {
       "totalTools": "Всього тулів",
       "categories": "Категорії",

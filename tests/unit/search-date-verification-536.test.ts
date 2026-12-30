@@ -40,6 +40,7 @@ function resolveAutomated(overrides: Parameters<typeof resolveEffectivePublished
     discoveredAt: NOW,
     nowMs: NOW,
     windowDays: WINDOW_DAYS,
+    articleDateOnPage: true, // #588: these LLM dates are stated on the page
     ...overrides,
   });
 }
@@ -200,7 +201,7 @@ describe("resolveEffectivePublishedDate - no automated fallback (#536)", () => {
     vi.setSystemTime(GATE_NOW + 0.02 * MS_PER_DAY);
     const articleDate = new Date(GATE_NOW - 13.99 * MS_PER_DAY).toISOString();
 
-    const resolved = resolveEffectivePublishedDate({ ...gate, articleDate, discoveredVia: "window" });
+    const resolved = resolveEffectivePublishedDate({ ...gate, articleDate, articleDateOnPage: true, discoveredVia: "window" });
 
     expect(resolved).toEqual({ date: new Date(articleDate), source: "article" });
   });
@@ -211,6 +212,7 @@ describe("resolveEffectivePublishedDate - no automated fallback (#536)", () => {
       resolveEffectivePublishedDate({
         ...gate,
         articleDate: "2025-08-07",
+        articleDateOnPage: true, // #588: the page states it
         discoveredVia: "window",
         nowMs: GATE_NOW,
       })

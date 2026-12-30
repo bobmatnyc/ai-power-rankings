@@ -270,13 +270,13 @@ describe("AutomatedIngestionService - candidate outcomes (#132)", () => {
           "recency"
         ),
         searchResult(
-          "Funding round closes for infrastructure vendor",
+          "Funding round closes for coding infrastructure vendor",
           "https://example.com/stale",
           daysAgo(60),
           "window"
         ),
         searchResult(
-          "Editor plugin adds inline review widget",
+          "Editor plugin adds inline code review widget",
           "https://example.com/already-have-it",
           daysAgo(2),
           "window"
@@ -474,8 +474,8 @@ describe("AutomatedIngestionService - summary rejection (#180)", () => {
   });
 
   const candidates = [
-    searchResult("Vendor ships a terminal agent", "https://example.com/bad", daysAgo(1), "window"),
-    searchResult("Editor adds inline review", "https://example.com/good", daysAgo(1), "window"),
+    searchResult("Vendor ships a coding terminal agent", "https://example.com/bad", daysAgo(1), "window"),
+    searchResult("Editor adds inline code review", "https://example.com/good", daysAgo(1), "window"),
   ];
 
   it("marks only the rejected candidate, keeps ingesting the rest, and does not fail the run", async () => {
@@ -498,7 +498,7 @@ describe("AutomatedIngestionService - summary rejection (#180)", () => {
     const byUrl = new Map(persisted.map((entry) => [entry.url, entry]));
     expect(byUrl.get("https://example.com/bad")).toMatchObject({
       outcome: "summary_rejected",
-      title: "Vendor ships a terminal agent",
+      title: "Vendor ships a coding terminal agent",
       reason: "summary_rejected: word_count_below_min (79<80)",
     });
     expect(byUrl.get("https://example.com/good")?.outcome).toBe("ingested");
@@ -534,8 +534,8 @@ describe("AutomatedIngestionService - article body rejection (#477)", () => {
     injectServices(
       service,
       [
-        searchResult("Vercel board and agent swarms", "https://example.com/banner", daysAgo(1), "window"),
-        searchResult("Editor adds inline review", "https://example.com/good", daysAgo(1), "window"),
+        searchResult("Vercel board and coding agent swarms", "https://example.com/banner", daysAgo(1), "window"),
+        searchResult("Editor adds inline code review", "https://example.com/good", daysAgo(1), "window"),
       ],
       ingestArticle
     );
@@ -572,8 +572,8 @@ describe("candidate outcome pass and snippet (#537)", () => {
       ...searchResult("Coding agent ships", "https://example.com/recency", daysAgo(1), "recency"),
       description: "  Coding agent\n ships   a terminal mode.  ",
     };
-    const primary = searchResult("Editor adds review", "https://example.com/primary", daysAgo(1), "window");
-    const vendor = searchResult("Vendor release notes", "https://example.com/vendor", daysAgo(90), "window");
+    const primary = searchResult("Editor adds code review", "https://example.com/primary", daysAgo(1), "window");
+    const vendor = searchResult("Vendor coding release notes", "https://example.com/vendor", daysAgo(90), "window");
     injectServices(service, [], ingestArticle);
     (service as unknown as { _tavilySearchService: { searchAINews: unknown } })._tavilySearchService.searchAINews =
       vi.fn(async (opts: { onPass?: DiscoveryPassListener }) => {

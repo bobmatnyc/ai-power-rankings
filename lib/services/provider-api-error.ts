@@ -12,8 +12,8 @@
 /**
  * Why: #367 — carries which provider answered and its HTTP status, so a provider
  * failure is never mistaken for a news-site refusal.
- * What: An Error whose `provider` names the API that answered (tavily, jina,
- * openrouter) and whose `status` is that API's HTTP status. `status` is undefined
+ * What: An Error whose `provider` names the API that answered (tavily, brave,
+ * jina, openrouter) and whose `status` is that API's HTTP status. `status` is undefined
  * only for a wrapper that relays an inner error (see OpenRouterError).
  * Test: `providerApiStatusOf` cases in lib/services/provider-api-error.test.ts.
  */

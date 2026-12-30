@@ -10,6 +10,8 @@
 
 import { loggers } from '@/lib/logger';
 import { buildToolAnchoredQueries, loadTrackedToolNames } from './discovery-queries';
+import { ProviderApiError } from './provider-api-error'; // #596
+import { safeProviderErrorText } from './provider-error-text'; // #596
 import { recordCrawlUsage } from './provider-usage'; // #392
 
 /**
@@ -67,6 +69,8 @@ export class BraveSearchService {
    *
    * @param freshness - Search freshness: 'pd' (past day) or 'pw' (past week)
    * @returns Promise resolving to array of search results
+   * @throws #596: the first query's error when every query failed, so the caller never
+   * reads an outage as an empty search. A partial failure returns the other results.
    */
   async searchAINews(freshness: 'pd' | 'pw' = 'pd'): Promise<BraveSearchResult[]> {
     if (!this.apiKey) {
@@ -75,46 +79,35 @@ export class BraveSearchService {
     }
 
     const results: BraveSearchResult[] = [];
+    const failures: unknown[] = []; // #596
 
-    try {
-      // Execute primary query
-      // #476: tool-anchored queries rotated daily (2 searches, as before).
-      const [primaryQuery, ...supplementaryQueries] = buildToolAnchoredQueries(
-        await loadTrackedToolNames(),
-        new Date(),
-        2
-      );
-      const primaryResults = await this.executeSearch(primaryQuery, freshness);
-      results.push(...primaryResults);
-
-      for (const query of supplementaryQueries) {
-        const supplementaryResults = await this.executeSearch(query, freshness);
-        results.push(...supplementaryResults);
+    // #476: tool-anchored queries rotated daily (2 searches, as before).
+    const queries = buildToolAnchoredQueries(await loadTrackedToolNames(), new Date(), 2);
+    for (const query of queries) {
+      try {
+        results.push(...(await this.executeSearch(query, freshness)));
+      } catch (error) {
+        failures.push(error); // #596: logged by executeSearch; the next query still runs
       }
-
-      // Deduplicate by URL
-      const seen = new Set<string>();
-      const deduplicated = results.filter((result) => {
-        if (seen.has(result.url)) {
-          return false;
-        }
-        seen.add(result.url);
-        return true;
-      });
-
-      loggers.api.info('[BraveSearch] Search completed', {
-        totalResults: deduplicated.length,
-        freshness,
-      });
-
-      return deduplicated;
-    } catch (error) {
-      loggers.api.error('[BraveSearch] Search failed', {
-        error: error instanceof Error ? error.message : 'Unknown error',
-        freshness,
-      });
-      return [];
     }
+    if (failures.length > 0 && failures.length === queries.length) throw failures[0]; // #596
+
+    // Deduplicate by URL
+    const seen = new Set<string>();
+    const deduplicated = results.filter((result) => {
+      if (seen.has(result.url)) {
+        return false;
+      }
+      seen.add(result.url);
+      return true;
+    });
+
+    loggers.api.info('[BraveSearch] Search completed', {
+      totalResults: deduplicated.length,
+      freshness,
+    });
+
+    return deduplicated;
   }
 
   /**
@@ -123,6 +116,7 @@ export class BraveSearchService {
    * @param query - Search query string
    * @param freshness - Search freshness parameter
    * @returns Promise resolving to array of search results
+   * @throws ProviderApiError when Brave answers non-2xx or the request fails (#596)
    */
   private async executeSearch(
     query: string,
@@ -148,14 +142,13 @@ export class BraveSearchService {
       });
 
       if (!response.ok) {
-        const errorText = await response.text();
-        loggers.api.error('[BraveSearch] API error', {
-          status: response.status,
-          statusText: response.statusText,
-          error: errorText.substring(0, 200),
-          query: query.substring(0, 100),
-        });
-        return [];
+        // #596: thrown, not returned as an empty result; logged once by the catch below.
+        const errorText = safeProviderErrorText(await response.text(), this.apiKey);
+        throw new ProviderApiError(
+          'brave',
+          response.status,
+          `Brave Search API error: ${response.status} - ${errorText}`
+        );
       }
 
       // #392: one ledger row per billed request; never throws, so results are unchanged.
@@ -172,11 +165,24 @@ export class BraveSearchService {
 
       return data.web.results.map((result) => this.mapToSearchResult(result));
     } catch (error) {
+      // #596: a fetch fault can quote the key header, so its text is cleaned here too.
+      const failure =
+        error instanceof ProviderApiError
+          ? error
+          : new ProviderApiError(
+              'brave',
+              undefined,
+              `Brave Search request failed: ${safeProviderErrorText(
+                error instanceof Error ? error.message : 'Unknown error',
+                this.apiKey
+              )}`
+            );
       loggers.api.error('[BraveSearch] Execute search failed', {
-        error: error instanceof Error ? error.message : 'Unknown error',
+        status: failure.status,
+        error: failure.message,
         query: query.substring(0, 100),
       });
-      return [];
+      throw failure;
     }
   }
 

@@ -9,9 +9,10 @@
  */
 
 import { loggers } from '@/lib/logger';
-import { buildToolAnchoredQueryPlan, loadTrackedToolNames } from './discovery-queries'; // #516: plan carries the group id
+import { buildToolAnchoredQueryPlan, loadTrackedToolNames, RECENCY_RELEASE_QUERY } from './discovery-queries'; // #516: plan carries the group id
 import { buildVendorPassRequest, vendorDomainGroupId } from './vendor-discovery-pass'; // #516
 import { ProviderApiError } from './provider-api-error'; // #367
+import { safeProviderErrorText } from './provider-error-text'; // #596
 import { recordCrawlUsage, tavilyCredits } from './provider-usage'; // #392
 import { UNRESOLVABLE_EXCLUDE_DOMAINS } from './teaser-detection'; // #476
 import { countedPass, type DiscoveryPassGroups, type DiscoveryPassListener } from './discovery-pass-counts'; // #476, #516
@@ -202,13 +203,14 @@ export class TavilySearchService {
 
     // #476: tool-anchored queries rotated daily; same call count as before
     // (recency pass + primary + one supplementary = 3 searches).
+    // #516: with the vendor pass on, only one rotated query is sent. Asking for 2 plans
+    // advanced the slot by 2 a day, so an even group count ran only the even slots.
     const [primaryPlan, ...supplementaryPlans] = buildToolAnchoredQueryPlan(
       await loadTrackedToolNames(),
       new Date(),
-      2
+      vendorSupplementaryPass ? 1 : 2
     );
     const primaryQuery = primaryPlan.query;
-    // #516: recency and primary send the same query, so they share its group id.
     const primaryGroups: DiscoveryPassGroups = { queryGroup: primaryPlan.queryGroup };
 
     try {
@@ -233,10 +235,9 @@ export class TavilySearchService {
       // Brave wasn't configured as a fallback).
       if (includeRecentPass && topic === 'news') {
         try {
-          const recentQuery = primaryQuery;
           // #476: countedPass reports this pass's count (or failure) once.
           const recentResults = await countedPass('recency', onPass, () =>
-            this.executeSearch(recentQuery, {
+            this.executeSearch(RECENCY_RELEASE_QUERY, { // #516: its own query, not the rotated one
               maxResults: 10,
               searchDepth,
               includeDomains,
@@ -245,8 +246,7 @@ export class TavilySearchService {
               // #132: tag every result this pass returns, so the freshness gate
               // and sort downstream can trust the pass instead of the date.
               discoveredVia: 'recency',
-            }),
-            primaryGroups // #516
+            })
           );
           results.push(...recentResults);
         } catch (error) {
@@ -271,8 +271,7 @@ export class TavilySearchService {
       );
       results.push(...primaryResults);
 
-      // #476: the vendor pass replaces the second rotated tool query (count
-      // stays 2 above so the primary query's rotation is unchanged) with a
+      // #476: the vendor pass replaces the second rotated tool query with a
       // broad release query restricted to vendor first-party domains.
       // #516: topic "general" plus a start_date window — see vendor-discovery-pass.ts.
       const supplementary: Array<{ query: string; window: SearchWindow; groups: DiscoveryPassGroups }> =
@@ -411,7 +410,7 @@ export class TavilySearchService {
     });
 
     if (!response.ok) {
-      const errorText = await response.text();
+      const errorText = safeProviderErrorText(await response.text(), this.apiKey); // #596
       // #367: typed, so a key/auth failure is never read as a news-site refusal.
       throw new ProviderApiError('tavily', response.status, `Tavily API error: ${response.status} - ${errorText}`);
     }

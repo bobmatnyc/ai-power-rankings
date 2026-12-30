@@ -408,6 +408,7 @@
     "title": "AI パワーランキング",
     "subtitle": "アルゴリズム {version}を使用したAIコーディングツールの包括的ランキング",
     "subtitleNoVersion": "AIコーディングツールの包括的ランキング",
+    "columns": {"tool": "ツール", "category": "カテゴリ", "tier": "評価", "change": "変動", "grid": "グリッド", "list": "リスト"},
     "stats": {
       "totalTools": "総ツール数",
       "categories": "カテゴリー",

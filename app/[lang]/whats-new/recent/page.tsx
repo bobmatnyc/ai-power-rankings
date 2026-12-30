@@ -5,8 +5,10 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import type { Locale } from '@/i18n/config';
 import { getDictionary } from '@/i18n/get-dictionary';
-import { type ListLoadResult, loadList } from '@/lib/load-list';
-import { siteOrigin } from '@/lib/site-origin';
+import type { ListLoadResult } from '@/lib/load-list';
+import { getUpdates } from '@/lib/semantic/ops/public-reads';
+
+export const dynamic = 'force-dynamic';
 import type { Metadata } from 'next';
 import { whatsNewPageMetadata } from '../page-metadata';
 
@@ -53,12 +55,15 @@ type UnifiedFeedItem =
       version: string;
     };
 
-// #152: a failed read is `{ ok: false }`, never an empty feed; `no-store` as before.
-function getRecentUpdates(): Promise<ListLoadResult<UnifiedFeedItem>> {
-  // #219: the env var is unset in production, so a localhost fallback always failed.
-  return loadList<UnifiedFeedItem>(`${siteOrigin()}/api/whats-new?days=7`, 'feed', {
-    cache: 'no-store', // Always fetch fresh data
-  });
+// Share the feed with HTTP clients without a server-to-server request.
+async function getRecentUpdates(): Promise<ListLoadResult<UnifiedFeedItem>> {
+  try {
+    const { feed } = await getUpdates(7);
+    if (!Array.isArray(feed)) return { ok: false, reason: "Missing feed" };
+    return { ok: true, items: feed };
+  } catch (error) {
+    return { ok: false, reason: error instanceof Error ? error.message : String(error) };
+  }
 }
 
 function getItemTypeIcon(item: UnifiedFeedItem) {
@@ -97,18 +102,7 @@ function getItemTypeBadge(item: UnifiedFeedItem) {
       </Badge>
     );
   } else {
-    // Platform updates
-    const typeColors = {
-      feature: 'bg-ds-surface-tag-green text-ds-text-tag-green border-ds-border-tag-green',
-      improvement: 'bg-ds-surface-tag-blue text-ds-text-tag-blue border-ds-border-tag-blue',
-      fix: 'bg-ds-surface-tag-orange text-ds-text-tag-orange border-ds-border-tag-orange',
-      news: 'bg-ds-surface-tag-purple text-ds-text-tag-purple border-ds-border-tag-purple',
-    };
-    return (
-      <Badge variant="secondary" className={typeColors[item.changeType]}>
-        Platform: {item.changeType}
-      </Badge>
-    );
+    return <Badge className="bg-ds-accent-subtle text-ds-accent hover:bg-ds-accent-subtle">AiPR</Badge>;
   }
 }
 
@@ -117,6 +111,7 @@ function formatDate(dateString: string) {
   const now = new Date();
   const diffInHours = Math.floor((now.getTime() - date.getTime()) / (1000 * 60 * 60));
 
+  if (diffInHours < 1) return "Within the last hour";
   if (diffInHours < 24) {
     return `${diffInHours}h ago`;
   } else if (diffInHours < 48) {
@@ -220,7 +215,7 @@ export default async function RecentUpdatesPage({
                     </h3>
                     {getItemTypeBadge(item)}
                     <Badge variant="outline" className="text-xs">
-                      {item.category}
+                      {item.category?.replace(/[-_]/g, " ")}
                     </Badge>
                   </div>
                   {item.description && (
@@ -250,7 +245,7 @@ export default async function RecentUpdatesPage({
                 <div className="flex items-center gap-2 mb-2 flex-wrap">
                   <h3 className="font-semibold text-lg">{item.title}</h3>
                   {getItemTypeBadge(item)}
-                  {item.version && (
+                  {item.version && item.version !== "Unreleased" && (
                     <Badge variant="outline" className="text-xs">
                       v{item.version}
                     </Badge>
@@ -262,8 +257,6 @@ export default async function RecentUpdatesPage({
                 <div className="flex items-center gap-2 text-sm text-muted-foreground">
                   <Calendar className="h-4 w-4" />
                   <span>{formatDate(item.date)}</span>
-                  <span>•</span>
-                  <span>{item.category}</span>
                 </div>
               </div>
             </div>

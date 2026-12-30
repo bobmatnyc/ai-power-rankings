@@ -56,7 +56,7 @@ export default async function NewsPage({ params }: PageProps): Promise<React.JSX
   const { lang } = await params;
   const dict = await getDictionary(lang as Locale);
   return (
-    <main className="px-3 md:px-6 py-8 max-w-7xl mx-auto">
+    <main className="aipr-reading-pane max-w-7xl">
       <Suspense
         fallback={
           <div className="flex items-center justify-center h-64">

@@ -39,8 +39,13 @@ interface UrlItem {
 /** Pipeline stages counted per pass, after `discovered`. Same names as IngestionRunCounts. */
 export const PASS_STAGES = [
   "droppedIndexPage", // #537: index, archive or homepage result, dropped before any LLM call
-  "droppedOffTopic", // #537: recency result naming no AI-coding term, dropped before any LLM call
+  "droppedOffTopic", // #537, #516: outside the coding scope (any pass), dropped before any LLM call
+  "vendorDomain", // #516: host is a vendor domain (A2 numerator)
+  "namesTrackedTool", // #516: title or URL names a tracked tool
+  "a2Denominator", // #516: candidates the coding-scope rule evaluated
   "stale",
+  "staleBeforeAssessment", // #516: search-date gate plus page-date check
+  "staleAtInsert", // #516: refused at insert, after the LLM calls
   "candidates",
   "urlDuplicates",
   "previouslyRejected",
@@ -74,7 +79,12 @@ function emptyStats(results: number | null): DiscoveryPassStats {
     discovered: 0,
     droppedIndexPage: 0, // #537
     droppedOffTopic: 0, // #537
+    vendorDomain: 0, // #516
+    namesTrackedTool: 0,
+    a2Denominator: 0,
     stale: 0,
+    staleBeforeAssessment: 0,
+    staleAtInsert: 0,
     candidates: 0,
     urlDuplicates: 0,
     previouslyRejected: 0,

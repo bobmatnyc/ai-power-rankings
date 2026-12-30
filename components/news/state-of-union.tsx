@@ -104,7 +104,7 @@ export default function StateOfUnion({ lang }: StateOfUnionProps): React.JSX.Ele
   useEffect(() => {
     const fetchStateOfAi = async () => {
       try {
-        const response = await fetch("/api/state-of-ai/current");
+        const response = await fetch("/api/semantic/v1/editorial");
 
         if (!response.ok) {
           // If not found, show placeholder

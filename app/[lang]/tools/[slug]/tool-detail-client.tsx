@@ -127,7 +127,7 @@ export function ToolDetailClient({ slug, lang, dict, profile, version }: ToolDet
   useEffect(() => {
     async function fetchToolDetails() {
       try {
-        const response = await fetch(`/api/tools/${slug}/json`);
+        const response = await fetch(`/api/semantic/v1/tools/${encodeURIComponent(slug)}/details`);
         if (!response.ok) {
           throw new Error("Failed to fetch tool details");
         }
@@ -148,7 +148,7 @@ export function ToolDetailClient({ slug, lang, dict, profile, version }: ToolDet
 
   if (loading) {
     return (
-      <div className="container mx-auto p-4 md:p-8">
+      <div className="aipr-reading-pane">
         <div className="flex items-center justify-center h-64">
           <p className="text-muted-foreground">{dict.common.loading}</p>
         </div>
@@ -160,7 +160,7 @@ export function ToolDetailClient({ slug, lang, dict, profile, version }: ToolDet
 
   if (!tool) {
     return (
-      <div className="container mx-auto p-4 md:p-8">
+      <div className="aipr-reading-pane">
         <div className="flex flex-col items-center justify-center h-64">
           <p className="text-muted-foreground mb-4">{dict.tools.notFound}</p>
           <Button asChild>
@@ -222,7 +222,7 @@ export function ToolDetailClient({ slug, lang, dict, profile, version }: ToolDet
     : undefined;
 
   return (
-    <div className="container mx-auto p-4 md:p-8 max-w-6xl">
+    <div className="aipr-reading-pane max-w-6xl">
       {/* Header */}
       <div className="mb-8">
         <div className="flex items-center gap-2 text-sm text-muted-foreground mb-2">
@@ -243,7 +243,7 @@ export function ToolDetailClient({ slug, lang, dict, profile, version }: ToolDet
           )}
         </div>
 
-        <div className="flex flex-col md:flex-row md:items-start md:justify-between">
+        <div className="flex flex-col gap-3 xl:flex-row xl:items-start xl:justify-between">
           <div className="flex items-start gap-4">
             <ToolIcon
               name={tool.name}
@@ -253,7 +253,7 @@ export function ToolDetailClient({ slug, lang, dict, profile, version }: ToolDet
               className="flex-shrink-0 mt-1"
             />
             <div>
-              <h1 className="text-2xl md:text-4xl font-bold mb-2">{tool.name}</h1>
+              <h1 className="aipr-title break-words">{tool.name}</h1>
               <div className="flex items-center gap-2 flex-wrap">
                 <Badge className="capitalize hidden md:inline-flex">
                   {tool.category.replace(/-/g, " ")}

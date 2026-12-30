@@ -44,15 +44,15 @@ export function HeroCard({ ranking, index, lang = "en" }: HeroCardProps) {
     <Link href={`/${lang}/tools/${ranking.tool.slug || ranking.tool.id}`} className="block h-full">
       {/* #323: equal-height column card; #1 keeps a ring highlight but no scale, so heights and offsets match */}
       <Card
-        className={`relative group flex h-full flex-col hover:shadow-xl transition-all duration-300 cursor-pointer ${
+        className={`relative group flex h-full flex-col hover:border-primary transition-all duration-300 cursor-pointer ${
           index === 0 ? "border-primary/40 ring-1 ring-primary/30" : "border-border/50 hover:border-primary/20"
         }`}
       >
         {index === 0 && (
           // #323: the old gradient utility emitted no CSS (white text on the card edge); `.gradient-primary` is the globals.css class
           <div className="absolute -top-3 left-1/2 z-10 -translate-x-1/2 whitespace-nowrap">
-            <Badge className="gradient-primary border-0 shadow-md text-primary-foreground">
-              🏆 #1 Ranked
+            <Badge className="gradient-primary border-0  text-primary-foreground">
+              #1 Ranked
             </Badge>
           </div>
         )}
@@ -61,9 +61,9 @@ export function HeroCard({ ranking, index, lang = "en" }: HeroCardProps) {
         <CardHeader className="pb-3 md:px-4 xl:px-6">
           {/* #326: logo row (fixed logo height) carries the rank pill and trend at its right; they wrap
               under each other when the card is narrow, so both stay inside the card at every width */}
-          <div className="flex h-16 items-start justify-between gap-3">
+          <div className="flex h-11 items-start justify-between gap-3">
             <div className="flex-shrink-0">
-              <ToolIcon name={ranking.tool.name} slug={ranking.tool.slug} logo={ranking.tool.logo} size={64} />
+              <ToolIcon name={ranking.tool.name} slug={ranking.tool.slug} logo={ranking.tool.logo} size={40} />
             </div>
             <div className="flex min-w-0 flex-wrap items-center justify-end gap-x-2 gap-y-1">
               <Badge variant="secondary" className="bg-primary/10 text-primary">
@@ -73,7 +73,7 @@ export function HeroCard({ ranking, index, lang = "en" }: HeroCardProps) {
                 previousRank={ranking.previousRank}
                 currentRank={ranking.rank}
                 changeReason={ranking.changeReason}
-                size="sm"
+                size="sm" showIcon={false}
               />
             </div>
           </div>

@@ -8,6 +8,18 @@
  *   and returns status, headers and the parsed JSON body.
  * Test: used by `tests/unit/semantic-api-t25.test.ts`, `tests/unit/semantic-compare-t25.test.ts`.
  */
+import * as get_current_board from "../../../app/api/semantic/v1/lists/[list]/board/route";
+import * as get_tool_profile from "../../../app/api/semantic/v1/tools/[slug]/profile/route";
+import * as get_trends from "../../../app/api/semantic/v1/lists/[list]/trends/route";
+import * as list_tools from "../../../app/api/semantic/v1/directory/route";
+import * as get_tool_details from "../../../app/api/semantic/v1/tools/[slug]/details/route";
+import * as recent_tools from "../../../app/api/semantic/v1/directory/recent/route";
+import * as list_news from "../../../app/api/semantic/v1/news/route";
+import * as recent_news from "../../../app/api/semantic/v1/news/recent/route";
+import * as get_article from "../../../app/api/semantic/v1/news/[slug]/article/route";
+import * as get_updates from "../../../app/api/semantic/v1/updates/route";
+import * as get_summary from "../../../app/api/semantic/v1/updates/summary/route";
+import * as get_editorial from "../../../app/api/semantic/v1/editorial/route";
 import * as root from "../../../app/api/semantic/route";
 import * as v1 from "../../../app/api/semantic/v1/route";
 import * as evidence from "../../../app/api/semantic/v1/changes/[changeId]/evidence/route";
@@ -24,6 +36,18 @@ type Handler = (request: Request, context: { params: Promise<Record<string, stri
 
 /** Route folder (under app/api/semantic) -> its module. */
 export const SEMANTIC_ROUTES: Record<string, { GET: unknown }> = {
+  "v1/lists/[list]/board": get_current_board,
+  "v1/tools/[slug]/profile": get_tool_profile,
+  "v1/lists/[list]/trends": get_trends,
+  "v1/directory": list_tools,
+  "v1/tools/[slug]/details": get_tool_details,
+  "v1/directory/recent": recent_tools,
+  "v1/news": list_news,
+  "v1/news/recent": recent_news,
+  "v1/news/[slug]/article": get_article,
+  "v1/updates": get_updates,
+  "v1/updates/summary": get_summary,
+  "v1/editorial": get_editorial,
   "": root,
   "v1": v1,
   "v1/lists": lists,

@@ -57,7 +57,7 @@ export default async function ToolsPage({ params }: PageProps): Promise<React.JS
   const dict = await getDictionary(lang as Locale);
 
   return (
-    <main className="container mx-auto p-4 md:p-8 max-w-7xl">
+    <main className="aipr-reading-pane max-w-7xl">
       <Suspense
         fallback={
           <div className="flex items-center justify-center h-64">

@@ -12,6 +12,7 @@
  */
 
 import { and, desc, eq, gte, inArray, or, sql } from "drizzle-orm";
+import { articleDatedSince, newestArticleFirst } from "@/lib/db/article-effective-date"; // #590
 import { getDb } from "@/lib/db/connection";
 import { SummaryRejectedError } from "@/lib/article-summary"; // #180
 import { ArticleBodyRejectedError, assertArticleBody } from "./article-body-guard"; // #477, #476
@@ -45,7 +46,7 @@ import {
   type DiscoveredVia,
   type TavilySearchResult,
 } from "./tavily-search.service";
-import { PublishedDateRejectedError, type PublishedDateSource } from "./published-date-resolver";
+import { PublishedDateRejectedError, RESOLVER_WINDOW_DAYS, type PublishedDateSource } from "./published-date-resolver";
 import {
   ArticleQualityService,
   type QualityAssessment,
@@ -58,6 +59,7 @@ import { ProviderBillingFailures } from "./provider-billing-errors";
 // #552; #554: toWellFormedDeep is the one well-formed pass before the run-row write.
 import { cutWithoutLoneSurrogate, toWellFormedDeep } from "./surrogate-safe-cut";
 import { isProviderApiError, providerApiStatusOf } from "./provider-api-error"; // #367
+import { safeProviderErrorText } from "./provider-error-text"; // #596
 import { runWithUsageRun } from "./provider-usage"; // #325
 import {
   isNewsVerb,
@@ -71,20 +73,31 @@ import {
   classifyAssessments,
   emptyRunCounts,
   FETCH_FAILURE_PREFIX, // #367
+  ALL_SEARCH_FAILED_PREFIX, // #596
   logRunSummary,
+  SEARCH_FALLBACK_PREFIX, // #596
   noteToolMapping, // #187
   noteAddedArticle, // #530
   domainOf, // #530
+  pickIntakeCounts, // #516
   type IngestionRunCounts,
+  type IntakeCounts,
 } from "./ingestion-run-summary";
 import type { ToolMappingReport } from "./tool-mention-catalogue"; // #187
 import { loggers } from "@/lib/logger";
+// #516: one URL identity for the in-run dedup, the duplicate-article check and the rejected-URL memory.
+import { dedupeByIdentity, stripUserinfo, UrlIdentityIndex } from "./url-identity";
+import { gateStalePages } from "./page-date-gate"; // #516
+import { fetchDiscoveryFeeds, selectFeedCandidates, type FeedFetch, type FeedReports } from "./feed-discovery"; // #516
+import { logRejectedCandidates } from "./rejected-candidate-log"; // #516
 
 // Unified search result type
 type SearchResult = BraveSearchResult | TavilySearchResult;
 
 // Identifies which search provider produced a given result set.
 type SearchProvider = "tavily" | "brave";
+/** #596: told each failed search provider once; `status` is null when it gave no HTTP answer. */
+type ProviderFailureListener = (provider: SearchProvider, message: string, status: number | null) => void;
 
 // Re-export types for consumers
 export type { IngestionRunType } from "@/lib/db/schema";
@@ -98,9 +111,7 @@ export type { IngestionRunType } from "@/lib/db/schema";
  * that article to count as fresh yield.
  *
  * Why: Discovery carries each result's publisher-supplied date straight through
- * to the insert, and `validatePublishedDate` (lib/types/article-analysis.ts:313)
- * accepts any parseable date — it only falls back to now() when the date is
- * missing or unparseable. From ~2026-08-20 every discovered article carried a
+ * to the insert, which accepted any parseable date. From ~2026-08-20 every discovered article carried a
  * date weeks to months old, so runs inserted rows and reported healthy positive
  * `articlesIngested` counts while nothing surfaced in any publishedDate-ordered
  * or publishedDate-filtered view (recent news, sitemap top, or the monthly
@@ -113,9 +124,20 @@ export type { IngestionRunType } from "@/lib/db/schema";
  * pass as current news. It doubles as the default provider lookback window so
  * discovery stops requesting candidates the gate would only reject.
  *
- * Test: `isFreshPublishedDate` cases in automated-ingestion.freshness.test.ts.
+ * #575: one value for the search-date gate, the page-date probe and the insert-time resolver;
+ * every "outside Nd window" reason they log names it. It is RESOLVER_WINDOW_DAYS (14).
+ *
+ * Test: `isFreshPublishedDate` cases in automated-ingestion.freshness.test.ts;
+ * `tests/unit/staleness-window-575.test.ts`.
  */
-export const FRESHNESS_WINDOW_DAYS = 14;
+export const FRESHNESS_WINDOW_DAYS = RESOLVER_WINDOW_DAYS; // #575: one window, not two literals
+
+/**
+ * #575: longest search-result URL the pipeline reads. Node 24+ parses a long query of
+ * parameters without `=` in time growing with the square of its length (2 MB: about 85 s),
+ * and each URL is parsed several times per run. Same limit as a feed link (FEED_LIMITS.linkChars).
+ */
+export const SEARCH_URL_MAX_CHARS = 2048;
 
 /**
  * Minimum word-level Jaccard overlap (normalized titles) for two titles to count
@@ -152,10 +174,8 @@ const SAME_EVENT_REASON = "same event";
  * Why: A stale source date must not reach the insert path as healthy yield —
  * see FRESHNESS_WINDOW_DAYS.
  * What: Returns true when `publishedDate` is within FRESHNESS_WINDOW_DAYS before
- * `nowMs`. Missing, empty, and unparseable dates return true because
- * `validatePublishedDate` substitutes now() for exactly those cases, so they
- * genuinely ingest as current — the gate must not reject what downstream treats
- * as fresh. Future-dated articles also return true: publisher clock skew and
+ * `nowMs`. Missing, empty, and unparseable dates return true: they are not
+ * evidence of staleness, and `resolveEffectivePublishedDate` judges the candidate at insert. Future-dated articles also return true: publisher clock skew and
  * timezone rounding are not staleness, and rejecting them would drop real news.
  * Pure (clock injected), so it is unit-testable without a database or network.
  *
@@ -350,7 +370,7 @@ export interface CandidateOutcome {
   /** Why the assessed text was or was not expanded; tells "never flagged" from "attempted and failed". */
   expansion?: ExpansionStatus;
   // #537: optional so rows written before these fields existed still parse.
-  /** The query pass that returned the URL (recency, primary, vendor, supplementary, brave); absent when unknown. */
+  /** The pass that returned the URL (recency, primary, vendor, supplementary, brave, feed); absent when unknown. */
   discoveryPass?: DiscoveryPassName;
   /** The search snippet, whitespace collapsed, cut to OUTCOME_SNIPPET_MAX_CHARS; absent when empty. */
   snippet?: string;
@@ -429,36 +449,72 @@ export const TEASER_EXPANSION_BUDGET = {
 
 export type TeaserExpansionBudget = { [K in keyof typeof TEASER_EXPANSION_BUDGET]: number };
 
+/** #516: why a URL is remembered: the quality LLM rejected it, or its article date was stale. */
+export type RejectionReason = "quality" | "stale";
+
 /**
  * Why: #476 — the same rejected candidates were re-scored by the LLM every day.
- * What: The set of URLs recorded as `quality_rejected`, or as `skipped_stale` at
- * insert (`stale_article_date`), in runs created within
- * `lookbackDays` of `nowMs`. URLs compare exactly, as checkDuplicates() does,
- * after the same 300-char cut recordOutcome() applies. Malformed rows are ignored.
+ * What: The URLs recorded as `quality_rejected`, or as `skipped_stale` at insert or at the
+ * page-date check (`stale_article_date`), in runs created within `lookbackDays` of `nowMs`,
+ * each with its reason (#516). URLs are the raw stored strings, after the 300-char cut
+ * recordOutcome() applies. Malformed rows are ignored.
  * Test: `tests/unit/ingestion-rejected-url-memory-476.test.ts`,
  * `tests/unit/ingestion-stale-url-memory.test.ts`.
  */
-export function collectRejectedUrls(
+export function collectRejectedEntries(
   runs: ReadonlyArray<{ createdAt: Date | string | null; candidateOutcomes: unknown }>,
   nowMs: number,
   lookbackDays: number = REJECTED_URL_LOOKBACK_DAYS
-): Set<string> {
+): Array<{ url: string; reason: RejectionReason }> {
   const cutoffMs = nowMs - lookbackDays * 24 * 60 * 60 * 1000;
-  const rejected = new Set<string>();
+  const rejected: Array<{ url: string; reason: RejectionReason }> = [];
   for (const run of runs) {
     const createdMs = run.createdAt ? new Date(run.createdAt).getTime() : Number.NaN;
     if (!(createdMs >= cutoffMs)) continue;
     if (!Array.isArray(run.candidateOutcomes)) continue;
     for (const entry of run.candidateOutcomes as Array<Partial<CandidateOutcome> | null>) {
-      if (
-        (entry?.outcome === "quality_rejected" || isInsertStaleOutcome(entry)) &&
-        typeof entry?.url === "string"
-      ) {
-        rejected.add(entry.url);
-      }
+      if (typeof entry?.url !== "string") continue;
+      if (entry.outcome === "quality_rejected") rejected.push({ url: entry.url, reason: "quality" });
+      else if (isInsertStaleOutcome(entry)) rejected.push({ url: entry.url, reason: "stale" });
     }
   }
   return rejected;
+}
+
+/** The raw URLs of {@link collectRejectedEntries}; an exact-match set, as before #516. */
+export function collectRejectedUrls(
+  runs: ReadonlyArray<{ createdAt: Date | string | null; candidateOutcomes: unknown }>,
+  nowMs: number,
+  lookbackDays: number = REJECTED_URL_LOOKBACK_DAYS
+): Set<string> {
+  return new Set(collectRejectedEntries(runs, nowMs, lookbackDays).map((entry) => entry.url));
+}
+
+/**
+ * #516: the rejected-URL memory, matched by URL identity. `readFailed` marks an empty
+ * memory that is empty because the read failed, not because nothing was rejected.
+ */
+export class RejectedUrlMemory {
+  private readonly byReason: Record<RejectionReason, UrlIdentityIndex> = {
+    quality: new UrlIdentityIndex(),
+    stale: new UrlIdentityIndex(),
+  };
+
+  constructor(
+    entries: ReadonlyArray<{ url: string; reason: RejectionReason }> = [],
+    readonly readFailed = false
+  ) {
+    for (const { url, reason } of entries) this.byReason[reason].add(url);
+  }
+
+  /** The reason `url` is remembered under (quality first), and whether only its identity matched. */
+  match(url: string): { reason: RejectionReason; identityOnly: boolean } | null {
+    for (const reason of ["quality", "stale"] as const) {
+      const index = this.byReason[reason];
+      if (index.has(url)) return { reason, identityOnly: index.hasOnlyByIdentity(url) };
+    }
+    return null;
+  }
 }
 
 /**
@@ -522,6 +578,10 @@ export interface PersistedRunCounts {
   discoveryPasses?: DiscoveryPassCounts;
   /** #516: the Run summary's `passes`; absent before #516, with no pass, or when counting failed. */
   passes?: DiscoveryPassStatsByPass;
+  /** #516: status and item counts per vendor feed; absent when no feed was read. */
+  feeds?: FeedReports;
+  /** #516: run-level intake counts (memory by reason, stale before assessment vs at insert, A2 terms). */
+  intake?: IntakeCounts;
 }
 
 export interface RunCountsRecord extends PersistedRunCounts {
@@ -1085,6 +1145,7 @@ export class AutomatedIngestionService {
       ]);
       // #172: logged after the race settles, so it runs once and before the route answers.
       logRunSummary({ ...result, dryRun: isDryRun }, runCounts);
+      logRejectedCandidates(result.candidateOutcomes); // #516
       return result;
     } catch (error) {
       const errorMsg = error instanceof Error ? error.message : "Unknown pipeline error";
@@ -1194,6 +1255,10 @@ export class AutomatedIngestionService {
     const billingFailures = new ProviderBillingFailures();
     // #367: the content-fetch failure line, added to `errors` in `finally`.
     let fetchFailureSummary: string | undefined;
+    // #516: set when every search provider failed but feed items kept the run going.
+    let searchFailure: string | undefined;
+    // #596: set when one search provider failed and another answered.
+    let searchFallbackLine: string | undefined;
     let rankingChanges = 0;
     let estimatedCostUsd = 0;
     let runId = "";
@@ -1250,11 +1315,66 @@ export class AutomatedIngestionService {
       // Brave within the same run instead of failing the whole pipeline.
       // `usedProvider` reflects the provider that actually returned results, so
       // downstream discoverySource metadata stays accurate.
-      const { results: searchResults, provider: usedProvider } =
-        await this.discoverArticles(options, billingFailures, noteDiscoveryPass); // #476
+      // #516: the feeds are read beside the searches, outside the provider fallback, so neither can
+      // fail the other. fetchDiscoveryFeeds never rejects.
+      const feedsRead = fetchDiscoveryFeeds();
+      let providerResults: SearchResult[] = [];
+      let usedProvider: SearchProvider | null = null;
+      let searchError: unknown;
+      const failedProviders: string[] = []; // #596
+      const noteProviderFailure: ProviderFailureListener = (provider, message, status) => {
+        failedProviders.push(`${provider}: ${message}`);
+        (runCounts.searchProviderFailures ??= []).push({ provider, status });
+      };
+      try {
+        ({ results: providerResults, provider: usedProvider } =
+          await this.discoverArticles(options, billingFailures, noteDiscoveryPass, noteProviderFailure)); // #476, #596
+        if (failedProviders.length > 0) {
+          searchFallbackLine = `${SEARCH_FALLBACK_PREFIX}: ${failedProviders.join(" | ")}`; // #596
+        }
+      } catch (error) {
+        searchError = error; // #516: rethrown below unless a feed item can still be processed
+      }
 
       // #476: unwrap google.com/url?... redirects to the publisher URL before fetch and dedup.
-      for (const result of searchResults) result.url = resolvePublisherUrl(result.url);
+      // #516: userinfo (`https://press@openai.com/...`) is dropped before any fetch; Tavily Extract refuses it.
+      // #575: an over-long URL is dropped and counted here, before any query parse (`searchParams`,
+      // first read by resolvePublisherUrl). #586: the providers already ran `new URL()` on it
+      // (tavily-search, brave-search); that parse is linear, and only the query parse is slow.
+      const urlLengthOk = providerResults.filter(
+        (result) => typeof result.url !== "string" || result.url.length <= SEARCH_URL_MAX_CHARS
+      );
+      runCounts.droppedLongUrl = providerResults.length - urlLengthOk.length;
+      if (runCounts.droppedLongUrl > 0) {
+        loggers.api.warn("[AutomatedIngestion] Search results dropped: URL too long", {
+          count: runCounts.droppedLongUrl,
+          maxChars: SEARCH_URL_MAX_CHARS,
+        });
+      }
+      providerResults = urlLengthOk;
+      for (const result of providerResults) result.url = stripUserinfo(resolvePublisherUrl(result.url));
+      // #476: the gate no longer shares the provider window. A short daily
+      // provider window (3) must not narrow the gate below 14; an
+      // operator-widened backfill (`--days=30`) still widens it.
+      const freshnessWindowDays = Math.max(FRESHNESS_WINDOW_DAYS, options?.days ?? 0);
+      const nowMs = Date.now();
+      const trackedToolNames = await loadTrackedToolNames();
+      const { merged: searchResults, entered: feedItems } = this.addFeedCandidates(
+        await feedsRead,
+        providerResults,
+        trackedToolNames,
+        (result) =>
+          unresolvableHostRule(result.url) === null &&
+          prefilterCandidates([result], trackedToolNames).kept.length === 1 &&
+          passesFreshnessGate(result, nowMs, freshnessWindowDays),
+        runCounts,
+        noteDiscoveryPass
+      ); // #516
+      if (searchError !== undefined) {
+        if (feedItems.length === 0) throw searchError;
+        searchFailure = `Pipeline error: ${searchError instanceof Error ? searchError.message : "Unknown error"}`;
+      }
+      const feedUrls = new Set(feedItems.map((item) => item.url)); // #516
       passFunnel.attribute(searchResults); // #516: after the rewrite, so later stages match by URL
       // #537: first object per URL wins, as in the funnel; empty fields are omitted.
       for (const result of searchResults) {
@@ -1308,11 +1428,6 @@ export class AutomatedIngestionService {
       // extraction call and an LLM analysis. Skipping keeps it out of
       // `articlesIngested` and out of the articles table.
       //
-      // #476: the gate no longer shares the provider window. A short daily
-      // provider window (3) must not narrow the gate below 14; an
-      // operator-widened backfill (`--days=30`) still widens it.
-      const freshnessWindowDays = Math.max(FRESHNESS_WINDOW_DAYS, options?.days ?? 0);
-      const nowMs = Date.now();
       // #125: sort freshest-source-date-first BEFORE either downstream cap
       // (content-prep slice below, and the final maxArticles slice) so a
       // same-day article can't be crowded out by an older, higher-relevance
@@ -1392,15 +1507,24 @@ export class AutomatedIngestionService {
         });
       }
 
-      // #537: drop index/archive/homepage results (every pass) and off-topic
-      // results only the recency pass returned (not `alsoInWindowPass`) before
-      // the freshness gate and every LLM call. Each is
-      // recorded with its own reason and counted per pass.
-      const needsToolNames = resolvableResults.some((r) => discoveredViaOf(r) === "recency");
-      const prefilter = prefilterCandidates(
-        resolvableResults,
-        needsToolNames ? await loadTrackedToolNames() : []
-      );
+      // #537: drop index/archive/homepage results (every pass) and, since #516, results outside the
+      // coding scope from every pass (not only recency) before the freshness gate and every LLM
+      // call. A vendor-domain host is in scope. Each drop is recorded with its own reason and
+      // counted per pass.
+      const prefilter = prefilterCandidates(resolvableResults, trackedToolNames);
+      // #516: A2 terms per pass, over the candidates the scope rule evaluated.
+      passFunnel.count("a2Denominator", prefilter.evaluated.map((e) => e.item));
+      passFunnel.count("vendorDomain", prefilter.evaluated.filter((e) => e.vendorDomain).map((e) => e.item));
+      passFunnel.count("namesTrackedTool", prefilter.evaluated.filter((e) => e.namesTrackedTool).map((e) => e.item));
+      runCounts.a2Denominator = prefilter.evaluated.length;
+      runCounts.vendorDomain = prefilter.evaluated.filter((e) => e.vendorDomain).length;
+      runCounts.namesTrackedTool = prefilter.evaluated.filter((e) => e.namesTrackedTool).length;
+      runCounts.scopeFilterErrors = prefilter.scopeErrors;
+      if (prefilter.scopeErrors > 0) {
+        loggers.api.warn("[AutomatedIngestion] Coding-scope rule failed; candidates kept", {
+          kept: prefilter.scopeErrors,
+        });
+      }
       const indexPageDrops = prefilter.dropped.filter((d) => d.outcome === "skipped_index_page");
       const offTopicDrops = prefilter.dropped.filter((d) => d.outcome === "skipped_off_topic");
       for (const drop of prefilter.dropped) recordOutcome(drop.item, drop.outcome, drop.reason);
@@ -1410,7 +1534,7 @@ export class AutomatedIngestionService {
       passFunnel.count("droppedOffTopic", offTopicDrops.map((d) => d.item));
       const prefilterDropCount = prefilter.dropped.length;
       if (prefilterDropCount > 0) {
-        loggers.api.info("[AutomatedIngestion] Dropped index pages and off-topic recency results", {
+        loggers.api.info("[AutomatedIngestion] Dropped index pages and out-of-scope results", {
           indexPages: indexPageDrops.length,
           offTopic: offTopicDrops.length,
           remaining: prefilter.kept.length,
@@ -1432,6 +1556,8 @@ export class AutomatedIngestionService {
       runCounts.stale = articlesSkippedStale; // #172
       runCounts.candidates = freshResults.length; // #172
       passFunnel.count("stale", staleResults); // #516
+      runCounts.staleBeforeAssessment = staleResults.length; // #516: the page-date check adds to it
+      passFunnel.count("staleBeforeAssessment", staleResults); // #516
       passFunnel.count("candidates", freshResults); // #516
 
       if (articlesSkippedStale > 0) {
@@ -1474,14 +1600,21 @@ export class AutomatedIngestionService {
       }
 
       // Step 3: Filter URL duplicates
-      const urls = freshResults.map((r) => r.url);
+      // #516: one article under several URLs (locale, tracking parameter, date path) is kept once.
+      const identity = dedupeByIdentity(freshResults);
+      for (const duplicate of identity.dropped) {
+        recordOutcome(duplicate, "skipped_duplicate", "same article as another candidate (URL identity)");
+      }
+      const uniqueResults = identity.kept;
+      const urls = uniqueResults.map((r) => r.url);
       const existingUrls = await this.checkDuplicates(urls);
-      const articlesWithoutUrlDuplicates = freshResults.filter((r) => !existingUrls.has(r.url));
+      const articlesWithoutUrlDuplicates = uniqueResults.filter((r) => !existingUrls.has(r.url));
       const urlDuplicatesCount = freshResults.length - articlesWithoutUrlDuplicates.length;
       runCounts.urlDuplicates = urlDuplicatesCount; // #172
-      passFunnel.count("urlDuplicates", freshResults.filter((r) => existingUrls.has(r.url))); // #516
+      const urlDuplicateItems = [...identity.dropped, ...uniqueResults.filter((r) => existingUrls.has(r.url))];
+      passFunnel.count("urlDuplicates", urlDuplicateItems); // #516
       // #132: record which candidate died where, not just how many.
-      for (const duplicate of freshResults.filter((r) => existingUrls.has(r.url))) {
+      for (const duplicate of uniqueResults.filter((r) => existingUrls.has(r.url))) {
         recordOutcome(duplicate, "skipped_duplicate", "source URL already ingested");
       }
       loggers.api.info("[AutomatedIngestion] Filtered URL duplicates", {
@@ -1490,22 +1623,34 @@ export class AutomatedIngestionService {
       });
 
       // #476: a URL the LLM rejected in a recent run is not re-assessed.
-      const rejectedUrls = await this.getRecentlyRejectedUrls(nowMs);
-      const wasRejected = (r: { url: string }): boolean =>
+      // #516: matched by URL identity, so a locale or tracking-parameter variant of a rejected URL
+      // is skipped too. A hit the raw URL would have missed is counted as `rememberedByIdentityOnly`.
+      const rejectedMemory = await this.getRecentlyRejectedUrls(nowMs);
+      runCounts.rejectedMemoryReadFailed = rejectedMemory.readFailed;
+      const memoryHitOf = (r: { url: string }) =>
         // #550: same cut as recordOutcome's url, so a stored key still matches.
-        rejectedUrls.has(cutWithoutLoneSurrogate(r.url, 300));
-      const notPreviouslyRejected = articlesWithoutUrlDuplicates.filter((r) => !wasRejected(r));
-      for (const skipped of articlesWithoutUrlDuplicates.filter(wasRejected)) {
+        rejectedMemory.match(cutWithoutLoneSurrogate(r.url, 300));
+      const rejectedHits = articlesWithoutUrlDuplicates.flatMap((r) => {
+        const hit = memoryHitOf(r);
+        return hit ? [{ item: r, ...hit }] : [];
+      });
+      const hitUrls = new Set(rejectedHits.map((h) => h.item.url));
+      const notPreviouslyRejected = articlesWithoutUrlDuplicates.filter((r) => !hitUrls.has(r.url));
+      for (const { item, reason } of rejectedHits) {
         recordOutcome(
-          skipped,
+          item,
           "skipped_previously_rejected",
-          `quality_rejected within ${REJECTED_URL_LOOKBACK_DAYS}d`
+          reason === "quality"
+            ? `quality_rejected within ${REJECTED_URL_LOOKBACK_DAYS}d`
+            : `stale_article_date within ${REJECTED_URL_LOOKBACK_DAYS}d`
         );
       }
-      const previouslyRejectedCount =
-        articlesWithoutUrlDuplicates.length - notPreviouslyRejected.length;
+      const previouslyRejectedCount = rejectedHits.length;
       runCounts.previouslyRejected = previouslyRejectedCount;
-      passFunnel.count("previouslyRejected", articlesWithoutUrlDuplicates.filter(wasRejected)); // #516
+      runCounts.previouslyRejectedQuality = rejectedHits.filter((h) => h.reason === "quality").length; // #516
+      runCounts.previouslyRejectedStale = rejectedHits.filter((h) => h.reason === "stale").length; // #516
+      runCounts.rememberedByIdentityOnly = rejectedHits.filter((h) => h.identityOnly).length; // #516
+      passFunnel.count("previouslyRejected", rejectedHits.map((h) => h.item)); // #516
 
       // Step 3b: Filter semantic duplicates (same story, different source)
       // "First wins" - keep only the first article per topic
@@ -1585,7 +1730,42 @@ export class AutomatedIngestionService {
       // #555: URLs whose full-text fetch started (cap and time budget not hit).
       const attemptedUrls = new Set<string>();
 
-      const fetchCandidates = newArticles.slice(0, maxArticles * 2);
+      // #516: the page's own date, read before any extract or LLM call. A page dated outside the
+      // window is recorded as stale (remembered for the lookback, so every variant of it is skipped
+      // later) and its slot goes to the next candidate. An unreadable page, or a collaborator with
+      // no probe, keeps today's path: the insert-time check decides.
+      const probePage = this.articleIngestionService.probePageDate?.bind(this.articleIngestionService);
+      const pageGate = probePage
+        ? await gateStalePages(newArticles, {
+            cap: maxArticles * 2,
+            windowDays: freshnessWindowDays,
+            nowMs,
+            // #516: a blocked domain is never contacted. It is kept here without a date, so the
+            // loop below records it as `blocked_domain` and it uses the slot it always used.
+            probe: async (url) => (isDomainBlocked(url) ? null : probePage(url)),
+          })
+        : { kept: newArticles.slice(0, maxArticles * 2), stale: [], unreadable: 0, unprobed: 0 };
+      for (const { item, pageDate } of pageGate.stale) {
+        recordOutcome(
+          item,
+          "skipped_stale",
+          `stale_article_date: page date ${pageDate.slice(0, 10)} outside ${freshnessWindowDays}d window (before assessment)`
+        );
+      }
+      articlesSkipped += pageGate.stale.length;
+      articlesSkippedStale += pageGate.stale.length;
+      runCounts.stale += pageGate.stale.length;
+      runCounts.staleBeforeAssessment += pageGate.stale.length; // #516
+      runCounts.pageDateUnreadable = pageGate.unreadable;
+      passFunnel.count("staleBeforeAssessment", pageGate.stale.map((entry) => entry.item)); // #516
+      if (pageGate.stale.length > 0 || pageGate.unreadable > 0) {
+        loggers.api.warn("[AutomatedIngestion] Page-date check before assessment", {
+          stale: pageGate.stale.length,
+          unreadable: pageGate.unreadable,
+          unprobed: pageGate.unprobed,
+        });
+      }
+      const fetchCandidates = pageGate.kept;
       for (const article of fetchCandidates) {
         // Check if domain is known to block scrapers
         if (isDomainBlocked(article.url)) {
@@ -1723,7 +1903,7 @@ export class AutomatedIngestionService {
           articlesDiscovered,
           articlesPassedQuality: 0,
           articlesIngested: 0,
-          articlesSkipped: articlesSkipped + newArticles.length,
+          articlesSkipped: articlesSkipped + newArticles.length - pageGate.stale.length, // #516: stale pages already counted
           articlesSkippedSemantic,
           articlesSkippedStale,
           candidateOutcomes,
@@ -1832,6 +2012,8 @@ export class AutomatedIngestionService {
         );
         runCounts.rejected = rejectedArticles.length;
         passFunnel.count("assessed", articlesWithContent); // #516
+        // #516: canary for the skip above; a URL the memory holds must never reach the assessor.
+        runCounts.previouslyRejectedReassessed = articlesWithContent.filter((a) => memoryHitOf(a) !== null).length;
         passFunnel.count("rejected", rejectedArticles); // #516
         // #172: counts-only reasons for `rejected` and `assessmentFailed`; reads, never decides.
         Object.assign(
@@ -1866,7 +2048,11 @@ export class AutomatedIngestionService {
           // Determine the search source used for this run. Reflects the
           // provider that actually produced results (post-fallback), so a
           // Tavily->Brave failover records "brave_search" correctly.
-          const searchSource = usedProvider === "tavily" ? "tavily" : "brave_search";
+          const searchSource = feedUrls.has(article.url)
+            ? "vendor_feed" // #516
+            : usedProvider === "tavily"
+              ? "tavily"
+              : "brave_search";
 
           const ingestionResult = await this.articleIngestionService.ingestArticle({
             type: "url",
@@ -1984,6 +2170,8 @@ export class AutomatedIngestionService {
             if (error.reason === "stale_article_date") {
               articlesSkippedStale++;
               runCounts.stale++;
+              runCounts.staleAtInsert++; // #516
+              passFunnel.count("staleAtInsert", [article]); // #516
               // ar-Tij@1215: this reason carries "stale_article_date", the key collectRejectedUrls remembers.
               recordOutcome(article, "skipped_stale", error.message);
             } else {
@@ -2163,6 +2351,16 @@ export class AutomatedIngestionService {
       if (pipelineResult && fetchFailureSummary) {
         pipelineResult.errors.push(fetchFailureSummary);
       }
+      // #596: likewise one search provider's failure when another answered.
+      if (pipelineResult && searchFallbackLine) {
+        pipelineResult.errors.push(searchFallbackLine);
+      }
+      // #516: a search outage fails the run whatever the feeds added: no alert reads `partial`, and the
+      // run row stores it as `completed`.
+      if (pipelineResult && searchFailure) {
+        pipelineResult.status = "failed";
+        pipelineResult.errors.unshift(searchFailure);
+      }
       // #367: billingFailures also holds provider auth (401/403) reasons; same fail path.
       const billingReasons = billingFailures.reasons();
       if (pipelineResult && billingReasons.length > 0) {
@@ -2183,6 +2381,8 @@ export class AutomatedIngestionService {
             ? { discoveryPasses: { ...discoveryPassCounts } }
             : {}),
           ...(passes ? { passes } : {}), // #516
+          ...(runCounts.feeds ? { feeds: runCounts.feeds } : {}), // #516
+          intake: pickIntakeCounts(runCounts), // #516
         };
       }
       if (!isDryRun && runId && !runId.startsWith("dry-run") && pipelineResult) {
@@ -2200,6 +2400,38 @@ export class AutomatedIngestionService {
           );
         }
       }
+    }
+  }
+
+  /**
+   * Why: #516 — a fault while choosing feed items must leave the run as it is without feeds.
+   * What: Merges the feed items into the search results (selectFeedCandidates), reports the `feed`
+   * pass (null when no feed answered) and sets `runCounts.feeds`. On an error it warns and returns
+   * the search results alone. With no feed read it reports nothing.
+   * Test: `tests/unit/feed-pipeline-516.test.ts`.
+   */
+  private addFeedCandidates(
+    fetched: FeedFetch,
+    searchResults: SearchResult[],
+    toolNames: readonly string[],
+    searchKeeps: (result: SearchResult) => boolean,
+    runCounts: IngestionRunCounts,
+    onPass: DiscoveryPassListener
+  ): { merged: SearchResult[]; entered: SearchResult[] } {
+    const feedReports = Object.values(fetched.reports);
+    if (feedReports.length === 0) return { merged: searchResults, entered: [] };
+    runCounts.feeds = fetched.reports;
+    try {
+      const { scoped, entered, merged } = selectFeedCandidates(fetched, searchResults, toolNames, searchKeeps);
+      const answered = feedReports.some((report) => report.status === "ok");
+      onPass("feed", answered ? scoped.length : null, { results: scoped });
+      return { merged, entered };
+    } catch (error) {
+      loggers.api.warn("[AutomatedIngestion] Feed items skipped", {
+        error: error instanceof Error ? error.name : typeof error, // the class only: a message could quote a URL
+      });
+      onPass("feed", null);
+      return { merged: searchResults, entered: [] };
     }
   }
 
@@ -2228,7 +2460,8 @@ export class AutomatedIngestionService {
   private async discoverArticles(
     options: DailyDiscoveryOptions | undefined,
     billingFailures?: ProviderBillingFailures,
-    onPass?: DiscoveryPassListener // #476
+    onPass?: DiscoveryPassListener, // #476
+    onProviderFailure?: ProviderFailureListener // #596
   ): Promise<{ results: SearchResult[]; provider: SearchProvider }> {
     // Ordered list of configured providers. Tavily is primary when healthy;
     // Brave is the fallback. Order is preserved; only configured providers run.
@@ -2307,8 +2540,10 @@ export class AutomatedIngestionService {
         const results = await provider.run();
         return { results, provider: provider.name };
       } catch (error) {
-        const message = error instanceof Error ? error.message : "Unknown error";
+        // #596: this text reaches error_log, the cron response and the alert webhook.
+        const message = safeProviderErrorText(error instanceof Error ? error.message : "Unknown error");
         failures.push(`${provider.name}: ${message}`);
+        onProviderFailure?.(provider.name, message, providerApiStatusOf(error) ?? null); // #596
         // #167: a billing error still fails the run even when the fallback answers.
         // #367: so does the provider's own 401/403 (a rejected API key).
         billingFailures?.note(provider.name, message, providerApiStatusOf(error));
@@ -2323,7 +2558,7 @@ export class AutomatedIngestionService {
 
     // Every configured provider threw - fail the run with an aggregated error.
     throw new Error(
-      `All search providers failed: ${failures.join(" | ") || "no providers configured"}`
+      `${ALL_SEARCH_FAILED_PREFIX}: ${failures.join(" | ") || "no providers configured"}`
     );
   }
 
@@ -2549,18 +2784,19 @@ export class AutomatedIngestionService {
       // Query articles published in the last N days
       const recentArticles = await db
         // #366: publishedDate feeds the same-event window in isSameEvent().
-        .select({ title: articles.title, publishedDate: articles.publishedDate })
+        .select({ title: articles.title, publishedDate: articles.publishedDate, createdAt: articles.createdAt })
         .from(articles)
-        .where(gte(articles.publishedDate, cutoffDate))
-        .orderBy(desc(articles.publishedDate));
+        .where(articleDatedSince(cutoffDate)) // #590: keeps an undated article, by created_at
+        .orderBy(newestArticleFirst);
 
       loggers.api.info("[AutomatedIngestion] Fetched recent articles", {
         count: recentArticles.length,
       });
 
-      return recentArticles.filter(
-        (a): a is { title: string; publishedDate: Date | null } => a.title !== null
-      );
+      // #590: an undated article is placed in the same-event window by created_at.
+      return recentArticles
+        .filter((a) => a.title !== null)
+        .map((a) => ({ title: a.title, publishedDate: a.publishedDate ?? a.createdAt }));
     } catch (error) {
       loggers.api.error("[AutomatedIngestion] Error fetching recent articles", {
         error: error instanceof Error ? error.message : "Unknown error",
@@ -2576,14 +2812,16 @@ export class AutomatedIngestionService {
   /**
    * Why: #476 — remember LLM rejections across runs from the persisted
    * candidate_outcomes, so no new table is needed.
-   * What: Reads runs created within REJECTED_URL_LOOKBACK_DAYS and returns the
-   * URLs they recorded as `quality_rejected`. Fails open: on any error or with
-   * no database it returns an empty set and every candidate is assessed.
-   * Test: `tests/unit/ingestion-rejected-url-memory-476.test.ts`.
+   * What: Reads runs created within REJECTED_URL_LOOKBACK_DAYS and returns the URLs they
+   * recorded as `quality_rejected` or stale at insert (#516: matched by URL identity, each
+   * with its reason). Fails open: on any error or with no database it returns an empty memory
+   * with `readFailed` set, and every candidate is assessed. The run summary reports the flag.
+   * Test: `tests/unit/ingestion-rejected-url-memory-476.test.ts`,
+   * `tests/unit/url-identity-pipeline-516.test.ts`.
    */
-  async getRecentlyRejectedUrls(nowMs: number = Date.now()): Promise<Set<string>> {
+  async getRecentlyRejectedUrls(nowMs: number = Date.now()): Promise<RejectedUrlMemory> {
     const db = getDb();
-    if (!db) return new Set();
+    if (!db) return new RejectedUrlMemory([], true);
     try {
       const cutoff = new Date(nowMs - REJECTED_URL_LOOKBACK_DAYS * 24 * 60 * 60 * 1000);
       const runs = await db
@@ -2593,12 +2831,12 @@ export class AutomatedIngestionService {
         })
         .from(automatedIngestionRuns)
         .where(gte(automatedIngestionRuns.createdAt, cutoff));
-      return collectRejectedUrls(Array.isArray(runs) ? runs : [], nowMs);
+      return new RejectedUrlMemory(collectRejectedEntries(Array.isArray(runs) ? runs : [], nowMs));
     } catch (error) {
       loggers.api.warn("[AutomatedIngestion] Could not read prior rejections; assessing all", {
         error: error instanceof Error ? error.message : String(error),
       });
-      return new Set();
+      return new RejectedUrlMemory([], true);
     }
   }
 
@@ -2611,7 +2849,12 @@ export class AutomatedIngestionService {
    * or `lower(source_url)` equals its canonical form) and returns the INPUT URLs that
    * match, so callers keep testing `has(candidate.url)`. Fails open to an empty set,
    * as before; the insert check still refuses a duplicate.
-   * Test: `checkDuplicates` cases in tests/unit/ingestion-dup-insert-476.test.ts.
+   * #516: archived rows match too, on purpose, in both reads below: neither filters on
+   * `status`. An article removed by an admin must not return through a later search, under
+   * its own URL or (for REJECTED_URL_LOOKBACK_DAYS after ingestion) another spelling of it.
+   * This check only reads; it never changes or revives a row.
+   * Test: `checkDuplicates` cases in tests/unit/ingestion-dup-insert-476.test.ts and
+   * tests/unit/check-duplicates-identity-516.test.ts.
    */
   async checkDuplicates(urls: string[]): Promise<Set<string>> {
     const db = getDb();
@@ -2645,6 +2888,25 @@ export class AutomatedIngestionService {
       const existingUrls = new Set(
         urls.filter((url) => storedExact.has(url) || storedLower.has(canonicalOf.get(url) ?? ""))
       );
+
+      // #516: the same article under another locale, tracking parameter or date path.
+      // Compared by URL identity against recently stored rows; a failed read keeps the exact result.
+      try {
+        const recent = await db
+          .select({ sourceUrl: articles.sourceUrl })
+          .from(articles)
+          .where(
+            gte(articles.ingestedAt, new Date(Date.now() - REJECTED_URL_LOOKBACK_DAYS * 24 * 60 * 60 * 1000))
+          );
+        const stored = new UrlIdentityIndex(
+          (Array.isArray(recent) ? recent : []).flatMap((row) => (row.sourceUrl ? [row.sourceUrl] : []))
+        );
+        for (const url of urls) if (stored.has(url)) existingUrls.add(url);
+      } catch (error) {
+        loggers.api.warn("[AutomatedIngestion] Could not read recent article URLs; exact duplicate check only", {
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }
 
       console.log(`[AutomatedIngestion] Found ${existingUrls.size} existing URLs`);
       return existingUrls;

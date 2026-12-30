@@ -71,6 +71,16 @@ vi.mock("../../lib/services/weekly-digest.repository", () => ({
   }),
 }));
 vi.mock("../../lib/startup-validation", () => ({ getOpenRouterApiKey: () => "test-key" }));
+// validBody includes “New and changed”. Give the fixture a change in W43
+// instead of depending on the current public release notes.
+vi.mock("../../lib/data/changelog-entries", () => ({
+  CHANGELOG_ENTRIES: [{
+    id: "change-43", date: "2026-10-21T10:00:00Z", dateSource: "commit",
+    version: "Unreleased", section: "Added", scope: null, changeType: "feature",
+    title: "Rankings", description: "Compare scores.",
+  }],
+}));
+
 vi.mock("next/link", () => ({ default: ({ href, children }: { href: string; children: unknown }) => ({ href, children }) }));
 
 import { HomeInsightSlot } from "../../components/insights/home-insight-card";

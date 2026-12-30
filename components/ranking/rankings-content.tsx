@@ -73,7 +73,7 @@ function RankingsContentInner(): React.JSX.Element {
 
   const fetchRankings = useCallback(async (): Promise<void> => {
     try {
-      const response = await fetch("/api/rankings");
+      const response = await fetch("/api/semantic/v1/lists/harness/board");
       const data = await response.json();
       setRankings(data.rankings);
       setLoading(false);

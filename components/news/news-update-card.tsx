@@ -67,7 +67,7 @@ export const NewsUpdateCard = memo(function NewsUpdateCard({
   const fetchNews = useCallback(async () => {
     try {
       // #152: a plain URL, so every visitor shares the edge's cached copy.
-      const response = await fetch(`/api/news/recent?limit=${limit}&days=14`);
+      const response = await fetch(`/api/semantic/v1/news/recent?limit=${limit}&days=14`);
       if (response.ok) {
         const data = await response.json();
         setNews(data.news || []);
@@ -94,7 +94,7 @@ export const NewsUpdateCard = memo(function NewsUpdateCard({
   }
 
   return (
-    <Card className="mb-8 border-primary/20 bg-gradient-to-br from-primary/5 via-transparent to-secondary/5">
+    <Card className="mb-8 border-border">
       <CardHeader className="pb-3">
         <div className="flex items-center justify-between">
           <CardTitle className="text-lg flex items-center gap-2">

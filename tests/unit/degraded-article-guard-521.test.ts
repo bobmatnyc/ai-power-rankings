@@ -147,11 +147,11 @@ const SNIPPET =
     4
   );
 
-function analysisResult(title: string, summary: string) {
+function analysisResult(title: string, summary: string, rewrittenContent = "Body.") {
   return {
     title,
     summary,
-    rewritten_content: "Body.",
+    rewritten_content: rewrittenContent,
     source: "The New Stack",
     published_date: "2026-12-01",
     category: "Code Assistant",
@@ -184,6 +184,8 @@ function pipeline(analyzer: unknown) {
       identifyNewEntities: () => ({ newTools: [], newCompanies: [] }),
     },
   });
+  // #516: the page-date check before assessment would fetch the candidate page; this test has no network.
+  Object.defineProperty(ingestion, "probePageDate", { value: async () => "unavailable" });
   Object.defineProperty(ingestion, "getCurrentState", {
     value: async () => ({ currentRankings: [], existingTools: [], existingCompanies: [] }),
   });
@@ -562,5 +564,142 @@ describe("the labelled wall stays rejected with prose lines added (#521 delta re
       "Description: agents keep state between sessions and post results to the pull request.",
     ].join("\n");
     expect(() => assertArticleBody(changelog)).not.toThrow();
+  });
+});
+
+// #575: run b8cc3de5 published article c846c5d1 (InfoQ, storybook-11-agent-skills). Its title and
+// summary said the source had no body, yet it passed every #521 pattern.
+const INFOQ_BODYLESS_TITLE = "Storybook 11 and Agent Skills: InfoQ Report (Article Body Not Supplied)";
+const INFOQ_BODYLESS_SUMMARY =
+  "The supplied text from InfoQ contains only site navigation, newsletter prompts and featured-content " +
+  "teasers, with no body copy about the Storybook 11 release or its agent skills feature. Without the " +
+  "article itself, the version's changes, its integration with AI coding assistants and any timeline " +
+  "for availability cannot be confirmed from this material. Readers should consult the original InfoQ " +
+  "report for the details, because the page returned for this address held listings of other stories " +
+  "and subscription offers rather than the news item that the headline promised to its audience.";
+
+describe("a summary or title reporting no article body is rejected before insert (#575)", () => {
+  it("the fixture passes the form checks, so a rejection is the degraded-output check", () => {
+    expect(validateSummary(INFOQ_BODYLESS_SUMMARY), `${countWords(INFOQ_BODYLESS_SUMMARY)} words`).toEqual([]);
+  });
+
+  it.each([
+    ["the c846c5d1 title", INFOQ_BODYLESS_TITLE, CLEAN_SUMMARY, "title: body_unavailable"],
+    ["the c846c5d1 summary", CLEAN_TITLE, INFOQ_BODYLESS_SUMMARY, "summary: page_chrome_only"],
+    ["'no body copy'", CLEAN_TITLE, CLEAN_SUMMARY.replace("Cursor released", "There was no body copy. Cursor released"), "summary: body_not_retrieved"],
+    ["'(Body Not Supplied)'", "Agent Skills Ship (Body Not Supplied)", CLEAN_SUMMARY, "title: body_not_retrieved"],
+    ["a cookie consent wall", CLEAN_TITLE, CLEAN_SUMMARY.replace("Cursor released", "The supplied text is only a cookie consent wall. Cursor released"), "summary: consent_dialog"],
+  ])("rejects %s without a retry, naming the reason", async (_label, title, summary, code) => {
+    const { analyzer, requestAnalysis } = analyzerReturning(analysisResult(title, summary));
+
+    await expect(analyzer.analyzeContent("body", { url: CANDIDATE_URL })).rejects.toMatchObject({
+      name: "SummaryRejectedError",
+      reason: expect.stringContaining(`degraded_output (${code})`),
+    });
+    expect(requestAnalysis).toHaveBeenCalledTimes(1);
+  });
+
+  // #575 review: whole pricing and editor-release articles publish; only a body-less one is refused.
+  it.each([
+    [
+      "a pricing article",
+      "Anthropic changes Claude Code pricing for teams",
+      CLEAN_SUMMARY.replace("Cursor released", "The pricing page now shows only the subscription tiers for teams. Cursor released"),
+    ],
+    [
+      "an editor release",
+      "Zed 1.4 ships with agent panel and faster menus",
+      CLEAN_SUMMARY.replace("Cursor released", "Zed's text editor includes only minor menu tweaks beyond the agent panel. Cursor released"),
+    ],
+  ])("passes %s through the analyzer", async (_label, title, summary) => {
+    const { analyzer } = analyzerReturning(analysisResult(title, summary));
+    await expect(analyzer.analyzeContent("body", { url: CANDIDATE_URL })).resolves.toMatchObject({ title });
+  });
+
+  it("records summary_rejected in the daily pipeline and saves nothing", async () => {
+    jinaFetchArticle.mockResolvedValue({ content: ARTICLE_MENTIONING_COOKIES, metadata: {} });
+    const { analyzer } = analyzerReturning(analysisResult(INFOQ_BODYLESS_TITLE, INFOQ_BODYLESS_SUMMARY));
+
+    const result = await pipeline(analyzer).runDailyDiscovery({ days: 14 });
+
+    const outcome = result.candidateOutcomes.find((o) => o.url === CANDIDATE_URL);
+    expect(outcome?.outcome).toBe("summary_rejected");
+    expect(outcome?.reason).toMatch(/degraded_output \(title: body_unavailable\)/);
+    expect(outcome?.reason).toMatch(/degraded_output \(summary: /); // the recorded reason is cut short
+    expect(saveArticle).not.toHaveBeenCalled();
+    expect(result.articlesIngested).toBe(0);
+  });
+
+  it.each([
+    "The release contains only minor fixes to keyboard navigation in the editor.",
+    "The new plan includes only a newsletter integration for marketing teams.",
+    "Storybook 11 was supplied to beta testers last month, the team said.",
+    // #575 review: pricing and editor-release news the first pattern rejected.
+    "The pricing page now shows only the subscription tiers for Claude Code.",
+    "Zed's text editor includes only minor menu tweaks in this release.",
+    "The new content model is mostly aimed at subscription users.",
+  ])("passes ordinary news text: %s", (text) => {
+    expect(findDegradedOutput(CLEAN_TITLE, text)).toEqual([]);
+  });
+});
+
+describe("the rewritten body is checked as well (#575 review)", () => {
+  it.each([
+    ["a chrome-only body", "The supplied text from InfoQ contains only site navigation and newsletter prompts.", "content: page_chrome_only"],
+    ["a body saying the article was not supplied", "The article body was not supplied, so details are limited.", "content: body_unavailable"],
+    ["a consent-wall body", "The extracted page is only a cookie consent wall listing vendors.", "content: consent_dialog"],
+  ])("rejects %s under a clean title and summary, without a retry", async (_label, body, code) => {
+    const { analyzer, requestAnalysis } = analyzerReturning(analysisResult(CLEAN_TITLE, CLEAN_SUMMARY, body));
+
+    await expect(analyzer.analyzeContent("body", { url: CANDIDATE_URL })).rejects.toMatchObject({
+      name: "SummaryRejectedError",
+      reason: expect.stringContaining(`degraded_output (${code})`),
+    });
+    expect(requestAnalysis).toHaveBeenCalledTimes(1);
+  });
+
+  it("records summary_rejected in the daily pipeline and saves nothing", async () => {
+    jinaFetchArticle.mockResolvedValue({ content: ARTICLE_MENTIONING_COOKIES, metadata: {} });
+    const { analyzer } = analyzerReturning(
+      analysisResult(CLEAN_TITLE, CLEAN_SUMMARY, "The supplied text contains only site navigation and teasers.")
+    );
+
+    const result = await pipeline(analyzer).runDailyDiscovery({ days: 14 });
+
+    const outcome = result.candidateOutcomes.find((o) => o.url === CANDIDATE_URL);
+    expect(outcome?.outcome).toBe("summary_rejected");
+    expect(outcome?.reason).toMatch(/degraded_output \(content: page_chrome_only\)/);
+    expect(saveArticle).not.toHaveBeenCalled();
+  });
+
+  // #586: whole articles about scraping and consent tools. Each paragraph matched a title and
+  // summary pattern, and the body check used those patterns, so the article was dropped.
+  const SCRAPING_TOOLS_ARTICLE = [
+    "Firecrawl 2.0 changes how AI agents read the web. The scraped content is mostly boilerplate, " +
+      "so Firecrawl strips it before passing pages to the model.",
+    "Without JavaScript rendering, the extracted text contains only navigation menus and footer links, " +
+      "which is why the team added a headless browser mode.",
+    "Crawl4AI falls back to page metadata when the full text is not available behind a paywall.",
+    "Jina Reader now reports the 3% of pages where it is unable to retrieve the article text.",
+  ].join("\n\n");
+  const CONSENT_PRODUCT_ARTICLE = [
+    "Cookiebot ships an AI assistant that writes consent banners for developers.",
+    "On first load the page shows a cookie consent banner only to EU visitors, and the banner text is " +
+      "drafted by the model from the site's tracker list.",
+    "Usercentrics says the consent content is now a cookie consent dialog with one button per vendor.",
+  ].join("\n\n");
+
+  it.each([
+    ["an article about scraping tools", "Firecrawl 2.0 adds a headless browser mode", SCRAPING_TOOLS_ARTICLE],
+    ["an article about a consent product", "Cookiebot adds an AI consent-banner writer", CONSENT_PRODUCT_ARTICLE],
+  ])("publishes %s (#586)", async (_label, title, body) => {
+    expect(findDegradedOutput(title, CLEAN_SUMMARY, body)).toEqual([]);
+    const { analyzer } = analyzerReturning(analysisResult(title, CLEAN_SUMMARY, body));
+    await expect(analyzer.analyzeContent("body", { url: CANDIDATE_URL })).resolves.toMatchObject({ title });
+  });
+
+  it("passes a clean body, and an analysis with no rewritten body", async () => {
+    expect(findDegradedOutput(CLEAN_TITLE, CLEAN_SUMMARY, CONSENT_NEWS_SUMMARY)).toEqual([]);
+    expect(findDegradedOutput(CLEAN_TITLE, CLEAN_SUMMARY, undefined)).toEqual([]);
   });
 });

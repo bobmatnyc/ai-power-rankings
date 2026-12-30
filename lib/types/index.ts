@@ -82,7 +82,6 @@ export {
   // Score validation
   validateImportanceScore,
   // Date validation
-  validatePublishedDate,
   validateSentimentScore,
   validateToolMention,
 } from "./article-analysis";

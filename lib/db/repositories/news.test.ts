@@ -129,7 +129,10 @@ describe("NewsRepository.getPaginatedFiltered (#140)", () => {
     await new NewsRepository().getPaginatedFiltered({ limit: 20, offset: 0 });
 
     const [page] = fixture.state.statements;
-    expect(page.toLowerCase()).toMatch(/order by\s+"?articles"?\."?published_date"?\s+desc/);
+    expect(page.toLowerCase()).toMatch(
+      // #590: created_at stands in for a null published_date, which Postgres would sort first.
+      /order by\s+coalesce\("?articles"?\."?published_date"?, "?articles"?\."?created_at"?\)\s+desc/
+    );
     expect(page.toLowerCase()).toContain('"id" desc');
   });
 
@@ -272,7 +275,10 @@ describe("NewsRepository.getPageFiltered (#150)", () => {
 
     expect(fixture.state.statements).toHaveLength(1);
     const [page] = fixture.state.statements;
-    expect(page.toLowerCase()).toMatch(/order by\s+"?articles"?\."?published_date"?\s+desc/);
+    expect(page.toLowerCase()).toMatch(
+      // #590: created_at stands in for a null published_date, which Postgres would sort first.
+      /order by\s+coalesce\("?articles"?\."?published_date"?, "?articles"?\."?created_at"?\)\s+desc/
+    );
     expect(page.toLowerCase()).toContain('"id" desc');
     expect(page.toLowerCase()).not.toContain("count(");
     expect(fixture.state.params[0]).toContain(50);

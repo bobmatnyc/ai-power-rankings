@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- #516: zed.dev feed, snapshot of 2026-12-20, trimmed to title, link, date and the first 300 characters of the description; items dated 12-16 or later, at least two. -->
+<rss version="2.0"><channel>
+<item><title>This Month in GPUI: November 2026</title><link>https://zed.dev/blog/this-month-in-gpui-2026-11</link><pubDate>Thu, 17 Dec 2026 00:00:00 GMT</pubDate><description>An overview of GPUI's development in November.</description></item>
+<item><title>GPUI Has Its Own Repository</title><link>https://zed.dev/blog/gpui-own-repository</link><pubDate>Wed, 09 Dec 2026 00:00:00 GMT</pubDate><description>GPUI, the Rust UI framework behind Zed and Delta, now lives in its own repository under Apache 2.0, with a new release on crates.io.</description></item>
+</channel></rss>

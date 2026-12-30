@@ -123,7 +123,29 @@ export const PeerSchema = z.object({
   after: z.object({ rank: int(), score: z.number().nullable() }).nullable(),
 });
 
+const record = z.record(z.string(), z.unknown());
+const rows = z.array(record);
+const namedTool = z.looseObject({ slug: z.string(), name: z.string() });
+const publicRead = <T extends z.ZodRawShape>(fields: T) => z.looseObject({ apiVersion: z.literal("1"), ...fields });
+
 export const ResponseSchemas = {
+  get_current_board: publicRead({ list: z.string(), openWeightOnly: z.boolean(), snapshotId: z.string().nullable(), period: z.string().nullable(),
+    header: z.object({ version: z.string(), publishedAt: z.string().nullable() }),
+    meta: record, entries: z.array(EntrySchema), rankings: z.array(z.looseObject({ rank: int(), tool: namedTool })), links }),
+  get_tool_profile: publicRead({ slug: z.string(), list: z.string().nullable(), verdict: z.string().nullable(),
+    standing: z.looseObject({ kind: z.enum(["unavailable", "unranked", "ranked"]) }),
+    change: z.looseObject({ kind: z.enum(["unavailable", "unranked", "no-history", "new", "moved"]) }),
+    alternatives: z.array(namedTool).nullable(), links }),
+  get_trends: publicRead({ list: z.string(), periods: z.array(z.string()), tools: rows, chart_data: rows, period_sources: rows, metadata: record }),
+  list_tools: publicRead({ tools: z.array(namedTool) }),
+  get_tool_details: publicRead({ tool: namedTool, ranking: record.nullable(), metrics: record }),
+  recent_tools: publicRead({ tools: z.array(namedTool), count: int() }),
+  list_news: publicRead({ news: rows, total: int(), hasMore: z.boolean() }),
+  recent_news: publicRead({ news: rows, total: int(), days: int() }),
+  get_article: publicRead({ article: record, tools: rows.nullable() }),
+  get_updates: publicRead({ feed: rows, days: int(), _sources: record, _degraded: z.boolean() }),
+  get_summary: publicRead({ summary: record }),
+  get_editorial: publicRead({ summary: record }),
   list_boards: z.object({ apiVersion: z.literal("1"), items: z.array(ListBoardSchema) }),
   find_tool: page(ToolMatchSchema).extend({ ambiguous: z.boolean(), total: int() }),
   list_snapshots: page(SnapshotSchema),

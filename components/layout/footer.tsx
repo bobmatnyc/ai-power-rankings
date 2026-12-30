@@ -1,5 +1,6 @@
 "use client";
 
+import { AiPRBrand } from "@/components/ui/aipr-brand";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
@@ -45,7 +46,7 @@ export function Footer({ insights = false }: { insights?: boolean }) {
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-8">
           {/* Brand Section */}
           <div className="col-span-1 sm:col-span-2">
-            <h3 className="text-xl font-bold text-ds-text-on-fill mb-4">AI Power Rankings</h3>
+            <h3 className="text-xl font-bold text-ds-text-on-fill mb-4"><AiPRBrand /></h3>
             <p className="text-sm mb-4">
               The definitive monthly rankings and analysis of AI coding tools. Trusted by developers
               worldwide for unbiased, data-driven insights.

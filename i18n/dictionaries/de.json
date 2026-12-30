@@ -200,6 +200,7 @@
     "title": "KI Power Rankings",
     "subtitle": "Umfassende Rankings von KI-Coding-Tools mit Algorithmus {version}",
     "subtitleNoVersion": "Umfassende Rankings von KI-Coding-Tools",
+    "columns": {"tool": "Tool", "category": "Kategorie", "tier": "Stufe", "change": "Änderung", "grid": "Raster", "list": "Liste"},
     "stats": {
       "totalTools": "Tools gesamt",
       "categories": "Kategorien",

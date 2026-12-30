@@ -408,7 +408,8 @@ export function formatRunCountsLine(candidateOutcomes) {
 /**
  * Why: #476 — Vercel keeps runtime logs about an hour on this project, so the
  *   `DISCOVERY_PASS` log lines of the 06:00Z run are gone when this script reads it.
- * What: One DISCOVERY_PASSES line with the recency, primary, vendor and Brave counts
+ * What: One DISCOVERY_PASSES line with the recency, primary, vendor and Brave counts,
+ *   plus the feed count when the run stored one (#516),
  *   from the run_counts entry's `discoveryPasses`; `n/a` for a pass that did not run
  *   or failed. Returns null for a run that stored no pass counts. Counts only (#493).
  * Test: `formatDiscoveryPassesLine` cases in tests/unit/discovery-pass-counts-476.test.ts.
@@ -419,7 +420,8 @@ export function formatDiscoveryPassesLine(candidateOutcomes) {
   if (!passes || typeof passes !== "object") return null;
   return (
     `DISCOVERY_PASSES recency=${countOrNa(passes.recency)} primary=${countOrNa(passes.primary)} ` +
-    `vendor=${countOrNa(passes.vendor)} brave=${countOrNa(passes.brave)}`
+    `vendor=${countOrNa(passes.vendor)} brave=${countOrNa(passes.brave)}` +
+    (passes.feed === undefined ? "" : ` feed=${countOrNa(passes.feed)}`) // #516
   );
 }
 
