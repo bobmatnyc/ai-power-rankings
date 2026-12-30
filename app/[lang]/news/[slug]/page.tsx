@@ -4,7 +4,7 @@ import { cache, Suspense } from "react";
 import { insightsArticleTemplateEnabled } from "@/app/[lang]/insights/preview-gate";
 import { ArticleTemplate } from "@/components/news/article-template";
 import NewsDetailContent from "@/components/news/news-detail-content";
-import type { Locale } from "@/i18n/config";
+import { isLocale, type Locale } from "@/i18n/config";
 import { getDictionary } from "@/i18n/get-dictionary";
 import { toMetaDescription } from "@/lib/article-summary";
 import {
@@ -102,6 +102,9 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
 
 export default async function NewsArticlePage({ params }: PageProps): Promise<React.JSX.Element> {
   const { lang, slug } = await params;
+  // #593: Next.js renders the page beside the layout, so the layout's #340 notFound() does not stop
+  // this render; a `lang` that is not a locale (`sitemap.txt`) threw in the article date, a 500.
+  if (!isLocale(lang)) notFound();
   const dict = await getDictionary(lang as Locale);
 
   // Fetch the article data
