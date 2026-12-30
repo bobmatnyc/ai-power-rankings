@@ -157,9 +157,10 @@ describe("the manual resolver has no default date (#590)", () => {
     expect(resolveEffectivePublishedDate(input)).toEqual({ date: null, source: "fallback" });
   });
 
-  it("reads a lone <time> date on the page", () => {
+  // #595: this once returned the <time> date, which can be an event's.
+  it("does not take a lone <time> date as the publication date", () => {
     const pageDate = { value: "2025-08-07T00:00:00.000Z", strength: "time_element" } as const;
-    expect(resolveEffectivePublishedDate({ pageDate }).date).toEqual(new Date(pageDate.value));
+    expect(resolveEffectivePublishedDate({ pageDate }).date).toBeNull();
   });
 });
 

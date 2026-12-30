@@ -6,8 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  * unknown. The insert path (#575) already stores no such date.
  * What: Drives the dry-run branch of `ArticleIngestionService.ingestArticle` and
  * `ArticleDatabaseService.ingestArticle` with a stubbed analyzer and state. A year-only or
- * month-and-year date previews as absent; a full date still previews as that day, and a
- * full analyzer date is shown when the search date is year-only.
+ * month-and-year date previews as absent; a full date the text states as its publication date
+ * (#595) still previews as that day, also when the search date is year-only.
  * Test: `npx vitest run tests/unit/dry-run-published-date-586.test.ts`. No network, no DB.
  */
 
@@ -72,35 +72,43 @@ afterEach(() => {
 });
 
 describe("dry-run preview date (#586)", () => {
-  it.each(["2025", "April 2025", "ਅਪ੍ਰੈਲ 2025"])(
-    "ArticleIngestionService previews %s as no date, not January 1",
-    async (value) => {
-      const result = (await ingestionService(value).ingestArticle({ type: "text", input: "body", dryRun: true })) as Preview;
+  // #595: the text states the day the date parser makes up, so only the year-only rule can refuse it.
+  it.each([
+    ["2025", "January 1, 2025"],
+    ["April 2025", "April 1, 2025"],
+    ["ਅਪ੍ਰੈਲ 2025", "January 1, 2025"],
+  ])(
+    "ArticleIngestionService previews %s as no date, not %s",
+    async (value, madeUp) => {
+      const result = (await ingestionService(value).ingestArticle({ type: "text", input: `Published ${madeUp}`, dryRun: true })) as Preview;
       expect(result.article.publishedDate).toBeUndefined();
     }
   );
 
   it("ArticleIngestionService still previews a full date", async () => {
-    const result = (await ingestionService("2026-12-01").ingestArticle({ type: "text", input: "body", dryRun: true })) as Preview;
+    const result = (await ingestionService("2026-12-01").ingestArticle({ type: "text", input: "Published December 1, 2026", dryRun: true })) as Preview;
     expect(result.article.publishedDate?.toISOString()).toBe("2026-12-01T00:00:00.000Z");
   });
 
-  it.each(["2025", "April 2025"])("ArticleDatabaseService previews %s as no date, not January 1", async (value) => {
-    const result = (await databaseService(value).ingestArticle({ type: "text", input: "body", dryRun: true })) as Preview;
+  it.each([
+    ["2025", "January 1, 2025"],
+    ["April 2025", "April 1, 2025"],
+  ])("ArticleDatabaseService previews %s as no date, not %s", async (value, madeUp) => {
+    const result = (await databaseService(value).ingestArticle({ type: "text", input: `Published ${madeUp}`, dryRun: true })) as Preview;
     expect(result.article.publishedDate).toBeUndefined();
   });
 
   it("ArticleDatabaseService skips a year-only search date for a full analyzer date", async () => {
     const result = (await databaseService("2026-12-01").ingestArticle({
       type: "text",
-      input: "body",
+      input: "Published December 1, 2026",
       dryRun: true,
       metadata: { publishedDate: "2025" },
     })) as Preview;
     expect(result.article.publishedDate?.toISOString()).toBe("2026-12-01T00:00:00.000Z");
   });
 
-  it("ArticleDatabaseService still previews a full search date first", async () => {
+  it("ArticleDatabaseService still previews a full search date over an analyzer date the text does not state", async () => {
     const result = (await databaseService("2026-12-01").ingestArticle({
       type: "text",
       input: "body",

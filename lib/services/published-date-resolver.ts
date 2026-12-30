@@ -76,7 +76,7 @@ export interface ResolvePublishedDateInput {
   articleDate?: string | null;
   /**
    * #588: whether the page text the LLM read states `articleDate`'s day (`pageStatesDate`;
-   * #590: `pageStatesDateInAnyLocale` on the manual path). Both paths need `true` for the LLM
+   * #595: `pageStatesPublicationDate` on the manual path). Both paths need `true` for the LLM
    * date to count.
    */
   articleDateOnPage?: boolean;
@@ -111,19 +111,6 @@ function parseMs(value: string | number | Date | null | undefined): number {
 }
 
 /**
- * #586: the published date a dry-run preview shows — the first of `values` that names a full
- * date and parses, else undefined (shown as unknown). A year-only "2025" would show January 1.
- * Test: `tests/unit/dry-run-published-date-586.test.ts`.
- */
-export function previewPublishedDate(...values: Array<string | null | undefined>): Date | undefined {
-  for (const value of values) {
-    const ms = parseMs(fullDateOnly(value));
-    if (!Number.isNaN(ms)) return new Date(ms);
-  }
-  return undefined;
-}
-
-/**
  * True when `ms` is a real timestamp no more than `windowDays` behind `nowMs`
  * and no more than FUTURE_SKEW_MS ahead of it.
  */
@@ -155,14 +142,15 @@ function articleDateInWindow(ms: number, nowMs: number, windowDays: number): Eff
  * LLM's date without checking the page, and today's date when there was none.
  * What: For a manual ingest (no `discoveredVia`), the first of these that is a full date and not
  * more than FUTURE_SKEW_MS ahead:
- *   1. The date the page states: its `structured` date, else the LLM date when the page text
- *      states it (`articleDateOnPage === true`), else its `time_element` date.
+ *   1. The publication date the page states: its `structured` date, else the LLM date when the
+ *      page's byline states it (`articleDateOnPage === true`). #595: a bare `time_element`
+ *      date can be an event's day and is never used; `manualPageDate` promotes a labelled one.
  *   2. The search date supplied with the ingest.
  * `source` is `article` or `search` inside the freshness window and `fallback` outside it; an
  * old date is stored, not refused. With neither, `date` is null and `source` is `fallback`.
  * #536: an automated candidate (`discoveredVia` set) uses `resolveAutomatedPublishedDate`.
  * Test: `resolveEffectivePublishedDate` cases in published-date-resolver.test.ts;
- * `tests/unit/manual-undated-ingest-590.test.ts`;
+ * `tests/unit/manual-undated-ingest-590.test.ts`; `tests/unit/manual-event-date-595.test.ts`;
  * `tests/unit/search-date-verification-536.test.ts`; `tests/unit/jina-page-date-536.test.ts`.
  */
 export function resolveEffectivePublishedDate(
@@ -179,8 +167,7 @@ export function resolveEffectivePublishedDate(
   const llmMs = input.articleDateOnPage === true ? parseMs(fullDateOnly(input.articleDate)) : Number.NaN;
   const statedMs = [
     pageDate?.strength === "structured" ? pageMs : Number.NaN,
-    llmMs,
-    pageDate?.strength === "time_element" ? pageMs : Number.NaN,
+    llmMs, // #595: no time_element date here
   ].find((ms) => isPastDate(ms, nowMs));
   if (statedMs !== undefined) {
     return { date: new Date(statedMs), source: isUsableDate(statedMs, nowMs, windowDays) ? "article" : "fallback" };
@@ -269,4 +256,20 @@ function resolveAutomatedPublishedDate(input: ResolvePublishedDateInput): Effect
     return { date: new Date(discoveredMs), source: "discovery" };
   }
   throw new PublishedDateRejectedError("unverified_search_date", null, `${discoveredVia} candidate with no date`);
+}
+
+/**
+ * Why: #595 — the dry-run preview showed the LLM or search date unchecked, while the insert
+ * stored another date or none. #586: a year-only "2025" must not preview as January 1.
+ * What: The date an insert with the same input stores, else undefined: none is stored, or an
+ * automated candidate is refused. Any other error propagates.
+ * Test: `tests/unit/manual-event-date-595.test.ts`; `tests/unit/dry-run-published-date-586.test.ts`.
+ */
+export function previewPublishedDate(input: ResolvePublishedDateInput): Date | undefined {
+  try {
+    return resolveEffectivePublishedDate(input).date ?? undefined;
+  } catch (error) {
+    if (error instanceof PublishedDateRejectedError) return undefined;
+    throw error;
+  }
 }

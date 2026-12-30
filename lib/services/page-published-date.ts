@@ -204,12 +204,13 @@ function monthNames(year: number, month: number, day: number): string[] {
 }
 
 /**
- * Why: #590 — a manual ingest now stores the LLM date only when the page states it. Refusing the
+ * Why: #590 — a manual ingest reads the date the page states in any site locale. Refusing the
  * full dates `pageStatesDate` does not read ("Dec 22,2026", "22 décembre 2026", "2026年12月22日")
  * would drop dates that were stored before. The automated path keeps `pageStatesDate` (#588).
  * What: True when `pageStatesDate` is, or when `text` states that day, month and year with a
  * month name of any site locale, or in the year-month-day form of Japanese, Chinese or Korean.
- * A date without a year is not a stated date.
+ * A date without a year is not a stated date. It does not say what the day is for: see
+ * `pageStatesPublicationDate` in publication-byline.ts (#595).
  * Test: `tests/unit/manual-undated-ingest-590.test.ts`.
  */
 export function pageStatesDateInAnyLocale(text: string, articleDate: string | null | undefined): boolean {

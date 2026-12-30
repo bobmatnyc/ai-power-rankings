@@ -32,8 +32,13 @@ import {
   validateSentimentScore,
 } from "@/lib/types/article-analysis";
 import { createDeleteRevertStore, revertArticleAndSoftDelete } from "./article-delete-revert";
-import { type PageDateSignal, pageStatesDateInAnyLocale } from "./page-published-date"; // #590
-import { previewPublishedDate, resolveEffectivePublishedDate } from "./published-date-resolver"; // #586
+import type { PageDateSignal } from "./page-published-date"; // #590
+import { manualPageDate, pageStatesPublicationDate, textBlocks } from "./publication-byline"; // #595
+import {
+  previewPublishedDate, // #586
+  resolveEffectivePublishedDate,
+  type ResolvePublishedDateInput,
+} from "./published-date-resolver";
 import { INSERT_PAGE_FETCH_MAX_BYTES } from "./public-page-fetch"; // #575
 import {
   AIAnalyzer,
@@ -102,6 +107,7 @@ export class ArticleDatabaseService {
         pageDate = analysis.page_published_date ?? null; // #536
       } else {
         // Normal flow for other types
+        let blocks: string[] | undefined; // #595
         switch (input.type) {
           case "url":
             sourceUrl = input.input;
@@ -112,6 +118,7 @@ export class ArticleDatabaseService {
             });
             content = typeof urlResult === 'string' ? urlResult : urlResult.content;
             pageDate = typeof urlResult === 'string' ? null : (urlResult.pageDate ?? null); // #590
+            blocks = typeof urlResult === 'string' ? [] : (urlResult.blocks?.() ?? []); // #595: no blocks, no confirmed text date
             break;
           case "file":
             if (!input.mimeType || !input.fileName) {
@@ -134,8 +141,10 @@ export class ArticleDatabaseService {
           fileName: input.fileName,
           author: input.metadata?.author,
         });
-        // #590: an LLM date the content does not state is not stored.
-        articleDateOnPage = pageStatesDateInAnyLocale(content, analysis.published_date);
+        // #590, #595: a date the content does not state as its publication date is not stored.
+        blocks ??= textBlocks(content);
+        articleDateOnPage = pageStatesPublicationDate(blocks, analysis.published_date);
+        pageDate = manualPageDate(blocks, pageDate);
       }
 
       // Step 3: Get current state from database
@@ -175,6 +184,26 @@ export class ArticleDatabaseService {
         newCompanies = entities.newCompanies as DryRunResult["newCompanies"];
       }
 
+      // #132: Tavily's self-reported date is almost always truthy, so the
+      // previous `metadata.publishedDate || analysis.published_date` made it
+      // unconditionally beat the date the LLM read out of the article text —
+      // the direct mechanism behind the 2026-09-03 run inserting three
+      // same-day articles dated Aug 20, Aug 21 and Aug 30. Resolution now
+      // runs here, after extraction and analysis, where both signals exist.
+      // #595: the dry-run preview and the insert resolve the same input.
+      const dateInput: ResolvePublishedDateInput = {
+        articleDate: analysis.published_date,
+        articleDateOnPage, // #588: a placeholder LLM date is not a date
+        searchDate: input.metadata?.publishedDate,
+        // #536: the fetched page's own date; confirms or refutes the search date.
+        pageDate,
+        discoveredVia: input.metadata?.discoveredVia,
+        discoveredAt: input.metadata?.discoveredAt,
+        // #132: undefined for a manual ingest, where the resolver falls back
+        // to RESOLVER_WINDOW_DAYS.
+        windowDays: input.metadata?.windowDays,
+      };
+
       // Step 6: Handle dry run vs complete ingestion
       if (input.dryRun) {
         // For dry runs, we don't create a processing log since there's no article
@@ -197,8 +226,7 @@ export class ArticleDatabaseService {
             toolMentions: analysis.tool_mentions,
             companyMentions: analysis.company_mentions,
             author: input.metadata?.author,
-            // #586: a year-only date previews as unknown, not January 1
-            publishedDate: previewPublishedDate(input.metadata?.publishedDate, analysis.published_date),
+            publishedDate: previewPublishedDate(dateInput), // #595: the date the insert would store
           },
           predictedChanges,
           newTools,
@@ -274,24 +302,7 @@ export class ArticleDatabaseService {
           analysis.company_mentions
         );
 
-        // #132: Tavily's self-reported date is almost always truthy, so the
-        // previous `metadata.publishedDate || analysis.published_date` made it
-        // unconditionally beat the date the LLM read out of the article text —
-        // the direct mechanism behind the 2026-09-03 run inserting three
-        // same-day articles dated Aug 20, Aug 21 and Aug 30. Resolution now
-        // runs here, after extraction and analysis, where both signals exist.
-        const effectivePublishedDate = resolveEffectivePublishedDate({
-          articleDate: analysis.published_date,
-          articleDateOnPage, // #588: a placeholder LLM date is not a date
-          searchDate: input.metadata?.publishedDate,
-          // #536: the fetched page's own date; confirms or refutes the search date.
-          pageDate,
-          discoveredVia: input.metadata?.discoveredVia,
-          discoveredAt: input.metadata?.discoveredAt,
-          // #132: undefined for a manual ingest, where the resolver falls back
-          // to RESOLVER_WINDOW_DAYS.
-          windowDays: input.metadata?.windowDays,
-        });
+        const effectivePublishedDate = resolveEffectivePublishedDate(dateInput); // #132, #595
 
         // Create article with validated data
         const newArticle: NewArticle = {
