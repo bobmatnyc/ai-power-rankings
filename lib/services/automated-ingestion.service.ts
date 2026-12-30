@@ -59,6 +59,7 @@ import { ProviderBillingFailures } from "./provider-billing-errors";
 // #552; #554: toWellFormedDeep is the one well-formed pass before the run-row write.
 import { cutWithoutLoneSurrogate, toWellFormedDeep } from "./surrogate-safe-cut";
 import { isProviderApiError, providerApiStatusOf } from "./provider-api-error"; // #367
+import { safeProviderErrorText } from "./provider-error-text"; // #596
 import { runWithUsageRun } from "./provider-usage"; // #325
 import {
   isNewsVerb,
@@ -72,7 +73,9 @@ import {
   classifyAssessments,
   emptyRunCounts,
   FETCH_FAILURE_PREFIX, // #367
+  ALL_SEARCH_FAILED_PREFIX, // #596
   logRunSummary,
+  SEARCH_FALLBACK_PREFIX, // #596
   noteToolMapping, // #187
   noteAddedArticle, // #530
   domainOf, // #530
@@ -93,6 +96,8 @@ type SearchResult = BraveSearchResult | TavilySearchResult;
 
 // Identifies which search provider produced a given result set.
 type SearchProvider = "tavily" | "brave";
+/** #596: told each failed search provider once; `status` is null when it gave no HTTP answer. */
+type ProviderFailureListener = (provider: SearchProvider, message: string, status: number | null) => void;
 
 // Re-export types for consumers
 export type { IngestionRunType } from "@/lib/db/schema";
@@ -1252,6 +1257,8 @@ export class AutomatedIngestionService {
     let fetchFailureSummary: string | undefined;
     // #516: set when every search provider failed but feed items kept the run going.
     let searchFailure: string | undefined;
+    // #596: set when one search provider failed and another answered.
+    let searchFallbackLine: string | undefined;
     let rankingChanges = 0;
     let estimatedCostUsd = 0;
     let runId = "";
@@ -1314,9 +1321,17 @@ export class AutomatedIngestionService {
       let providerResults: SearchResult[] = [];
       let usedProvider: SearchProvider | null = null;
       let searchError: unknown;
+      const failedProviders: string[] = []; // #596
+      const noteProviderFailure: ProviderFailureListener = (provider, message, status) => {
+        failedProviders.push(`${provider}: ${message}`);
+        (runCounts.searchProviderFailures ??= []).push({ provider, status });
+      };
       try {
         ({ results: providerResults, provider: usedProvider } =
-          await this.discoverArticles(options, billingFailures, noteDiscoveryPass)); // #476
+          await this.discoverArticles(options, billingFailures, noteDiscoveryPass, noteProviderFailure)); // #476, #596
+        if (failedProviders.length > 0) {
+          searchFallbackLine = `${SEARCH_FALLBACK_PREFIX}: ${failedProviders.join(" | ")}`; // #596
+        }
       } catch (error) {
         searchError = error; // #516: rethrown below unless a feed item can still be processed
       }
@@ -2336,6 +2351,10 @@ export class AutomatedIngestionService {
       if (pipelineResult && fetchFailureSummary) {
         pipelineResult.errors.push(fetchFailureSummary);
       }
+      // #596: likewise one search provider's failure when another answered.
+      if (pipelineResult && searchFallbackLine) {
+        pipelineResult.errors.push(searchFallbackLine);
+      }
       // #516: a search outage fails the run whatever the feeds added: no alert reads `partial`, and the
       // run row stores it as `completed`.
       if (pipelineResult && searchFailure) {
@@ -2441,7 +2460,8 @@ export class AutomatedIngestionService {
   private async discoverArticles(
     options: DailyDiscoveryOptions | undefined,
     billingFailures?: ProviderBillingFailures,
-    onPass?: DiscoveryPassListener // #476
+    onPass?: DiscoveryPassListener, // #476
+    onProviderFailure?: ProviderFailureListener // #596
   ): Promise<{ results: SearchResult[]; provider: SearchProvider }> {
     // Ordered list of configured providers. Tavily is primary when healthy;
     // Brave is the fallback. Order is preserved; only configured providers run.
@@ -2520,8 +2540,10 @@ export class AutomatedIngestionService {
         const results = await provider.run();
         return { results, provider: provider.name };
       } catch (error) {
-        const message = error instanceof Error ? error.message : "Unknown error";
+        // #596: this text reaches error_log, the cron response and the alert webhook.
+        const message = safeProviderErrorText(error instanceof Error ? error.message : "Unknown error");
         failures.push(`${provider.name}: ${message}`);
+        onProviderFailure?.(provider.name, message, providerApiStatusOf(error) ?? null); // #596
         // #167: a billing error still fails the run even when the fallback answers.
         // #367: so does the provider's own 401/403 (a rejected API key).
         billingFailures?.note(provider.name, message, providerApiStatusOf(error));
@@ -2536,7 +2558,7 @@ export class AutomatedIngestionService {
 
     // Every configured provider threw - fail the run with an aggregated error.
     throw new Error(
-      `All search providers failed: ${failures.join(" | ") || "no providers configured"}`
+      `${ALL_SEARCH_FAILED_PREFIX}: ${failures.join(" | ") || "no providers configured"}`
     );
   }
 
