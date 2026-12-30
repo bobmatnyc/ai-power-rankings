@@ -1,13 +1,16 @@
 /**
- * VS Code Marketplace gallery collector, moved unchanged from scripts/collect-vscode-metrics.ts (#95).
+ * VS Code Marketplace gallery collector, moved from scripts/collect-vscode-metrics.ts (#95).
  *
  * Why: the CLI and the collect-metrics cron route share one class, so both use
- *   the same matching heuristics. The only change is a per-fetch timeout.
+ *   the same matching heuristics.
  * What: see scripts/collect-vscode-metrics.ts for the CLI that drives it.
- * Test: `tests/unit/metrics-collectors-95.test.ts`
+ *   #95: a failed gallery query throws, so it is never read as "no extension"; each query
+ *   retries a timeout, network error, 429 or 5xx (fetch-retry.ts).
+ * Test: `tests/unit/metrics-collectors-95.test.ts`, `tests/unit/metrics-failed-not-zero-95.test.ts`
  */
 
-import { type CollectorOptions, fetchSignal } from "./fetch-signal";
+import { fetchWithRetry } from "./fetch-retry";
+import type { CollectorOptions } from "./fetch-signal";
 
 export interface VSCodeMetrics {
   extension_id: string;
@@ -68,8 +71,24 @@ export class VSCodeMarketplaceCollector {
     windsurf: null, // WindSurf doesn't have a VS Code extension
   };
 
+  /** #95: one gallery query. Throws on a failed request or a body without an extension list. */
+  private async queryExtensions(payload: unknown): Promise<any[]> {
+    const response = await fetchWithRetry(`${this.baseUrl}/extensionquery`, this.signal, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json;api-version=3.0-preview.1",
+      },
+      body: JSON.stringify(payload),
+    });
+    if (!response.ok) throw new Error(`VS Code API error: ${response.status} ${response.statusText}`);
+    const extensions = (await response.json())?.results?.[0]?.extensions;
+    if (!Array.isArray(extensions)) throw new Error("VS Code API body has no extension list");
+    return extensions;
+  }
+
   /**
-   * Search for an extension by name
+   * Search for an extension by name. Throws when the query fails (#95).
    */
   async searchExtension(query: string): Promise<ExtensionSearchResult[]> {
     const payload = {
@@ -89,41 +108,20 @@ export class VSCodeMarketplaceCollector {
       flags: 914, // Flags for returned data
     };
 
-    try {
-      const response = await fetch(`${this.baseUrl}/extensionquery`, {
-        signal: fetchSignal(this.signal),
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Accept: "application/json;api-version=3.0-preview.1",
-        },
-        body: JSON.stringify(payload),
-      });
-
-      if (!response.ok) {
-        throw new Error(`VS Code API error: ${response.status} ${response.statusText}`);
-      }
-
-      const data = await response.json();
-      const results = data.results?.[0]?.extensions || [];
-
-      return results.map((ext: any) => ({
-        extensionId: `${ext.publisher.publisherName}.${ext.extensionName}`,
-        publisher: ext.publisher.publisherName,
-        extensionName: ext.extensionName,
-        displayName: ext.displayName,
-        shortDescription: ext.shortDescription || "",
-        statistics: ext.statistics || [],
-        versions: ext.versions || [],
-      }));
-    } catch (error) {
-      console.error(`   ⚠️  Search failed: ${error}`);
-      return [];
-    }
+    const extensions = await this.queryExtensions(payload);
+    return extensions.map((ext: any) => ({
+      extensionId: `${ext.publisher.publisherName}.${ext.extensionName}`,
+      publisher: ext.publisher.publisherName,
+      extensionName: ext.extensionName,
+      displayName: ext.displayName,
+      shortDescription: ext.shortDescription || "",
+      statistics: ext.statistics || [],
+      versions: ext.versions || [],
+    }));
   }
 
   /**
-   * Get extension by exact ID
+   * Get extension by exact ID; null when the gallery has none. Throws when the query fails (#95).
    */
   async getExtensionById(extensionId: string): Promise<VSCodeMetrics | null> {
     const [publisher, extensionName] = extensionId.split(".");
@@ -147,71 +145,44 @@ export class VSCodeMarketplaceCollector {
       flags: 914,
     };
 
-    try {
-      const response = await fetch(`${this.baseUrl}/extensionquery`, {
-        signal: fetchSignal(this.signal),
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Accept: "application/json;api-version=3.0-preview.1",
-        },
-        body: JSON.stringify(payload),
-      });
-
-      if (!response.ok) {
-        throw new Error(`VS Code API error: ${response.status} ${response.statusText}`);
-      }
-
-      const data = await response.json();
-      const extensions = data.results?.[0]?.extensions || [];
-
-      if (extensions.length === 0) {
-        return null;
-      }
-
-      return this.parseExtensionData(extensions[0]);
-    } catch (error) {
-      console.error(`   ⚠️  Failed to fetch extension: ${error}`);
-      return null;
-    }
+    const extensions = await this.queryExtensions(payload);
+    return extensions.length === 0 ? null : this.parseExtensionData(extensions[0]);
   }
 
   /**
    * Parse raw extension data into metrics
    */
-  private parseExtensionData(extensionData: any): VSCodeMetrics | null {
-    try {
-      const statistics = extensionData.statistics || [];
-      const versions = extensionData.versions || [];
+  private parseExtensionData(extensionData: any): VSCodeMetrics {
+    const statistics = extensionData.statistics || [];
+    const versions = extensionData.versions || [];
 
-      const getStatValue = (name: string): number => {
-        const stat = statistics.find((s: any) => s.statisticName === name);
-        return stat ? stat.value : 0;
-      };
+    const getStatValue = (name: string): number => {
+      const stat = statistics.find((s: any) => s.statisticName === name);
+      return stat ? stat.value : 0;
+    };
 
-      const installs = getStatValue("install");
-      const avgRating = getStatValue("averagerating");
-      const ratingCount = getStatValue("ratingcount");
+    // #95: no install statistic is an incomplete body, not 0 installs. An unrated extension
+    // carries no rating statistic, so an absent rating stays 0.
+    const installs = statistics.find((s: any) => s.statisticName === "install")?.value;
+    if (typeof installs !== "number") throw new Error("VS Code API body has no install statistic");
+    const avgRating = getStatValue("averagerating");
+    const ratingCount = getStatValue("ratingcount");
 
-      const latestVersion = versions[0] || {};
+    const latestVersion = versions[0] || {};
 
-      return {
-        extension_id: `${extensionData.publisher.publisherName}.${extensionData.extensionName}`,
-        publisher: extensionData.publisher.publisherName,
-        extension_name: extensionData.extensionName,
-        installs: installs,
-        rating: avgRating,
-        ratings_count: ratingCount,
-        last_updated: latestVersion.lastUpdated || new Date().toISOString(),
-        version: latestVersion.version || "unknown",
-        display_name: extensionData.displayName || "",
-        description: extensionData.shortDescription || "",
-        collected_at: new Date().toISOString(),
-      };
-    } catch (error) {
-      console.error(`   ⚠️  Failed to parse extension data: ${error}`);
-      return null;
-    }
+    return {
+      extension_id: `${extensionData.publisher.publisherName}.${extensionData.extensionName}`,
+      publisher: extensionData.publisher.publisherName,
+      extension_name: extensionData.extensionName,
+      installs: installs,
+      rating: avgRating,
+      ratings_count: ratingCount,
+      last_updated: latestVersion.lastUpdated || new Date().toISOString(),
+      version: latestVersion.version || "unknown",
+      display_name: extensionData.displayName || "",
+      description: extensionData.shortDescription || "",
+      collected_at: new Date().toISOString(),
+    };
   }
 
   /**

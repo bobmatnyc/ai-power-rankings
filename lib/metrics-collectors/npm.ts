@@ -1,18 +1,27 @@
 /**
- * npm registry and downloads API collector, moved unchanged from scripts/collect-npm-metrics.ts (#95).
+ * npm registry and downloads API collector, moved from scripts/collect-npm-metrics.ts (#95).
  *
  * Why: the CLI and the collect-metrics cron route share one class, so both use
- *   the same matching heuristics. The only change is a per-fetch timeout.
+ *   the same matching heuristics.
  * What: see scripts/collect-npm-metrics.ts for the CLI that drives it.
- * Test: `tests/unit/metrics-collectors-95.test.ts`
+ *   #95: a failed registry lookup or search throws, so it is never read as "no package".
+ *   A failed downloads request leaves that figure out of the metrics, never 0; the other
+ *   values are kept. Requests retry a timeout, network error, 429 or 5xx (fetch-retry.ts).
+ *   Downloads are fetched only for the package that is returned.
+ * Test: `tests/unit/metrics-collectors-95.test.ts`, `tests/unit/metrics-failed-not-zero-95.test.ts`
  */
 
-import { type CollectorOptions, fetchSignal } from "./fetch-signal";
+import { fetchWithRetry } from "./fetch-retry";
+import type { CollectorOptions } from "./fetch-signal";
+
+/** #95: the names npm can hold; for any other name a 400, 405 or 422 also means "no such package". */
+const NPM_NAME = /^(?:@[a-z0-9~-][a-z0-9._~-]*\/)?[a-z0-9~-][a-z0-9._~-]*$/i;
 
 export interface NpmMetrics {
   package_name: string;
-  downloads_last_month: number;
-  downloads_last_week: number;
+  // #95: absent when the downloads request failed; never a stand-in 0.
+  downloads_last_month?: number;
+  downloads_last_week?: number;
   current_version: string;
   license: string;
   dependencies_count: number;
@@ -37,13 +46,7 @@ export interface NpmPackageInfo {
     shasum?: string;
   };
   dependencies?: Record<string, string>;
-}
-
-export interface NpmDownloads {
-  downloads: number;
-  start: string;
-  end: string;
-  package: string;
+  lastPublish: string;
 }
 
 export class NpmMetricsCollector {
@@ -71,198 +74,145 @@ export class NpmMetricsCollector {
   };
 
   /**
-   * Get package information from npm registry
+   * Get package information from npm registry.
+   * #95: null only when npm has no such package (404, or unpublished). A failed request or an
+   * incomplete document throws.
    */
   async getPackageInfo(packageName: string): Promise<NpmPackageInfo | null> {
-    try {
-      const encodedName = encodeURIComponent(packageName);
-      const response = await fetch(`${this.registryUrl}/${encodedName}`, { signal: fetchSignal(this.signal) });
+    const response = await fetchWithRetry(`${this.registryUrl}/${encodeURIComponent(packageName)}`, this.signal);
+    if (response.status === 404) return null;
+    // #95: a guessed name npm cannot hold has no package; its refusal must not fail the tool.
+    if ([400, 405, 422].includes(response.status) && !NPM_NAME.test(packageName)) return null;
+    if (!response.ok) throw new Error(`npm registry error: ${response.status} ${response.statusText}`);
 
-      if (!response.ok) {
-        if (response.status === 404) {
-          return null;
-        }
-        throw new Error(`npm registry error: ${response.status} ${response.statusText}`);
-      }
+    const data = await response.json();
 
-      const data = await response.json();
+    // Get latest version info
+    const latestVersion = data["dist-tags"]?.latest || Object.keys(data.versions || {}).pop();
+    const versionInfo = data.versions?.[latestVersion];
 
-      // Get latest version info
-      const latestVersion = data["dist-tags"]?.latest || Object.keys(data.versions || {}).pop();
-      const versionInfo = data.versions?.[latestVersion];
-
-      if (!versionInfo) {
-        return null;
-      }
-
-      return {
-        name: data.name,
-        version: latestVersion,
-        description: versionInfo.description || data.description || "",
-        license: versionInfo.license || "",
-        author: versionInfo.author || data.author,
-        homepage: versionInfo.homepage || data.homepage || "",
-        repository: versionInfo.repository || data.repository,
-        dist: versionInfo.dist,
-        dependencies: versionInfo.dependencies || {},
-      };
-    } catch (error) {
-      console.error(`   ⚠️  Failed to fetch package info: ${error}`);
-      return null;
+    if (!versionInfo) {
+      if (data.time?.unpublished) return null;
+      // #95: a 200 without its latest version is an incomplete body, not "no package".
+      throw new Error("npm registry document has no latest version");
     }
+
+    return {
+      name: data.name,
+      version: latestVersion,
+      description: versionInfo.description || data.description || "",
+      license: versionInfo.license || "",
+      author: versionInfo.author || data.author,
+      homepage: versionInfo.homepage || data.homepage || "",
+      repository: versionInfo.repository || data.repository,
+      dist: versionInfo.dist,
+      dependencies: versionInfo.dependencies || {},
+      // #95: from this document; a second fetch could fail and store "".
+      lastPublish: data.time?.[latestVersion] || "",
+    };
   }
 
   /**
-   * Get download statistics for a package
+   * #95: downloads in the period, or undefined when the API gave no count. A 404 is no count
+   * too: the registry has the package, so "not found" there is a missing figure, not 0.
    */
-  async getDownloadStats(packageName: string): Promise<NpmDownloads | null> {
+  private async getDownloads(period: "last-month" | "last-week", packageName: string): Promise<number | undefined> {
     try {
-      const encodedName = encodeURIComponent(packageName);
-
-      // Get last month downloads
-      const monthResponse = await fetch(
-        `${this.downloadsUrl}/point/last-month/${encodedName}`,
-        { signal: fetchSignal(this.signal) }
+      const response = await fetchWithRetry(
+        `${this.downloadsUrl}/point/${period}/${encodeURIComponent(packageName)}`,
+        this.signal
       );
-
-      if (!monthResponse.ok) {
-        if (monthResponse.status === 404) {
-          return null;
-        }
-        throw new Error(`npm downloads API error: ${monthResponse.status}`);
-      }
-
-      return await monthResponse.json();
+      if (!response.ok) throw new Error(`npm downloads API error: ${response.status}`);
+      const downloads = (await response.json())?.downloads;
+      if (typeof downloads !== "number" || !Number.isFinite(downloads)) throw new Error("npm downloads API body has no count");
+      return downloads;
     } catch (error) {
-      console.error(`   ⚠️  Failed to fetch download stats: ${error}`);
+      console.error(`   ⚠️  Failed to fetch ${period} downloads: ${error}`);
+      return undefined;
+    }
+  }
+
+  /** Last-month downloads; undefined when the request failed (#95). */
+  async getDownloadStats(packageName: string): Promise<number | undefined> {
+    return this.getDownloads("last-month", packageName);
+  }
+
+  /** Last-week downloads; undefined when the request failed (#95). */
+  async getWeeklyDownloads(packageName: string): Promise<number | undefined> {
+    return this.getDownloads("last-week", packageName);
+  }
+
+  /**
+   * Collect all metrics for an npm package; null when npm has no such package.
+   * #95: with `match`, a package that fails `validatePackageMatch` is null too, before its
+   * downloads are requested. Throws when the registry lookup fails.
+   */
+  async collectMetrics(
+    packageName: string,
+    match?: { toolName: string; toolSlug: string }
+  ): Promise<NpmMetrics | null> {
+    console.log(`   Fetching package info...`);
+    const packageInfo = await this.getPackageInfo(packageName);
+
+    if (!packageInfo) {
       return null;
     }
-  }
 
-  /**
-   * Get weekly download count
-   */
-  async getWeeklyDownloads(packageName: string): Promise<number> {
-    try {
-      const encodedName = encodeURIComponent(packageName);
-      const response = await fetch(`${this.downloadsUrl}/point/last-week/${encodedName}`, { signal: fetchSignal(this.signal) });
-
-      if (!response.ok) {
-        return 0;
-      }
-
-      const data = await response.json();
-      return data.downloads || 0;
-    } catch (error) {
-      return 0;
+    // Parse author
+    let authorName = "";
+    if (typeof packageInfo.author === "string") {
+      authorName = packageInfo.author;
+    } else if (packageInfo.author?.name) {
+      authorName = packageInfo.author.name;
     }
-  }
 
-  /**
-   * Collect all metrics for an npm package
-   */
-  async collectMetrics(packageName: string): Promise<NpmMetrics | null> {
-    try {
-      console.log(`   Fetching package info...`);
-      const packageInfo = await this.getPackageInfo(packageName);
-
-      if (!packageInfo) {
-        return null;
-      }
-
-      console.log(`   Fetching download stats...`);
-      const downloadStats = await this.getDownloadStats(packageName);
-      const weeklyDownloads = await this.getWeeklyDownloads(packageName);
-
-      // Parse author
-      let authorName = "";
-      if (typeof packageInfo.author === "string") {
-        authorName = packageInfo.author;
-      } else if (packageInfo.author?.name) {
-        authorName = packageInfo.author.name;
-      }
-
-      // Parse repository URL
-      let repoUrl = "";
-      if (typeof packageInfo.repository === "string") {
-        repoUrl = packageInfo.repository;
-      } else if (packageInfo.repository?.url) {
-        repoUrl = packageInfo.repository.url;
-      }
-
-      // Get latest publish date from registry
-      const lastPublish = await this.getLastPublishDate(packageName);
-
-      const metrics: NpmMetrics = {
-        package_name: packageInfo.name,
-        downloads_last_month: downloadStats?.downloads || 0,
-        downloads_last_week: weeklyDownloads,
-        current_version: packageInfo.version,
-        license: packageInfo.license || "unknown",
-        dependencies_count: Object.keys(packageInfo.dependencies || {}).length,
-        author: authorName,
-        description: packageInfo.description || "",
-        homepage: packageInfo.homepage || "",
-        repository: repoUrl,
-        last_publish: lastPublish,
-        collected_at: new Date().toISOString(),
-      };
-
-      return metrics;
-    } catch (error) {
-      console.error(`   ❌ Failed to collect metrics: ${error}`);
-      return null;
+    // Parse repository URL
+    let repoUrl = "";
+    if (typeof packageInfo.repository === "string") {
+      repoUrl = packageInfo.repository;
+    } else if (packageInfo.repository?.url) {
+      repoUrl = packageInfo.repository.url;
     }
+
+    const metrics: NpmMetrics = {
+      package_name: packageInfo.name,
+      current_version: packageInfo.version,
+      license: packageInfo.license || "unknown",
+      dependencies_count: Object.keys(packageInfo.dependencies || {}).length,
+      author: authorName,
+      description: packageInfo.description || "",
+      homepage: packageInfo.homepage || "",
+      repository: repoUrl,
+      last_publish: packageInfo.lastPublish,
+      collected_at: new Date().toISOString(),
+    };
+    if (match && !this.validatePackageMatch(match.toolName, match.toolSlug, metrics)) return null;
+
+    console.log(`   Fetching download stats...`);
+    // #95: a figure that was not read is left out, never stored as 0.
+    const month = await this.getDownloadStats(packageName);
+    if (month !== undefined) metrics.downloads_last_month = month;
+    const week = await this.getWeeklyDownloads(packageName);
+    if (week !== undefined) metrics.downloads_last_week = week;
+    return metrics;
   }
 
   /**
-   * Get last publish date for a package
-   */
-  private async getLastPublishDate(packageName: string): Promise<string> {
-    try {
-      const encodedName = encodeURIComponent(packageName);
-      const response = await fetch(`${this.registryUrl}/${encodedName}`, { signal: fetchSignal(this.signal) });
-
-      if (!response.ok) {
-        return "";
-      }
-
-      const data = await response.json();
-      const time = data.time;
-      const latestVersion = data["dist-tags"]?.latest;
-
-      return time?.[latestVersion] || "";
-    } catch (error) {
-      return "";
-    }
-  }
-
-  /**
-   * Search npm registry for packages
+   * Search npm registry for packages. #95: throws on a failed search; [] only when npm answers none.
    */
   async searchPackages(query: string): Promise<string[]> {
-    try {
-      const response = await fetch(
-        `https://registry.npmjs.org/-/v1/search?text=${encodeURIComponent(query)}&size=10`,
-        { signal: fetchSignal(this.signal) }
-      );
-
-      if (!response.ok) {
-        return [];
-      }
-
-      const data = await response.json();
-      const results = data.objects || [];
-
-      return results.map((obj: any) => obj.package.name);
-    } catch (error) {
-      console.error(`   ⚠️  Search failed: ${error}`);
-      return [];
-    }
+    const response = await fetchWithRetry(
+      `https://registry.npmjs.org/-/v1/search?text=${encodeURIComponent(query)}&size=10`,
+      this.signal
+    );
+    if (!response.ok) throw new Error(`npm search error: ${response.status} ${response.statusText}`);
+    const data = await response.json();
+    if (!Array.isArray(data?.objects)) throw new Error("npm search body has no result list");
+    return data.objects.map((obj: any) => obj.package.name);
   }
 
   /**
-   * Try to find npm package for a tool
+   * Try to find npm package for a tool. #95: throws when a registry request fails.
    */
   async findPackageForTool(
     toolName: string,
@@ -306,13 +256,9 @@ export class NpmMetricsCollector {
 
     for (const pattern of patterns) {
       console.log(`   Trying package: ${pattern}`);
-      const metrics = await this.collectMetrics(pattern);
-      if (metrics) {
-        // Validate it's related to the tool
-        if (this.validatePackageMatch(toolName, toolSlug, metrics)) {
-          return metrics;
-        }
-      }
+      // Validated as related to the tool before its downloads are fetched (#95).
+      const metrics = await this.collectMetrics(pattern, { toolName, toolSlug });
+      if (metrics) return metrics;
       await new Promise((resolve) => setTimeout(resolve, 300));
     }
 
@@ -323,8 +269,8 @@ export class NpmMetricsCollector {
     if (searchResults.length > 0) {
       // Try first few results
       for (const packageName of searchResults.slice(0, 3)) {
-        const metrics = await this.collectMetrics(packageName);
-        if (metrics && this.validatePackageMatch(toolName, toolSlug, metrics)) {
+        const metrics = await this.collectMetrics(packageName, { toolName, toolSlug });
+        if (metrics) {
           console.log(`   Found via search: ${packageName}`);
           return metrics;
         }

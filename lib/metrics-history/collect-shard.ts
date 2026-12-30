@@ -15,7 +15,9 @@
  *   is reported, not hidden. It writes no other table.
  *   #95: an adapter whose `degraded()` gives a reason (github without its token) ends
  *   `partial` with that reason in `error`, even when every tool was recorded.
- * Test: `tests/unit/metrics-collect-shard-95.test.ts`
+ *   #95: a found tool with a figure whose request failed (`missing`) is recorded without that
+ *   figure and counted `flagged`; the shard ends `partial` and `error` counts the figures.
+ * Test: `tests/unit/metrics-collect-shard-95.test.ts`, `tests/unit/metrics-failed-not-zero-95.test.ts`
  */
 
 import {
@@ -47,7 +49,7 @@ export interface HistoryRow {
 export interface ShardCounts {
   attempted: number;
   recorded: number;
-  /** Subset of `recorded`: rows with at least one `non_numeric` leaf. */
+  /** Subset of `recorded`: rows with at least one `non_numeric` leaf or (#95) a figure whose request failed. */
   flagged: number;
   not_found: number;
   failed: number;
@@ -151,6 +153,8 @@ export async function runMetricsShard(request: ShardRequest, deps: ShardDeps): P
   let status: ShardStatus = "ok";
   let error: string | null = null;
   let done = 0;
+  // #95: per figure, how many recorded rows lack it because its request failed.
+  const missing = new Map<string, number>();
 
   try {
     const adapter = deps.createAdapter(controller.signal);
@@ -183,9 +187,8 @@ export async function runMetricsShard(request: ShardRequest, deps: ShardDeps): P
       }
 
       if (pastDeadline()) {
-        // #95: the deadline aborted this tool's fetches; the npm, pypi and vscode collectors
-        // turn an aborted sub-fetch into 0 (github throws instead), so no result after it
-        // is trusted: write no row.
+        // #95: the deadline aborted this tool's fetches, so no result after it is trusted:
+        // write no row.
         counts.skipped_timeout++;
       } else if (outcome.kind === "found") {
         const { leaves, flagged } = buildLeaves(request.part, outcome.metrics, new Date(now()).toISOString());
@@ -198,7 +201,9 @@ export async function runMetricsShard(request: ShardRequest, deps: ShardDeps): P
           metrics: { [request.part]: leaves },
         });
         counts.recorded++;
-        if (flagged) counts.flagged++;
+        const failedFigures = outcome.missing ?? [];
+        if (flagged || failedFigures.length > 0) counts.flagged++;
+        for (const key of failedFigures) missing.set(key, (missing.get(key) ?? 0) + 1);
       } else if (outcome.kind === "not_found") {
         counts.not_found++;
       } else {
@@ -211,6 +216,11 @@ export async function runMetricsShard(request: ShardRequest, deps: ShardDeps): P
     }
 
     if (counts.failed > 0 || counts.skipped_timeout > 0) status = "partial";
+    // #95: a failed figure is visible in the ledger and response: keys and counts, no tool name.
+    if (missing.size > 0) {
+      status = "partial";
+      error = `failed requests, figure not stored: ${[...missing].map(([key, n]) => `${request.part}.${key}=${n}`).join(", ")}`;
+    }
     // #95: a degraded run (github without its token) keeps its rows but is never `ok`.
     const degraded = adapter.degraded?.() ?? null;
     if (degraded !== null) {
