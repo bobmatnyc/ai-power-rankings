@@ -10,6 +10,8 @@
  *   A found package becomes `found`; a CLI "not found" becomes `not_found`; the
  *   GitHub adapter throws on a failed call (403, 429, network), which the shard
  *   counts as `failed`; a spent request budget becomes `skipped_budget` (#95).
+ *   #95: a failed npm, pypi or vscode lookup throws too; an npm figure whose downloads
+ *   request failed is named in `missing` and the rest of the row is kept.
  *   #95: the GitHub adapter reads its token from `METRICS_GITHUB_TOKEN` and records
  *   a 404 on the repo call as `not_found`.
  * Test: `tests/unit/metrics-collect-route-95.test.ts`, `tests/unit/metrics-github-token-shards-95.test.ts`
@@ -59,7 +61,8 @@ export interface CollectorTool {
 }
 
 export type CollectOutcome =
-  | { kind: "found"; metrics: Record<string, unknown> }
+  /** #95: `missing`: figures whose own request failed; absent from `metrics`, never 0. */
+  | { kind: "found"; metrics: Record<string, unknown>; missing?: string[] }
   /** `noRequest`: decided without any fetch, so no rate-limit pause is owed. */
   | { kind: "not_found"; noRequest?: boolean }
   | { kind: "failed"; error: string }
@@ -96,8 +99,11 @@ export function createCollectorAdapter(part: CollectorPart, options: AdapterOpti
       return {
         init: async () => {},
         collect: async (tool) => {
-          const metrics = await collector.findPackageForTool(tool.name, tool.slug, tool.data);
-          return metrics ? { kind: "found", metrics: asRecord(metrics) } : { kind: "not_found" };
+          const found = await collector.findPackageForTool(tool.name, tool.slug, tool.data);
+          if (!found) return { kind: "not_found" };
+          const metrics = asRecord(found);
+          // #95: the collector leaves out a figure it could not read; name it to the shard.
+          return { kind: "found", metrics, missing: NUMERIC_KEYS.npm.filter((key) => !(key in metrics)) };
         },
         pause: (s) => abortableSleep(1000, s),
       };

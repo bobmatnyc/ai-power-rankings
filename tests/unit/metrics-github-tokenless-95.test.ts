@@ -69,7 +69,7 @@ function ok(body: unknown, headers: Record<string, string> = {}): Response {
   return new Response(JSON.stringify(body), { status: 200, headers });
 }
 
-const REPO_BODY = { stargazers_count: 7, forks_count: 2, watchers_count: 7, open_issues_count: 1, created_at: "2020-01-01" };
+const REPO_BODY = { stargazers_count: 7, forks_count: 2, watchers_count: 7, open_issues_count: 1, subscribers_count: 1, created_at: "2020-01-01" };
 
 /** The real github adapter, with the 1 s inter-tool pause removed. */
 function githubAdapter(env: Record<string, string | undefined>) {

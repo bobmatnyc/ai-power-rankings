@@ -81,7 +81,8 @@ describe("#95 every collector fetch carries the joined signal", () => {
     const signals = stubFetch();
     const controller = new AbortController();
 
-    await call(controller.signal);
+    // #95: a failed search or gallery query throws; this test reads only the signals.
+    await call(controller.signal).catch(() => {});
 
     expect(signals.length).toBeGreaterThan(0);
     for (const signal of signals) {

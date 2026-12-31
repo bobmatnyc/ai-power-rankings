@@ -42,14 +42,22 @@ function abortError(signal: AbortSignal): unknown {
   return signal.reason ?? new Error("aborted");
 }
 
-/** `fetch(url)` with the per-fetch timeout and up to RETRY_MAX_ATTEMPTS attempts on a transient failure. */
-export async function fetchWithRetry(url: string, signal?: AbortSignal): Promise<Response> {
+/**
+ * `fetch(url)` with the per-fetch timeout and up to RETRY_MAX_ATTEMPTS attempts on a transient failure.
+ * #95: `init` carries a POST body or headers; `retryStatus` narrows which statuses are retried.
+ */
+export async function fetchWithRetry(
+  url: string,
+  signal?: AbortSignal,
+  init?: Omit<RequestInit, "signal">,
+  retryStatus: (status: number) => boolean = isTransientStatus
+): Promise<Response> {
   for (let attempt = 1; ; attempt++) {
     let waitMs: number;
     let reason: string;
     try {
-      const response = await fetch(url, { signal: fetchSignal(signal) });
-      if (!isTransientStatus(response.status) || attempt >= RETRY_MAX_ATTEMPTS) return response;
+      const response = await fetch(url, { ...init, signal: fetchSignal(signal) });
+      if (!retryStatus(response.status) || attempt >= RETRY_MAX_ATTEMPTS) return response;
       waitMs = retryAfterMs(response.headers.get("retry-after")) ?? RETRY_BASE_DELAY_MS * 2 ** (attempt - 1);
       reason = `HTTP ${response.status}`;
       // Release the unread body so the connection is reusable.
@@ -58,7 +66,8 @@ export async function fetchWithRetry(url: string, signal?: AbortSignal): Promise
       // The caller's signal (the shard deadline) aborted: stop, never retry past it.
       if (signal?.aborted || attempt >= RETRY_MAX_ATTEMPTS) throw error;
       waitMs = RETRY_BASE_DELAY_MS * 2 ** (attempt - 1);
-      reason = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
+      // #95: the class only; a github error message could echo the request's token.
+      reason = error instanceof Error ? error.name : "a non-Error throw";
     }
     waitMs = Math.min(waitMs, RETRY_AFTER_CAP_MS);
     console.log(`   Retrying ${url} in ${waitMs} ms (attempt ${attempt + 1}/${RETRY_MAX_ATTEMPTS}) after ${reason}`);

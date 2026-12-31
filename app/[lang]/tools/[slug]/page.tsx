@@ -7,6 +7,7 @@ import { ToolDetailClient } from "./tool-detail-client";
 import { LIST_SLUGS, listOfTool } from "@/lib/rankings/lists";
 import { canonicalLocale } from "@/lib/seo/alternates";
 import { siteOrigin } from "@/lib/site-origin";
+import { schemaImagePath } from "@/lib/logos/schema-image";
 import { findToolBySlug } from "@/lib/tools/tool-page-request";
 import { profileForTool } from "@/lib/semantic/ops/profile";
 import { modelVersion } from "@/lib/rankings/model-version";
@@ -80,6 +81,9 @@ export default async function ToolDetailPage({ params }: PageProps): Promise<Rea
     // Parse JSON info if available
     const jsonInfo = tool.json_info ? (typeof tool.json_info === 'string' ? JSON.parse(tool.json_info) : tool.json_info) : {};
 
+    // #606: the stored logo_url can name a missing file; name only a recorded one, else no image.
+    const imagePath = schemaImagePath(tool.slug, typeof tool.logo_url === 'string' ? tool.logo_url : undefined);
+
     // Prepare tool schema data
     toolSchemaData = {
       name: tool.name,
@@ -88,7 +92,7 @@ export default async function ToolDetailPage({ params }: PageProps): Promise<Rea
       company: typeof jsonInfo?.company?.name === 'string' ? jsonInfo.company.name : undefined,
       website: typeof jsonInfo?.links?.website === 'string' ? jsonInfo.links.website : (typeof jsonInfo?.website === 'string' ? jsonInfo.website : undefined),
       pricing: typeof jsonInfo?.business?.pricing_model === 'string' ? jsonInfo.business.pricing_model : undefined,
-      logo: typeof tool.logo_url === 'string' ? tool.logo_url : undefined,
+      logo: imagePath ? `${baseUrl}${imagePath}` : undefined,
       github: typeof jsonInfo?.links?.github === 'string' ? jsonInfo.links.github : undefined,
       // #280: rank and score come from the tool's own list board (the profile block's
       // standing), never the stored `current_rank`/`current_score`, which predate the

@@ -3,6 +3,7 @@ import Script from "next/script";
 import "./globals.css";
 import { SpeedInsights } from "@vercel/speed-insights/next";
 import { DeferredAnalytics } from "@/components/analytics/deferred-analytics";
+import { FieldTtfbBeacon } from "@/components/analytics/field-ttfb-beacon";
 import {
   generateOrganizationSchema,
   generateWebsiteSchema,
@@ -139,6 +140,8 @@ export function RootDocument({ lang, children }: { lang: string; children: React
         {children}
         <SpeedInsights />
         <DeferredAnalytics />
+        {/* #499: render time is cached with the HTML, so the beacon can tell MISS from cached. */}
+        <FieldTtfbBeacon renderedAt={Date.now()} />
       </body>
     </html>
   );
