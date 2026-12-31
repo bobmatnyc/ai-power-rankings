@@ -99,6 +99,25 @@ describe.skipIf(HELD_PERIOD === null)("the January 2027 hold (#607)", () => {
 });
 
 describe("runs the hold does not cover (#607)", () => {
+  it("a run that passes the check in December and publishes in January writes December only", async () => {
+    // The route logs this line after the hold check and before the publish; the clock rolls over there.
+    let rolledOver = false;
+    vi.spyOn(loggers.api, "info").mockImplementation((message: unknown) => {
+      if (message !== "Cron: Starting ranking regeneration") return;
+      rolledOver = true;
+      vi.setSystemTime(new Date("2027-01-01T00:00:00.000Z"));
+    });
+
+    const response = await cronAt("2026-12-31T23:59:59.999Z");
+
+    expect(rolledOver).toBe(true);
+    expect(new Date().toISOString()).toBe("2027-01-01T00:00:00.000Z");
+    expect(fake.state.rankings.filter((r) => r.period === "2027-01")).toEqual([]);
+    expect(fake.state.rankings.filter((r) => r.isCurrent).map((r) => r.period)).toEqual(["2026-12", "2026-12", "2026-12"]);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ success: true, period: "2026-12", point_in_time: null });
+  });
+
   it("an unauthorized January call is still a 401", async () => {
     expect((await cronAt("2027-01-01T09:00:00.000Z", "wrong")).status).toBe(401);
     expect(fake.state.writes).toEqual([]);

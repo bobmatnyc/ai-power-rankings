@@ -150,7 +150,7 @@ describe("the cron's point-in-time boundary (#95)", () => {
     const body = await response.json();
 
     expect(response.status).toBe(200);
-    expect(publish.calls).toEqual([{}]);
+    expect(publish.calls).toEqual([{ period }]);
     expect(body.period).toBe(period);
     expect(body.point_in_time).toBeNull();
     expect(body.metrics_freshness).toMatchObject({ mode: "flag", status: "not_applicable" });

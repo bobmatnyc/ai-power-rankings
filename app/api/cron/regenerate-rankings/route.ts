@@ -145,7 +145,9 @@ export async function GET(request: Request) {
     const metricsFreshness = freshnessModeFromEnv(process.env["RANKINGS_REQUIRE_FRESH_METRICS"]);
     const usePointInTimeMetrics = period >= POINT_IN_TIME_FROM_PERIOD;
     const result = await publishActiveRankings({
-      ...(usePointInTimeMetrics ? { period, usePointInTimeMetrics } : {}),
+      // #607: always the period the hold checked; the service must not read the clock again.
+      period,
+      ...(usePointInTimeMetrics ? { usePointInTimeMetrics } : {}),
       ...(metricsFreshness ? { metricsFreshness } : {}),
     });
 
