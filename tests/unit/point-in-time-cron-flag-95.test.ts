@@ -13,6 +13,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  * Test: `npx vitest run tests/unit/point-in-time-cron-flag-95.test.ts`. No network, no database.
  */
 
+// #607: 2027-01 is on hold; these cases pin how it scores once the hold is lifted.
+vi.mock("../../lib/rankings/publish-hold", () => ({ HELD_PERIOD: null }));
+
 const db = vi.hoisted(() => ({ client: null as unknown }));
 vi.mock("../../lib/db/connection", () => ({ getDb: () => db.client }));
 
