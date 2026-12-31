@@ -13,6 +13,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  * Test: `npx vitest run tests/unit/point-in-time-cron-flag-95.test.ts`. No network, no database.
  */
 
+// #607: 2027-01 is on hold; these cases pin how it scores once the hold is lifted.
+vi.mock("../../lib/rankings/publish-hold", () => ({ HELD_PERIOD: null }));
+
 const db = vi.hoisted(() => ({ client: null as unknown }));
 vi.mock("../../lib/db/connection", () => ({ getDb: () => db.client }));
 
@@ -147,7 +150,7 @@ describe("the cron's point-in-time boundary (#95)", () => {
     const body = await response.json();
 
     expect(response.status).toBe(200);
-    expect(publish.calls).toEqual([{}]);
+    expect(publish.calls).toEqual([{ period }]);
     expect(body.period).toBe(period);
     expect(body.point_in_time).toBeNull();
     expect(body.metrics_freshness).toMatchObject({ mode: "flag", status: "not_applicable" });
