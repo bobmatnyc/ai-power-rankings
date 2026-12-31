@@ -125,7 +125,7 @@ export async function GET(request: Request) {
     // #95: the rule reads the period this run publishes and passes that same period on, so they cannot differ.
     const period = toPeriod(new Date());
 
-    // #607: January 2027 is held until the wrong package matches are corrected. Not a failure, so
+    // #607: a held period is refused until `HELD_PERIOD` is null again. Not a failure, so
     // no alert; 423 because publish-rankings.yml reads 409 as "in progress" and 200 as published.
     if (period === HELD_PERIOD) {
       loggers.api.warn("Cron: Ranking publish is on hold for this period; nothing was written", { period });
