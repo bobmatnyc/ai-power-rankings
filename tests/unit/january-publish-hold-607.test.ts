@@ -1,18 +1,24 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
- * The January 2027 ranking publish is on hold (#607).
+ * The ranking publish hold, and the January 2027 publish after it was lifted (#607).
  *
- * Why: the 2027-01-01 cron would publish boards scored from wrong package matches.
+ * Why: a held period must write nothing, and with the hold lifted January 2027 must publish.
  * What: drives the cron route through the real `publishActiveRankings()` over the in-memory
- *   Drizzle stand-in, with the checked-in `HELD_PERIOD`, a pinned clock and a stubbed `fetch`.
- *   The hold cases skip once `HELD_PERIOD` is null, so lifting the hold stays a one-line change.
+ *   Drizzle stand-in, with a pinned clock and a stubbed `fetch`. The hold cases set the hold
+ *   themselves; every other case runs with the checked-in `HELD_PERIOD`.
  * Test: `npx vitest run tests/unit/january-publish-hold-607.test.ts`. No network, no database.
  */
 
 const db = vi.hoisted(() => ({ client: null as unknown }));
+const hold = vi.hoisted(() => ({ period: null as string | null }));
 const nextCache = vi.hoisted(() => ({ revalidatePath: vi.fn(), revalidateTag: vi.fn() }));
 vi.mock("../../lib/db/connection", () => ({ getDb: () => db.client }));
+vi.mock("../../lib/rankings/publish-hold", () => ({
+  get HELD_PERIOD() {
+    return hold.period;
+  },
+}));
 vi.mock("next/cache", () => ({ ...nextCache, unstable_cache: <T,>(fn: T) => fn }));
 vi.mock("../../lib/metrics-history/read", () => ({
   selectMetricsHistoryRows: async () => [],
@@ -22,8 +28,11 @@ vi.mock("../../lib/metrics-history/read", () => ({
 
 import { GET as cronGET } from "../../app/api/cron/regenerate-rankings/route";
 import { loggers } from "../../lib/logger";
-import { HELD_PERIOD } from "../../lib/rankings/publish-hold";
 import { createFakeRankingsDb, rankingRow } from "../../lib/services/__fixtures__/fake-rankings-db";
+
+const { HELD_PERIOD: CHECKED_IN_HOLD } = await vi.importActual<typeof import("../../lib/rankings/publish-hold")>(
+  "../../lib/rankings/publish-hold"
+);
 
 const stamp = new Date("2026-12-01T09:00:00Z");
 const DECEMBER = (["harness", "model", "productivity"] as const).map((list) =>
@@ -53,6 +62,7 @@ function cronAt(iso: string, secret = "s") {
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
+  hold.period = CHECKED_IN_HOLD;
   fake = createFakeRankingsDb({ rankings: structuredClone(DECEMBER), tools: structuredClone(TOOLS) });
   db.client = fake.client;
   nextCache.revalidatePath.mockClear();
@@ -73,7 +83,11 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe.skipIf(HELD_PERIOD === null)("the January 2027 hold (#607)", () => {
+describe("a held period (#607)", () => {
+  beforeEach(() => {
+    hold.period = "2027-01";
+  });
+
   it.each(["2027-01-01T00:00:00.000Z", "2027-01-01T09:00:00.000Z", "2027-01-31T23:59:59.999Z"])(
     "an authorized run at %s is refused: no write, no purge, no alert, December stays current",
     async (iso) => {
@@ -125,6 +139,9 @@ describe("runs the hold does not cover (#607)", () => {
 
   it.each([
     ["2026-12-31T23:59:59.999Z", "2026-12", false],
+    ["2027-01-01T00:00:00.000Z", "2027-01", false],
+    ["2027-01-01T09:00:00.000Z", "2027-01", false],
+    ["2027-01-31T23:59:59.999Z", "2027-01", false],
     ["2027-02-01T09:00:00.000Z", "2027-02", true],
     ["2028-01-01T09:00:00.000Z", "2028-01", true],
   ])("a run at %s publishes %s (point-in-time: %s)", async (iso, period, pointInTime) => {
