@@ -10,6 +10,7 @@ import { describe, expect, it } from "vitest";
  *   `foldHistoryRows`, in flag and require mode, for each expected part being the missing
  *   one; checks the healthy 2026-12-06 shape, a key no collector writes, an unreadable
  *   date (unknown), and the wholly stale message.
+ *   #610: the history rows name approved fixture packages (`helpers/package-allowlist.ts`).
  * Test: `npx vitest run tests/unit/per-part-freshness-95.test.ts`. No database.
  */
 
@@ -27,6 +28,7 @@ import {
   regenerateRankings,
 } from "../../lib/services/ranking-generation.service";
 import { healthyLedger } from "./helpers/collection-ledger";
+import { fixtureAllowList, withFixturePackages } from "./helpers/package-allowlist";
 
 const now = () => new Date("2027-01-01T09:00:00Z");
 const PERIOD = "2027-01";
@@ -73,7 +75,8 @@ function fakePort(historyRows: MetricsHistoryRow[], history?: Map<string, Metric
     },
     loadMetricsHistoryForPeriod: async () => {
       port.historyCalls++;
-      return history ?? foldHistoryRows(historyRows);
+      // #610: the rows name fixture packages that this list approves, so the fold keeps every part.
+      return history ?? foldHistoryRows(withFixturePackages(historyRows), fixtureAllowList(historyRows.map((r) => r.toolId)));
     },
     loadLatestMetricsCollectedDate: async () => {
       port.freshnessCalls++;

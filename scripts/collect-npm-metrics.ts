@@ -68,7 +68,8 @@ async function main() {
 
     try {
       const toolData = tool.data as any;
-      const metrics = await collector.findPackageForTool(tool.name, tool.slug, toolData);
+      // #610: the approved package only; tools.data no longer names it.
+      const metrics = await collector.findPackageForTool(tool.name, tool.slug);
 
       if (metrics) {
         console.log(`   ✅ Success!`);

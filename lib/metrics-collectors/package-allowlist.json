@@ -1,0 +1,1971 @@
+{
+ "issue": 610,
+ "status": "draft",
+ "built_from": [
+  "tmp/607-package-match-review-2026-12-31.md",
+  "tmp/607-corrections-2026-12-31.json",
+  "aipr-backups/2026-12-31/production-copy-607-fresh.json"
+ ],
+ "tool_set": "active tools in the production copy read 2026-12-31T17:26:57Z",
+ "matching_note": "compare VS Code ids case-insensitively",
+ "tools": {
+  "aider": {
+   "npm": {
+    "package": "none",
+    "basis": "no-match"
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "correction-remove",
+    "rejected": [
+     "MattFlower.aider"
+    ]
+   }
+  },
+  "amazon-q-developer": {
+   "npm": {
+    "package": "none",
+    "basis": "no-match",
+    "rejected": [
+     "kiro-gateway-cli"
+    ]
+   },
+   "vscode": {
+    "package": "AmazonWebServices.amazon-q-vscode",
+    "basis": "review-correct"
+   }
+  },
+  "anthropic": {
+   "npm": {
+    "package": "none",
+    "basis": "no-match"
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "no-match"
+   }
+  },
+  "anything": {
+   "npm": {
+    "package": "none",
+    "basis": "no-match"
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "no-match",
+    "rejected": [
+     "Cmacu.gotoanything"
+    ]
+   }
+  },
+  "anything-max": {
+   "npm": {
+    "package": "none",
+    "basis": "no-match"
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "no-match"
+   }
+  },
+  "augment-code": {
+   "npm": {
+    "package": "@augmentcode/auggie",
+    "basis": "review-correct",
+    "rejected": [
+     "@augmentcode/valhalla"
+    ]
+   },
+   "vscode": {
+    "package": "augment.vscode-augment",
+    "basis": "review-correct"
+   }
+  },
+  "aws": {
+   "npm": {
+    "package": "none",
+    "basis": "no-match"
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "no-match"
+   }
+  },
+  "azure": {
+   "npm": {
+    "package": "none",
+    "basis": "no-match"
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "no-match"
+   }
+  },
+  "baz": {
+   "npm": {
+    "package": "none",
+    "basis": "judgement-pending",
+    "candidates": [
+     "@baz-scm/cli"
+    ]
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "no-match",
+    "rejected": [
+     "StackBuild.bazel-stack-vscode"
+    ]
+   }
+  },
+  "bolt-new": {
+   "npm": {
+    "package": "none",
+    "basis": "no-match",
+    "rejected": [
+     "selah-cli"
+    ]
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "correction-remove",
+    "rejected": [
+     "Bugzi.Forge-webbuilder",
+     "Sixth.glyde"
+    ]
+   }
+  },
+  "builder-io-fusion": {
+   "npm": {
+    "package": "@builder.io/fusion",
+    "basis": "review-correct"
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "no-match"
+   }
+  },
+  "cerebras-code": {
+   "npm": {
+    "package": "none",
+    "basis": "correction-remove",
+    "rejected": [
+     "cerebras-code",
+     "cerebras-code-mcp"
+    ]
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "no-match"
+   }
+  },
+  "chatgpt": {
+   "npm": {
+    "package": "none",
+    "basis": "no-match",
+    "rejected": [
+     "chatgpt"
+    ]
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "no-match",
+    "rejected": [
+     "openai.chatgpt"
+    ]
+   }
+  },
+  "clacky-ai": {
+   "npm": {
+    "package": "none",
+    "basis": "no-match"
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "no-match"
+   }
+  },
+  "claude-artifacts": {
+   "npm": {
+    "package": "none",
+    "basis": "correction-remove",
+    "rejected": [
+     "claude-artifacts",
+     "claude-tools"
+    ]
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "correction-remove",
+    "rejected": [
+     "frederiek-pascal.claude-token-tracker-vscode",
+     "anthropic.claude-code"
+    ]
+   }
+  },
+  "claude-code": {
+   "npm": {
+    "package": "@anthropic-ai/claude-code",
+    "basis": "review-correct",
+    "rejected": [
+     "claude-code"
+    ]
+   },
+   "vscode": {
+    "package": "anthropic.claude-code",
+    "basis": "review-correct"
+   }
+  },
+  "claude-desktop-extensions": {
+   "npm": {
+    "package": "none",
+    "basis": "no-match",
+    "rejected": [
+     "@agentclientprotocol/claude-agent-acp"
+    ]
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "no-match",
+    "rejected": [
+     "anthropic.claude-code"
+    ]
+   }
+  },
+  "claude-fable": {
+   "npm": {
+    "package": "none",
+    "basis": "no-match",
+    "rejected": [
+     "@pixeloffice-eu/router"
+    ]
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "no-match",
+    "rejected": [
+     "anthropic.claude-code"
+    ]
+   }
+  },
+  "claude-haiku": {
+   "npm": {
+    "package": "none",
+    "basis": "no-match",
+    "rejected": [
+     "pi-claude-bridge"
+    ]
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "no-match",
+    "rejected": [
+     "anthropic.claude-code"
+    ]
+   }
+  },
+  "claude-haiku-4": {
+   "npm": {
+    "package": "none",
+    "basis": "no-match"
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "no-match"
+   }
+  },
+  "claude-opus": {
+   "npm": {
+    "package": "none",
+    "basis": "no-match",
+    "rejected": [
+     "claudeopus"
+    ]
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "no-match",
+    "rejected": [
+     "anthropic.claude-code"
+    ]
+   }
+  },
+  "claude-opus-4": {
+   "npm": {
+    "package": "none",
+    "basis": "no-match",
+    "rejected": [
+     "idkmananymore"
+    ]
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "no-match",
+    "rejected": [
+     "Sixth.sixth-ai"
+    ]
+   }
+  },
+  "claude-sonnet": {
+   "npm": {
+    "package": "none",
+    "basis": "no-match",
+    "rejected": [
+     "agy-powerline"
+    ]
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "no-match",
+    "rejected": [
+     "anthropic.claude-code"
+    ]
+   }
+  },
+  "claude-sonnet-4": {
+   "npm": {
+    "package": "none",
+    "basis": "no-match"
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "no-match"
+   }
+  },
+  "cline": {
+   "npm": {
+    "package": "cline",
+    "basis": "review-correct"
+   },
+   "vscode": {
+    "package": "saoudrizwan.claude-dev",
+    "basis": "review-correct"
+   }
+  },
+  "code-review-bench": {
+   "npm": {
+    "package": "none",
+    "basis": "no-match"
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "no-match"
+   }
+  },
+  "coder-ai-maturity-self-assessment": {
+   "npm": {
+    "package": "none",
+    "basis": "no-match"
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "no-match"
+   }
+  },
+  "coderabbit": {
+   "npm": {
+    "package": "coderabbit",
+    "basis": "correction-replace",
+    "rejected": [
+     "coderabbit-cli-mcp"
+    ]
+   },
+   "vscode": {
+    "package": "CodeRabbit.coderabbit-vscode",
+    "basis": "review-correct"
+   }
+  },
+  "continue-dev": {
+   "npm": {
+    "package": "none",
+    "basis": "no-match"
+   },
+   "vscode": {
+    "package": "Continue.continue",
+    "basis": "review-correct"
+   }
+  },
+  "cowork": {
+   "npm": {
+    "package": "none",
+    "basis": "no-match",
+    "rejected": [
+     "cowork-flow"
+    ]
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "no-match",
+    "rejected": [
+     "Masayoshi555.coworker"
+    ]
+   }
+  },
+  "crossbeam": {
+   "npm": {
+    "package": "none",
+    "basis": "no-match"
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "no-match"
+   }
+  },
+  "cursor": {
+   "npm": {
+    "package": "none",
+    "basis": "no-match"
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "no-match"
+   }
+  },
+  "deepseek": {
+   "npm": {
+    "package": "none",
+    "basis": "no-match",
+    "rejected": [
+     "@deepseek-ai/dsh-llm-deepseek"
+    ]
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "no-match",
+    "rejected": [
+     "Kingleo.deepseek-web"
+    ]
+   }
+  },
+  "deepseek-base": {
+   "npm": {
+    "package": "none",
+    "basis": "no-match"
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "no-match"
+   }
+  },
+  "deepseek-pro": {
+   "npm": {
+    "package": "none",
+    "basis": "no-match",
+    "rejected": [
+     "@deepseek-ai/dsh-llm-deepseek-account"
+    ]
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "no-match"
+   }
+  },
+  "devin": {
+   "npm": {
+    "package": "none",
+    "basis": "correction-remove",
+    "rejected": [
+     "@magpie-community/opencode-devin-auth",
+     "devin-workflow"
+    ],
+    "suggested_unapproved": "devin",
+    "note": "reviews disagree: first none, second 'devin'"
+   },
+   "vscode": {
+    "package": "cognition.devin",
+    "basis": "review-correct"
+   }
+  },
+  "dfinity-caffeine": {
+   "npm": {
+    "package": "none",
+    "basis": "judgement-pending",
+    "candidates": [
+     "@caffeineai/cli"
+    ]
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "correction-remove",
+    "rejected": [
+     "codecaffeine.code-caffeine-themes"
+    ]
+   }
+  },
+  "diffblue-cover": {
+   "npm": {
+    "package": "none",
+    "basis": "correction-remove",
+    "rejected": [
+     "@diffblue/cover-client"
+    ]
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "no-match"
+   }
+  },
+  "elevenlabs": {
+   "npm": {
+    "package": "none",
+    "basis": "no-match"
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "no-match"
+   }
+  },
+  "epam-ai-run": {
+   "npm": {
+    "package": "none",
+    "basis": "correction-remove",
+    "rejected": [
+     "@epam/ai-dial-typescript-sdk",
+     "@epam/ai-dial-visualizer-connector"
+    ],
+    "suggested_unapproved": "@codemieai/code",
+    "note": "second review calls @codemieai/code a judgement case (Q6); not one of the 14"
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "no-match"
+   }
+  },
+  "epic": {
+   "npm": {
+    "package": "none",
+    "basis": "no-match",
+    "rejected": [
+     "spell-epic"
+    ]
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "no-match",
+    "rejected": [
+     "nsd.vscode-epics"
+    ]
+   }
+  },
+  "factory": {
+   "npm": {
+    "package": "none",
+    "basis": "no-match"
+   },
+   "vscode": {
+    "package": "Factory.factory-vscode-extension",
+    "basis": "review-correct"
+   }
+  },
+  "flint": {
+   "npm": {
+    "package": "none",
+    "basis": "no-match",
+    "rejected": [
+     "@nuucognition/flint-cli"
+    ]
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "correction-remove",
+    "rejected": [
+     "Flint-lang.flint",
+     "eulogia-technologies.flintdart"
+    ]
+   }
+  },
+  "frontier": {
+   "npm": {
+    "package": "none",
+    "basis": "no-match"
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "no-match"
+   }
+  },
+  "gas-town": {
+   "npm": {
+    "package": "none",
+    "basis": "no-match",
+    "rejected": [
+     "gastown-dashboard"
+    ],
+    "suggested_unapproved": "@gastown/gt"
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "no-match"
+   }
+  },
+  "gemini-argon": {
+   "npm": {
+    "package": "none",
+    "basis": "no-match",
+    "rejected": [
+     "dsh-gemini-argon"
+    ]
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "no-match"
+   }
+  },
+  "gemini-code-assist": {
+   "npm": {
+    "package": "none",
+    "basis": "no-match",
+    "rejected": [
+     "geminisdk"
+    ]
+   },
+   "vscode": {
+    "package": "Google.geminicodeassist",
+    "basis": "review-correct"
+   }
+  },
+  "gemini-flash": {
+   "npm": {
+    "package": "none",
+    "basis": "no-match",
+    "rejected": [
+     "gemini-relay"
+    ]
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "no-match",
+    "rejected": [
+     "Sixth.sixth-ai"
+    ]
+   }
+  },
+  "gemini-pro": {
+   "npm": {
+    "package": "none",
+    "basis": "no-match"
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "no-match"
+   }
+  },
+  "gemma-31b": {
+   "npm": {
+    "package": "none",
+    "basis": "no-match"
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "no-match"
+   }
+  },
+  "genspark": {
+   "npm": {
+    "package": "none",
+    "basis": "judgement-pending",
+    "candidates": [
+     "@genspark/cli"
+    ]
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "judgement-pending",
+    "candidates": [
+     "Genspark.genspark"
+    ]
+   }
+  },
+  "github-copilot": {
+   "npm": {
+    "package": "@github/copilot",
+    "basis": "review-correct",
+    "rejected": [
+     "@github/copilot-linux-x64"
+    ]
+   },
+   "vscode": {
+    "package": "GitHub.copilot",
+    "basis": "review-correct"
+   }
+  },
+  "gitlab-duo": {
+   "npm": {
+    "package": "@gitlab/duo-cli",
+    "basis": "review-correct",
+    "rejected": [
+     "gitlab-ai-provider"
+    ]
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "judgement-pending",
+    "candidates": [
+     "GitLab.gitlab-workflow"
+    ]
+   }
+  },
+  "gitlab-duo-agent-platform": {
+   "npm": {
+    "package": "none",
+    "basis": "no-match",
+    "rejected": [
+     "gitpadi"
+    ]
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "judgement-pending",
+    "candidates": [
+     "GitLab.gitlab-workflow"
+    ]
+   }
+  },
+  "glm": {
+   "npm": {
+    "package": "none",
+    "basis": "no-match",
+    "rejected": [
+     "glm-acp-agent"
+    ]
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "no-match",
+    "rejected": [
+     "DenizhanDaklr.glm-chat-provider"
+    ]
+   }
+  },
+  "glm-4": {
+   "npm": {
+    "package": "none",
+    "basis": "no-match"
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "no-match"
+   }
+  },
+  "glm-flash": {
+   "npm": {
+    "package": "none",
+    "basis": "no-match",
+    "rejected": [
+     "pi-fireworks-provider"
+    ]
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "no-match",
+    "rejected": [
+     "Sixth.sixth-ai"
+    ]
+   }
+  },
+  "google-gemini-cli": {
+   "npm": {
+    "package": "@google/gemini-cli",
+    "basis": "review-correct"
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "no-match"
+   }
+  },
+  "google-jules": {
+   "npm": {
+    "package": "@google/jules",
+    "basis": "review-correct",
+    "rejected": [
+     "dsh-plugin-jules"
+    ]
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "correction-remove",
+    "rejected": [
+     "golang.Go"
+    ]
+   }
+  },
+  "google-maps-ai-code-generation-agent": {
+   "npm": {
+    "package": "none",
+    "basis": "no-match",
+    "rejected": [
+     "@google/genai"
+    ]
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "no-match"
+   }
+  },
+  "goose": {
+   "npm": {
+    "package": "none",
+    "basis": "correction-remove",
+    "rejected": [
+     "@aaif/goose-sdk",
+     "ai-sdk-provider-goose-web"
+    ]
+   },
+   "vscode": {
+    "package": "block.vscode-goose",
+    "basis": "correction-replace",
+    "rejected": [
+     "goosemane.goose"
+    ]
+   }
+  },
+  "gpt-astra": {
+   "npm": {
+    "package": "none",
+    "basis": "no-match",
+    "rejected": [
+     "@bismawy/pi-agentrouter"
+    ]
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "no-match",
+    "rejected": [
+     "Sixth.sixth-ai"
+    ]
+   }
+  },
+  "gpt-base": {
+   "npm": {
+    "package": "none",
+    "basis": "no-match"
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "no-match"
+   }
+  },
+  "gpt-luna": {
+   "npm": {
+    "package": "none",
+    "basis": "no-match",
+    "rejected": [
+     "magpie-junie-auth"
+    ]
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "no-match"
+   }
+  },
+  "gpt-luna-5": {
+   "npm": {
+    "package": "none",
+    "basis": "no-match",
+    "rejected": [
+     "gpt-tokenizer"
+    ]
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "no-match"
+   }
+  },
+  "gpt-mini": {
+   "npm": {
+    "package": "none",
+    "basis": "no-match",
+    "rejected": [
+     "gpt-tokens"
+    ]
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "no-match",
+    "rejected": [
+     "Sixth.sixth-ai"
+    ]
+   }
+  },
+  "gpt-oss-120b": {
+   "npm": {
+    "package": "none",
+    "basis": "no-match"
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "no-match"
+   }
+  },
+  "gpt-sol": {
+   "npm": {
+    "package": "none",
+    "basis": "no-match",
+    "rejected": [
+     "lotusai"
+    ]
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "no-match",
+    "rejected": [
+     "Sixth.sixth-ai"
+    ]
+   }
+  },
+  "gpt-sol-5": {
+   "npm": {
+    "package": "none",
+    "basis": "no-match",
+    "rejected": [
+     "gpt-tokenizer"
+    ]
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "no-match"
+   }
+  },
+  "gpt-terra": {
+   "npm": {
+    "package": "none",
+    "basis": "no-match"
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "no-match"
+   }
+  },
+  "gpt-terra-5": {
+   "npm": {
+    "package": "none",
+    "basis": "no-match",
+    "rejected": [
+     "gpt-tokenizer"
+    ]
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "no-match"
+   }
+  },
+  "graphite": {
+   "npm": {
+    "package": "none",
+    "basis": "no-match",
+    "rejected": [
+     "graphite"
+    ],
+    "suggested_unapproved": "@withgraphite/graphite-cli"
+   },
+   "vscode": {
+    "package": "Graphite.gti-vscode",
+    "basis": "correction-replace",
+    "rejected": [
+     "kdpixels.graphite"
+    ]
+   }
+  },
+  "greptile": {
+   "npm": {
+    "package": "greptile",
+    "basis": "review-correct"
+   },
+   "vscode": {
+    "package": "Greptile.greptile-vscode",
+    "basis": "review-correct"
+   }
+  },
+  "grok": {
+   "npm": {
+    "package": "none",
+    "basis": "judgement-pending",
+    "candidates": [
+     "@xai-official/grok"
+    ]
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "no-match",
+    "rejected": [
+     "PawelHuryn.grok-vscode-phuryn"
+    ]
+   }
+  },
+  "grok-app": {
+   "npm": {
+    "package": "none",
+    "basis": "judgement-pending",
+    "candidates": [
+     "@xai-official/grok"
+    ]
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "no-match",
+    "rejected": [
+     "Sixth.sixth-ai"
+    ]
+   }
+  },
+  "harness": {
+   "npm": {
+    "package": "none",
+    "basis": "no-match"
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "no-match"
+   }
+  },
+  "harvey-ai": {
+   "npm": {
+    "package": "none",
+    "basis": "no-match"
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "no-match"
+   }
+  },
+  "hermes-agent": {
+   "npm": {
+    "package": "none",
+    "basis": "no-match",
+    "rejected": [
+     "hermes-agent"
+    ]
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "no-match",
+    "rejected": [
+     "EyanLin.hermes-agent-vscode"
+    ]
+   }
+  },
+  "infosys-topaz": {
+   "npm": {
+    "package": "none",
+    "basis": "no-match"
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "no-match"
+   }
+  },
+  "jetbrains-ai": {
+   "npm": {
+    "package": "none",
+    "basis": "no-match",
+    "rejected": [
+     "@chihaiyagna/idea-ai-assistant-offline-part-1"
+    ]
+   },
+   "vscode": {
+    "package": "JetBrains.jetbrains-ai-assistant",
+    "basis": "review-correct"
+   }
+  },
+  "junie": {
+   "npm": {
+    "package": "@jetbrains/junie",
+    "basis": "review-correct"
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "no-match"
+   }
+  },
+  "kilocode": {
+   "npm": {
+    "package": "@kilocode/cli",
+    "basis": "correction-replace",
+    "rejected": [
+     "kilocode"
+    ]
+   },
+   "vscode": {
+    "package": "kilocode.Kilo-Code",
+    "basis": "correction-replace",
+    "rejected": [
+     "1791Technologies.kilocode-deepinfra",
+     "Kombai.kombai"
+    ]
+   }
+  },
+  "kimi": {
+   "npm": {
+    "package": "none",
+    "basis": "no-match",
+    "rejected": [
+     "@botiverse/kimi-code-sdk"
+    ]
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "no-match",
+    "rejected": [
+     "Kingleo.kimi-vscode"
+    ]
+   }
+  },
+  "kimi-2": {
+   "npm": {
+    "package": "none",
+    "basis": "no-match"
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "no-match"
+   }
+  },
+  "kimi-code": {
+   "npm": {
+    "package": "none",
+    "basis": "no-match"
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "no-match"
+   }
+  },
+  "kimi-pro": {
+   "npm": {
+    "package": "none",
+    "basis": "judgement-pending",
+    "candidates": [
+     "@moonshot-ai/kimi-code"
+    ]
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "no-match",
+    "rejected": [
+     "DenizhanDaklr.kimi-lm-provider"
+    ]
+   }
+  },
+  "kimi-thinking": {
+   "npm": {
+    "package": "none",
+    "basis": "no-match"
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "no-match"
+   }
+  },
+  "kiro": {
+   "npm": {
+    "package": "none",
+    "basis": "no-match",
+    "rejected": [
+     "@magpie-community/opencode-kiro-auth"
+    ]
+   },
+   "vscode": {
+    "package": "kiro.kiro-for-vscode",
+    "basis": "correction-replace",
+    "rejected": [
+     "MohdZaid.kiro-theme"
+    ]
+   }
+  },
+  "launchdarkly": {
+   "npm": {
+    "package": "none",
+    "basis": "no-match"
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "no-match"
+   }
+  },
+  "llama-maverick": {
+   "npm": {
+    "package": "none",
+    "basis": "no-match"
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "no-match"
+   }
+  },
+  "lovable": {
+   "npm": {
+    "package": "none",
+    "basis": "no-match",
+    "rejected": [
+     "@lovable.dev/email-js"
+    ]
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "correction-remove",
+    "rejected": [
+     "GoCodeo.gocodeo"
+    ]
+   }
+  },
+  "manus": {
+   "npm": {
+    "package": "none",
+    "basis": "no-match",
+    "rejected": [
+     "manus-mcp"
+    ]
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "no-match",
+    "rejected": [
+     "ZenBrewismBooks.codex-manuscript-wordcount"
+    ]
+   }
+  },
+  "marble": {
+   "npm": {
+    "package": "none",
+    "basis": "no-match"
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "no-match"
+   }
+  },
+  "microsoft-copilot": {
+   "npm": {
+    "package": "none",
+    "basis": "no-match",
+    "rejected": [
+     "@microsoft/copilot-sdk-linux-x64"
+    ]
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "no-match"
+   }
+  },
+  "microsoft-intellicode": {
+   "npm": {
+    "package": "none",
+    "basis": "no-match"
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "no-match"
+   }
+  },
+  "mimo": {
+   "npm": {
+    "package": "none",
+    "basis": "no-match",
+    "rejected": [
+     "@magpie-community/opencode-mimo-auth"
+    ]
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "no-match",
+    "rejected": [
+     "mimo-agent.mimo-agent"
+    ]
+   }
+  },
+  "mimo-base": {
+   "npm": {
+    "package": "none",
+    "basis": "no-match"
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "no-match"
+   }
+  },
+  "mimo-flash": {
+   "npm": {
+    "package": "none",
+    "basis": "no-match",
+    "rejected": [
+     "@magpie-community/opencode-mimo-auth"
+    ]
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "no-match"
+   }
+  },
+  "minimax": {
+   "npm": {
+    "package": "none",
+    "basis": "no-match",
+    "rejected": [
+     "@ai-sdk/minimax"
+    ]
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "no-match",
+    "rejected": [
+     "DenizhanDaklr.minimax-vscode"
+    ]
+   }
+  },
+  "minimax-base": {
+   "npm": {
+    "package": "none",
+    "basis": "no-match",
+    "rejected": [
+     "@ai-sdk/minimax"
+    ]
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "no-match",
+    "rejected": [
+     "klarkxy.minimax-vscode-copilot"
+    ]
+   }
+  },
+  "minimax-base-2": {
+   "npm": {
+    "package": "none",
+    "basis": "no-match"
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "no-match"
+   }
+  },
+  "mistral-large": {
+   "npm": {
+    "package": "none",
+    "basis": "no-match"
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "no-match"
+   }
+  },
+  "mistral-large-3": {
+   "npm": {
+    "package": "none",
+    "basis": "no-match"
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "no-match"
+   }
+  },
+  "mistral-medium": {
+   "npm": {
+    "package": "none",
+    "basis": "no-match"
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "no-match"
+   }
+  },
+  "mistral-small-4": {
+   "npm": {
+    "package": "none",
+    "basis": "no-match"
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "no-match"
+   }
+  },
+  "model-context-protocol": {
+   "npm": {
+    "package": "none",
+    "basis": "no-match"
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "no-match"
+   }
+  },
+  "moltbook": {
+   "npm": {
+    "package": "none",
+    "basis": "no-match"
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "no-match"
+   }
+  },
+  "muse-spark": {
+   "npm": {
+    "package": "none",
+    "basis": "no-match",
+    "rejected": [
+     "muse-spark-code-acp"
+    ]
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "no-match",
+    "rejected": [
+     "RandyNorthrup.muse-spark-code"
+    ]
+   }
+  },
+  "muse-spark-open": {
+   "npm": {
+    "package": "none",
+    "basis": "no-match",
+    "rejected": [
+     "@muse-code/sdk"
+    ]
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "no-match"
+   }
+  },
+  "nano-banana-pro": {
+   "npm": {
+    "package": "none",
+    "basis": "no-match"
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "no-match"
+   }
+  },
+  "nemotron-lightning": {
+   "npm": {
+    "package": "none",
+    "basis": "no-match"
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "no-match"
+   }
+  },
+  "nemotron-ultra": {
+   "npm": {
+    "package": "none",
+    "basis": "no-match"
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "no-match"
+   }
+  },
+  "notion-ai": {
+   "npm": {
+    "package": "none",
+    "basis": "no-match",
+    "rejected": [
+     "notionai"
+    ]
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "no-match"
+   }
+  },
+  "nova-act": {
+   "npm": {
+    "package": "none",
+    "basis": "no-match"
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "no-match"
+   }
+  },
+  "openai-codex": {
+   "npm": {
+    "package": "@openai/codex",
+    "basis": "review-correct",
+    "rejected": [
+     "@openai/codex-responses-api-proxy"
+    ]
+   },
+   "vscode": {
+    "package": "openai.chatgpt",
+    "basis": "review-correct"
+   }
+  },
+  "openai-reinforcement-fine-tuning": {
+   "npm": {
+    "package": "none",
+    "basis": "no-match"
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "no-match"
+   }
+  },
+  "openclaw": {
+   "npm": {
+    "package": "openclaw",
+    "basis": "review-correct"
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "no-match",
+    "rejected": [
+     "gguf.openclaw"
+    ]
+   }
+  },
+  "openhands": {
+   "npm": {
+    "package": "none",
+    "basis": "no-match",
+    "rejected": [
+     "@openhands/typescript-client"
+    ]
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "no-match"
+   }
+  },
+  "openrouter": {
+   "npm": {
+    "package": "none",
+    "basis": "no-match"
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "no-match"
+   }
+  },
+  "perplexity": {
+   "npm": {
+    "package": "none",
+    "basis": "no-match",
+    "rejected": [
+     "@perplexity-ai/perplexity_ai"
+    ]
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "no-match",
+    "rejected": [
+     "cottonable.perplexity"
+    ]
+   }
+  },
+  "qoder": {
+   "npm": {
+    "package": "@qoder-ai/qodercli",
+    "basis": "review-correct"
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "no-match",
+    "rejected": [
+     "radeonvii.qoder-ai-stats"
+    ]
+   }
+  },
+  "qodo-gen": {
+   "npm": {
+    "package": "none",
+    "basis": "judgement-pending",
+    "candidates": [
+     "@qodo/command"
+    ],
+    "rejected": [
+     "@google/genai"
+    ]
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "judgement-pending",
+    "candidates": [
+     "Codium.codium"
+    ]
+   }
+  },
+  "qwen": {
+   "npm": {
+    "package": "none",
+    "basis": "no-match",
+    "rejected": [
+     "qwen"
+    ]
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "no-match",
+    "rejected": [
+     "Kingleo.qwen"
+    ]
+   }
+  },
+  "qwen-27b": {
+   "npm": {
+    "package": "none",
+    "basis": "no-match"
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "no-match"
+   }
+  },
+  "qwen-code": {
+   "npm": {
+    "package": "@qwen-code/qwen-code",
+    "basis": "correction-replace",
+    "rejected": [
+     "qwen-code"
+    ]
+   },
+   "vscode": {
+    "package": "qwenlm.qwen-code-vscode-ide-companion",
+    "basis": "review-correct"
+   }
+  },
+  "qwen-plus": {
+   "npm": {
+    "package": "none",
+    "basis": "no-match"
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "no-match"
+   }
+  },
+  "refact-ai": {
+   "npm": {
+    "package": "none",
+    "basis": "no-match",
+    "rejected": [
+     "react-expo-refact-ai"
+    ]
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "no-match"
+   }
+  },
+  "reload": {
+   "npm": {
+    "package": "none",
+    "basis": "no-match"
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "no-match"
+   }
+  },
+  "rentahuman": {
+   "npm": {
+    "package": "none",
+    "basis": "no-match"
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "no-match"
+   }
+  },
+  "replit-agent": {
+   "npm": {
+    "package": "none",
+    "basis": "no-match",
+    "rejected": [
+     "replit-agent"
+    ]
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "no-match"
+   }
+  },
+  "rocket-new": {
+   "npm": {
+    "package": "none",
+    "basis": "no-match"
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "no-match"
+   }
+  },
+  "roocode": {
+   "npm": {
+    "package": "none",
+    "basis": "correction-remove",
+    "rejected": [
+     "roocode"
+    ],
+    "note": "owner ruling 2026-12-31: Roo Code not counted"
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "correction-remove",
+    "rejected": [
+     "zgsm-ai.zgsm"
+    ],
+    "note": "owner ruling 2026-12-31: Roo Code not counted"
+   }
+  },
+  "seedance-2-0": {
+   "npm": {
+    "package": "none",
+    "basis": "no-match"
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "no-match"
+   }
+  },
+  "semrush": {
+   "npm": {
+    "package": "none",
+    "basis": "no-match"
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "no-match"
+   }
+  },
+  "shell-tool": {
+   "npm": {
+    "package": "none",
+    "basis": "no-match"
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "no-match"
+   }
+  },
+  "snowflake-cortex-code": {
+   "npm": {
+    "package": "none",
+    "basis": "no-match",
+    "rejected": [
+     "@datnguye/agent-cage"
+    ]
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "no-match"
+   }
+  },
+  "snyk-code": {
+   "npm": {
+    "package": "none",
+    "basis": "correction-remove",
+    "rejected": [
+     "@snyk/code-client"
+    ]
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "judgement-pending",
+    "candidates": [
+     "snyk-security.snyk-vulnerability-scanner"
+    ]
+   }
+  },
+  "sourcegraph-cody": {
+   "npm": {
+    "package": "@sourcegraph/cody",
+    "basis": "review-correct"
+   },
+   "vscode": {
+    "package": "sourcegraph.cody-ai",
+    "basis": "review-correct"
+   }
+  },
+  "sourcery": {
+   "npm": {
+    "package": "none",
+    "basis": "correction-remove",
+    "rejected": [
+     "@abyssbugg/sourcery",
+     "@sourcery/sdk"
+    ]
+   },
+   "vscode": {
+    "package": "sourcery.sourcery",
+    "basis": "review-correct"
+   }
+  },
+  "split": {
+   "npm": {
+    "package": "none",
+    "basis": "no-match"
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "no-match"
+   }
+  },
+  "statsig": {
+   "npm": {
+    "package": "none",
+    "basis": "no-match"
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "no-match"
+   }
+  },
+  "stripe": {
+   "npm": {
+    "package": "none",
+    "basis": "no-match"
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "no-match"
+   }
+  },
+  "supermaven": {
+   "npm": {
+    "package": "none",
+    "basis": "no-match"
+   },
+   "vscode": {
+    "package": "supermaven.supermaven",
+    "basis": "review-correct"
+   }
+  },
+  "swe-bench": {
+   "npm": {
+    "package": "none",
+    "basis": "no-match"
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "no-match"
+   }
+  },
+  "tabnine": {
+   "npm": {
+    "package": "none",
+    "basis": "correction-remove",
+    "rejected": [
+     "@t9tlai/tabnine-teams-server"
+    ]
+   },
+   "vscode": {
+    "package": "TabNine.tabnine-vscode",
+    "basis": "review-correct"
+   }
+  },
+  "trae-ai": {
+   "npm": {
+    "package": "none",
+    "basis": "no-match",
+    "rejected": [
+     "mes-fault-code-mcp"
+    ]
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "judgement-pending",
+    "candidates": [
+     "MarsCode.marscode-extension",
+     "Trae.ai-ide"
+    ]
+   }
+  },
+  "twilio": {
+   "npm": {
+    "package": "none",
+    "basis": "no-match"
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "no-match"
+   }
+  },
+  "unleash-featureops-platform": {
+   "npm": {
+    "package": "none",
+    "basis": "no-match"
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "no-match"
+   }
+  },
+  "v0-vercel": {
+   "npm": {
+    "package": "none",
+    "basis": "correction-remove",
+    "rejected": [
+     "v0",
+     "v0-sdk"
+    ]
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "correction-remove",
+    "rejected": [
+     "grayhat.v0"
+    ]
+   }
+  },
+  "wabi": {
+   "npm": {
+    "package": "none",
+    "basis": "no-match",
+    "rejected": [
+     "@meterapp/wabi"
+    ]
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "no-match",
+    "rejected": [
+     "ann-theme.theme-wabi-sabi-yugen"
+    ]
+   }
+  },
+  "warp": {
+   "npm": {
+    "package": "none",
+    "basis": "no-match",
+    "rejected": [
+     "@warp-dot-dev/opencode-warp"
+    ]
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "correction-remove",
+    "rejected": [
+     "haack.warp-companion"
+    ]
+   }
+  },
+  "windsurf": {
+   "npm": {
+    "package": "none",
+    "basis": "no-match"
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "no-match"
+   }
+  },
+  "zed": {
+   "npm": {
+    "package": "none",
+    "basis": "no-match",
+    "rejected": [
+     "@magpie-community/opencode-zed-auth"
+    ]
+   },
+   "vscode": {
+    "package": "none",
+    "basis": "correction-remove",
+    "rejected": [
+     "enhancedjax.vscode-ayu-zed"
+    ]
+   }
+  }
+ }
+}

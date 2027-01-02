@@ -26,6 +26,7 @@ import {
   type MetricsHistoryRow,
   type MetricsHistorySnapshot,
 } from "@/lib/metrics-history/point-in-time";
+import type { PackageAllowList } from "@/lib/metrics-collectors/package-allowlist";
 import { type DbRow, type ReadOnlyRunner, runReadOnly } from "@/lib/ranking-compare-db-source";
 import type { StoredRankingList } from "@/lib/rankings/lists";
 import type { RankingPersistencePort, RankingSourceTool } from "@/lib/services/ranking-generation.service";
@@ -38,7 +39,7 @@ export const PIT_CURRENT_RANKINGS_QUERY =
   "SELECT data, period FROM rankings WHERE is_current = true AND list = $1 LIMIT 1";
 /** Same predicates as `selectMetricsHistoryRows()` in `lib/metrics-history/read.ts`. */
 export const PIT_HISTORY_ROWS_QUERY =
-  "SELECT tool_id::text AS tool_id, collected_date::text AS collected_date, metrics FROM tool_metrics_history " +
+  "SELECT tool_id::text AS tool_id, tool_slug, collected_date::text AS collected_date, metrics FROM tool_metrics_history " +
   "WHERE period <= $1 AND tool_id IS NOT NULL";
 /** Same predicate as `selectLatestCollectedDate()` in `lib/metrics-history/read.ts`. */
 export const PIT_LATEST_COLLECTED_QUERY =
@@ -160,7 +161,11 @@ const count = (value: unknown): number => Number(value ?? 0);
  * off and on runs score the same tools and the same previous boards. Every write
  * method throws `ReadOnlyCompareWriteError`.
  */
-export function createReadOnlyComparePersistence(runner: ReadOnlyRunner): ComparePersistence {
+export function createReadOnlyComparePersistence(
+  runner: ReadOnlyRunner,
+  // #610: the approvals the fold and the scoring use; the checked-in list when absent.
+  options: { packageAllowList?: PackageAllowList } = {}
+): ComparePersistence {
   const tools = memo(async (status: string): Promise<RankingSourceTool[]> => {
     const rows = await runReadOnly(runner, PIT_ACTIVE_TOOLS_QUERY, [status]);
     return rows.map((row) => ({
@@ -182,10 +187,12 @@ export function createReadOnlyComparePersistence(runner: ReadOnlyRunner): Compar
     const rows = await runReadOnly(runner, PIT_HISTORY_ROWS_QUERY, [period]);
     const historyRows: MetricsHistoryRow[] = rows.map((row) => ({
       toolId: String(row["tool_id"]),
+      // #610: the fold gates npm and vscode blocks by this slug.
+      toolSlug: String(row["tool_slug"]),
       collectedDate: String(row["collected_date"]),
       metrics: (row["metrics"] ?? {}) as Record<string, unknown>,
     }));
-    return foldHistoryRows(historyRows);
+    return foldHistoryRows(historyRows, options.packageAllowList);
   });
   const latest = memo(async (period: string) => {
     const rows = await runReadOnly(runner, PIT_LATEST_COLLECTED_QUERY, [period]);
@@ -217,6 +224,7 @@ export function createReadOnlyComparePersistence(runner: ReadOnlyRunner): Compar
   };
 
   return {
+    ...(options.packageAllowList ? { packageAllowList: options.packageAllowList } : {}),
     loadActiveTools: () => tools("active"),
     loadCurrentRankings: (list: StoredRankingList = "combined") => current(list),
     loadMetricsHistoryForPeriod: history,

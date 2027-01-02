@@ -12,12 +12,19 @@
  *   package" or as 0 downloads. See scripts/collect-pypi-metrics.ts for the CLI.
  *   #95: each PyPI and pypistats request retries a timeout, network error, 429 or 5xx
  *   (see fetch-retry.ts); a 404 and other 4xx are not retried.
+ *   #612: a pypistats 429 waits at least the server's `Retry-After` and at least 5 s, then 10 s.
  * Test: `tests/unit/metrics-collectors-95.test.ts`, `tests/unit/metrics-collection-health-95.test.ts`,
  *   `tests/unit/metrics-transient-retry-95.test.ts`
  */
 
 import { abortableSleep, type CollectorOptions } from "./fetch-signal";
-import { fetchWithRetry } from "./fetch-retry";
+import { fetchWithRetry, isTransientStatus } from "./fetch-retry";
+
+/**
+ * #612: backoff base after a pypistats.org 429: 5 s, then 10 s. The 2027-01-01 replay saw
+ * `Retry-After: 0` or `1`, so the default 500 ms / 1000 ms used all three attempts in about 2 s.
+ */
+export const PYPISTATS_RATE_LIMIT_BASE_MS = 5_000;
 
 /** #95: pause between two PyPI lookups for one tool (the CLI's original 300 ms). */
 export const LOOKUP_PAUSE_MS = 300;
@@ -116,7 +123,9 @@ export class PyPIMetricsCollector {
    */
   async fetchDownloadStats(packageName: string): Promise<number> {
     // #95: a timeout, network error, 429 or 5xx is retried before it throws.
-    const response = await fetchWithRetry(`https://pypistats.org/api/packages/${packageName}/recent`, this.signal);
+    const response = await fetchWithRetry(`https://pypistats.org/api/packages/${packageName}/recent`, this.signal, undefined, isTransientStatus, {
+      rateLimitBaseDelayMs: PYPISTATS_RATE_LIMIT_BASE_MS,
+    });
     if (response.status === 404) return 0;
     if (!response.ok) throw new Error(`pypistats error: ${response.status} ${response.statusText}`);
     const data = await response.json();

@@ -123,6 +123,8 @@ describe("#95 a pypi request failure is a failed tool, never not_found or 0 (fai
   });
 
   it("a pypistats 429 for a matched package fails the tool instead of storing 0 downloads", async () => {
+    // #612: a pypistats 429 now backs off 5 s then 10 s; the fake clock runs those waits.
+    vi.useFakeTimers();
     vi.stubGlobal(
       "fetch",
       vi.fn(async (url: string) =>
@@ -132,6 +134,7 @@ describe("#95 a pypi request failure is a failed tool, never not_found or 0 (fai
       )
     );
     const { store, outcome } = run("pypi", [AIDER]);
+    await vi.advanceTimersByTimeAsync(20_000);
     const { result } = await outcome;
     expect(result.counts).toMatchObject({ recorded: 0, failed: 1 });
     expect(store.rows).toHaveLength(0);

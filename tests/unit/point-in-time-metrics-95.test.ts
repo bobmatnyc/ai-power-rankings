@@ -29,6 +29,7 @@ import {
   regenerateRankings,
 } from "../../lib/services/ranking-generation.service";
 import { healthyLedger } from "./helpers/collection-ledger";
+import { fixtureAllowList, fixturePackage, withFixtureIds, withFixturePackages } from "./helpers/package-allowlist";
 
 const now = () => new Date("2026-11-01T09:00:00Z");
 const PERIOD = "2026-11";
@@ -40,7 +41,8 @@ function tool(id: string, slug: string, installs: number, extra: Record<string, 
     slug,
     category: "code-editor",
     status: "active",
-    data: { metrics: { vscode: { installs }, ...extra } },
+    // #610: the approved fixture extension, so the live figure counts.
+    data: { metrics: { vscode: { extension_id: fixturePackage("vscode", slug), installs }, ...extra } },
   };
 }
 
@@ -77,6 +79,7 @@ function fakePort(
     saved: null,
     historyCalls: [],
     freshnessCalls: [],
+    packageAllowList: fixtureAllowList(TOOLS.map((t) => t.slug)),
     loadActiveTools: async () => structuredClone(TOOLS),
     loadCurrentRankings: async () => null,
     saveSnapshot: async ({ data }) => {
@@ -87,7 +90,9 @@ function fakePort(
     port.loadMetricsHistoryForPeriod = async (period) => {
       port.historyCalls.push(period);
       if (opts.history instanceof Error) throw opts.history;
-      return opts.history ?? new Map();
+      // #610: a folded snapshot names its approved package, as `foldHistoryRows` output does.
+      const slugOf = (id: string) => TOOLS.find((t) => t.id === id)?.slug ?? id;
+      return new Map([...(opts.history ?? new Map()).entries()].map(([id, snap]) => [id, { ...snap, metrics: withFixtureIds(slugOf(id), snap.metrics) }]));
     };
     port.loadLatestMetricsCollectedDate = async (period) => {
       port.freshnessCalls.push(period);
@@ -295,9 +300,10 @@ describe("foldHistoryRows (#95)", () => {
       { toolId: "t1", collectedDate: "2026-11-01", metrics: { npm: { downloads_last_month: leaf(2) } } },
     ];
 
-    const folded = foldHistoryRows(rows).get("t1")!;
+    // #610: the rows name the approved fixture package.
+    const folded = foldHistoryRows(withFixturePackages(rows), fixtureAllowList(["t1"])).get("t1")!;
 
-    expect(folded.metrics["npm"]).toEqual({ downloads_last_month: leaf(2) });
+    expect(folded.metrics["npm"]).toEqual({ package_name: expect.objectContaining({ value: "fixture-t1" }), downloads_last_month: leaf(2) });
     expect(folded.metrics["github"]).toEqual({ stars: leaf(10) });
     expect(folded.parts).toEqual({ npm: "2026-11-01", github: "2026-10-01" });
     expect(folded.collectedDate).toBe("2026-11-01");
@@ -315,7 +321,8 @@ describe("history read SQL (#95)", () => {
   }
 
   it("bounds both reads by period and skips rows with no tool", async () => {
-    const rowsDb = recordingDb([["t1", "2026-11-01", { npm: {} }]]);
+    // #610: the read selects tool_slug too, between tool_id and collected_date.
+    const rowsDb = recordingDb([["t1", "alpha", "2026-11-01", { npm: {} }]]);
     const latestDb = recordingDb([["2026-11-01"]]);
 
     const rows = await selectMetricsHistoryRows(rowsDb.db, PERIOD);
@@ -325,7 +332,7 @@ describe("history read SQL (#95)", () => {
       /from "tool_metrics_history" where \("tool_metrics_history"\."period" <= \$1 and "tool_metrics_history"\."tool_id" is not null\)/
     );
     expect(rowsDb.statements[0]!.params).toEqual([PERIOD]);
-    expect(rows).toEqual([{ toolId: "t1", collectedDate: "2026-11-01", metrics: { npm: {} } }]);
+    expect(rows).toEqual([{ toolId: "t1", toolSlug: "alpha", collectedDate: "2026-11-01", metrics: { npm: {} } }]);
     expect(latestDb.statements[0]!.text).toMatch(/select max\("collected_date"\) from "tool_metrics_history" where "tool_metrics_history"\."period" <= \$1/);
     expect(latestDb.statements[0]!.params).toEqual([PERIOD]);
     expect(latest).toBe("2026-11-01");
