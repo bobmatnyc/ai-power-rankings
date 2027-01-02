@@ -36,6 +36,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { and, asc, eq } from "drizzle-orm";
 import { getDb } from "@/lib/db/connection";
 import { rankings, tools } from "@/lib/db/schema";
+import { type PackageAllowList, withListedPackagesOnly } from "@/lib/metrics-collectors/package-allowlist";
 import {
   applyMetricsHistorySnapshot,
   assessLedgerShards,
@@ -199,6 +200,11 @@ export interface RankingSnapshotInput {
 
 /** Injectable persistence boundary so orchestration is DB-agnostic in tests. */
 export interface RankingPersistencePort {
+  /**
+   * #610: the npm and VS Code approvals this port's tools and history are scored with. Absent:
+   * the checked-in `package-allowlist.json`. A fixture port names its own.
+   */
+  packageAllowList?: PackageAllowList;
   loadActiveTools(): Promise<RankingSourceTool[]>;
   /**
    * #93: `period` is optional so existing ports keep compiling; the DB adapter sets it.
@@ -840,6 +846,8 @@ async function loadPointInTimeTools(
  * #185: `scoring` (per-list only) scores with a profile set's kind routing in the
  * tie order and stores its version. Callers resolve it before this call, so a
  * profile error writes nothing.
+ * #610: every mode scores npm and VS Code figures only from the package `package-allowlist.json`
+ * approves, in tools.data and in the history alike.
  * #95: `usePointInTimeMetrics` (default off) scores from `tool_metrics_history` as of the
  * period; the freshness guard (default "flag") checks only such a run, reports a stale
  * snapshot and never blocks; a live-scored run is `not_applicable`. In "require" mode
@@ -898,10 +906,12 @@ export async function regenerateRankings(
   guard?.add(guardKey);
 
   try {
-    const [loadedTools, prevSnapshot] = await Promise.all([
+    const [storedTools, prevSnapshot] = await Promise.all([
       persistence.loadActiveTools(),
       persistence.loadCurrentRankings(),
     ]);
+    // #610: an npm or VS Code block in tools.data counts only for the approved package, in every mode.
+    const loadedTools = storedTools.map((tool) => withListedPackagesOnly(tool, persistence.packageAllowList));
 
     // Additive historical-backfill path: if a period-specific override file is
     // provided AND exists on disk, score the reconstructed metrics instead of

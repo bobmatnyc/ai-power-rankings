@@ -13,17 +13,29 @@
  *   turns the newest `collected_date` at or before the period into fresh / stale.
  *   `assessLedgerShards` (#536) turns the period's collection-ledger rows into a per-shard read.
  *   `freshnessModeFromEnv` maps the cron's opt-in env value to the blocking mode (#95 step 7).
- * Test: `tests/unit/point-in-time-metrics-95.test.ts`, `tests/unit/metrics-failed-not-zero-95.test.ts`
+ *   #610: the fold and the merge count an npm or vscode block only for the approved package.
+ * Test: `tests/unit/point-in-time-metrics-95.test.ts`, `tests/unit/metrics-failed-not-zero-95.test.ts`,
+ *   `tests/unit/package-allowlist-regression-610.test.ts`
  */
 
 // #536: the shard counts the coverage check's ledger lines use, so both checks expect the same shards.
 import { COLLECTOR_PARTS, type CollectorPart, NUMERIC_KEYS, SHARD_COUNTS } from "../metrics-collectors/registry";
+import {
+  blockPackageId,
+  isListedHistoryBlock,
+  PACKAGE_ALLOWLIST,
+  PACKAGE_SOURCES,
+  type PackageAllowList,
+  type PackageSource,
+} from "../metrics-collectors/package-allowlist";
 // #95: the coverage check's part list, so both checks agree on what a part is.
 import { CHECKED_PARTS } from "./check-report";
 
 /** One `tool_metrics_history` row as the regen read returns it. */
 export interface MetricsHistoryRow {
   toolId: string;
+  /** #610: the row's `tool_slug`, the allow-list key; a row without one has no approved package. */
+  toolSlug?: string;
   collectedDate: string; // YYYY-MM-DD
   /** `{ [part]: { [key]: { value, source, as_of, flags? } } }`, one top-level key per collector. */
   metrics: Record<string, unknown>;
@@ -85,6 +97,18 @@ function trustedLeaves(part: string, leaves: Record<string, unknown>, collectedD
   return kept;
 }
 
+function isPackageSource(part: string): part is PackageSource {
+  return (PACKAGE_SOURCES as readonly string[]).includes(part);
+}
+
+/** #610: true when two blocks name the same package (VS Code ids case-insensitively). */
+function samePackage(part: PackageSource, a: unknown, b: unknown): boolean {
+  const idA = blockPackageId(part, a);
+  const idB = blockPackageId(part, b);
+  if (idA === undefined || idB === undefined) return false;
+  return part === "vscode" ? idA.toLowerCase() === idB.toLowerCase() : idA === idB;
+}
+
 /**
  * PURE: per tool, the newest leaves of each collector key.
  *
@@ -94,8 +118,14 @@ function trustedLeaves(part: string, leaves: Record<string, unknown>, collectedD
  * lacks (its request failed) comes from the nearest older row with a usable one, so a failed
  * figure does not hide the last good value. A trusted stored value, 0 included, is
  * never replaced.
+ * #610: an npm or vscode block that does not name the package `allowList` approves for the
+ * row's `toolSlug` is dropped before the newest row is picked, so a newer unlisted block
+ * never hides an older listed one. A figure is filled only from a row naming the same package.
  */
-export function foldHistoryRows(rows: readonly MetricsHistoryRow[]): Map<string, MetricsHistorySnapshot> {
+export function foldHistoryRows(
+  rows: readonly MetricsHistoryRow[],
+  allowList: PackageAllowList = PACKAGE_ALLOWLIST
+): Map<string, MetricsHistorySnapshot> {
   const sorted = [...rows].sort((a, b) => (a.collectedDate < b.collectedDate ? 1 : a.collectedDate > b.collectedDate ? -1 : 0));
   const byTool = new Map<string, MetricsHistorySnapshot>();
   for (const row of sorted) {
@@ -103,9 +133,13 @@ export function foldHistoryRows(rows: readonly MetricsHistoryRow[]): Map<string,
     let snapshot = byTool.get(row.toolId);
     for (const [part, stored] of Object.entries(row.metrics)) {
       if (!isRecord(stored)) continue;
+      // #610: gate before the newest block is chosen; unreviewed rows get no bypass.
+      if (isPackageSource(part) && !isListedHistoryBlock(row, part, stored, allowList)) continue;
       const leaves = trustedLeaves(part, stored, row.collectedDate);
       const newer = snapshot?.parts[part] ? snapshot.metrics[part] : undefined;
       if (snapshot && newer) {
+        // #610: never fill a figure from a row that named another package.
+        if (isPackageSource(part) && !samePackage(part, newer, leaves)) continue;
         // #95: fill only absent figures.
         for (const key of NUMERIC_KEYS[part as CollectorPart] ?? []) {
           const leaf = leaves[key];
@@ -153,7 +187,8 @@ export interface PointInTimeTool {
  * override and the history table, as the spec asks). A tool with a snapshot is cloned,
  * its leaves merged into `data.metrics`, and stamped `__pointInTime` with a provenance
  * block. A tool without one is returned by reference and named in `fallbackTools`.
- * Input tools are never mutated.
+ * Input tools are never mutated. #610: an npm or vscode block in `data.metrics` that names
+ * another package than the history block is replaced whole, never merged field by field.
  */
 export function applyMetricsHistorySnapshot<T extends PointInTimeTool>(
   sourceTools: readonly T[],
@@ -183,6 +218,9 @@ export function applyMetricsHistorySnapshot<T extends PointInTimeTool>(
       const { kept, skipped } = usableLeaves(leaves);
       skippedLeaves += skipped;
       override[part] = kept;
+      // #610: the stored block names another package (or none): replace it whole, so no
+      // figure of another package survives next to the history figures.
+      if (isPackageSource(part) && metrics[part] !== undefined && !samePackage(part, metrics[part], leaves)) delete metrics[part];
     }
     mergeLeaves(metrics, override);
 
