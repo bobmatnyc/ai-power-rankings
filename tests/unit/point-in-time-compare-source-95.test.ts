@@ -15,6 +15,7 @@
 
 import type { PGlite } from "@electric-sql/pglite";
 import { freshPGlite } from "./fixtures/pglite-template";
+import { fixtureAllowList } from "./helpers/package-allowlist";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const transaction = vi.fn();
@@ -107,14 +108,15 @@ const SCHEMA = `
   CREATE TABLE tools (id uuid PRIMARY KEY, name text NOT NULL, slug text NOT NULL, category text NOT NULL,
     status text NOT NULL, kind text NOT NULL DEFAULT 'harness', data jsonb NOT NULL DEFAULT '{}'::jsonb);
   CREATE TABLE rankings (period text NOT NULL, list text NOT NULL DEFAULT 'combined', is_current boolean NOT NULL DEFAULT false, data jsonb NOT NULL);
-  CREATE TABLE tool_metrics_history (tool_id uuid, collected_date date NOT NULL, period text NOT NULL, metrics jsonb NOT NULL DEFAULT '{}'::jsonb);
+  CREATE TABLE tool_metrics_history (tool_id uuid, collected_date date NOT NULL, period text NOT NULL, metrics jsonb NOT NULL DEFAULT '{}'::jsonb,
+    tool_slug text NOT NULL);
   CREATE TABLE metrics_collection_runs (collected_date date NOT NULL, collector text NOT NULL, shard int NOT NULL,
     attempted int NOT NULL, recorded int NOT NULL, flagged int NOT NULL, not_found int NOT NULL, failed int NOT NULL, skipped_timeout int NOT NULL);
   INSERT INTO tools VALUES ('00000000-0000-4000-8000-000000000001', 'Alpha', 'alpha', 'code-editor', 'active', 'harness', '{"metrics":{}}');
   INSERT INTO tool_metrics_history VALUES
-    ('00000000-0000-4000-8000-000000000001', '2026-10-01', '2026-10', '{"npm":{"downloads_last_month":{"value":1}}}'),
-    ('00000000-0000-4000-8000-000000000001', '2026-11-01', '2026-11', '{"vscode":{"installs":{"value":2}}}'),
-    (NULL, '2026-11-01', '2026-11', '{"npm":{}}');
+    ('00000000-0000-4000-8000-000000000001', '2026-10-01', '2026-10', '{"npm":{"package_name":{"value":"fixture-alpha"},"downloads_last_month":{"value":1}}}', 'alpha'),
+    ('00000000-0000-4000-8000-000000000001', '2026-11-01', '2026-11', '{"vscode":{"extension_id":{"value":"fixture.alpha"},"installs":{"value":2}}}', 'alpha'),
+    (NULL, '2026-11-01', '2026-11', '{"npm":{}}', 'gone');
   INSERT INTO metrics_collection_runs VALUES ('2026-11-01', 'npm', 0, 5, 3, 1, 2, 0, 0), ('2026-11-01', 'npm', 1, 4, 4, 0, 0, 0, 0);
   CREATE FUNCTION add_tool() RETURNS int LANGUAGE sql AS $$
     INSERT INTO tools (id, name, slug, category, status) VALUES (gen_random_uuid(), 'X', 'x', 'c', 'active') RETURNING 1
@@ -170,7 +172,8 @@ describe("on real Postgres (PGlite) (#95)", () => {
   });
 
   it("the port's queries run on the real table shapes", async () => {
-    const port = createReadOnlyComparePersistence(verifiedReadOnlyRunner(pgliteDriver(db)));
+    // #610: the history rows name the fixture packages this list approves.
+    const port = createReadOnlyComparePersistence(verifiedReadOnlyRunner(pgliteDriver(db)), { packageAllowList: fixtureAllowList(["alpha"]) });
 
     expect(await port.loadActiveTools()).toEqual([
       { id: "00000000-0000-4000-8000-000000000001", name: "Alpha", slug: "alpha", category: "code-editor", status: "active", data: { metrics: {} }, kind: "harness" },

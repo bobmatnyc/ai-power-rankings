@@ -6,6 +6,7 @@
     "dev": "next dev --port 3007",
     "build": "npm run generate-changelog && npm run generate-categories && next build",
     "build:next": "next build",
+    "report:unlisted-packages": "tsx scripts/report-unlisted-packages.ts",
     "start": "next start",
     "lint": "eslint . --ext .js,.jsx,.ts,.tsx",
     "lint:logos": "tsx scripts/lint-logos.ts",

@@ -14,13 +14,16 @@
  *   a refused run (`StaleMetricsError`) writes nothing, alerts and returns 409. Unset: flag mode.
  * - #95: a run whose period is 2027-02 or later scores from
  *   point-in-time metrics (the dated metrics history); earlier periods score live `tools.data`.
- * Test: `tests/unit/publish-active-185.test.ts`, `tests/unit/point-in-time-cron-flag-95.test.ts`.
+ * - #607: a run for `HELD_PERIOD` (`lib/rankings/publish-hold.ts`) writes nothing and returns 423.
+ * Test: `tests/unit/publish-active-185.test.ts`, `tests/unit/point-in-time-cron-flag-95.test.ts`,
+ *   `tests/unit/january-publish-hold-607.test.ts`.
  */
 
 import { NextResponse } from "next/server";
 import { invalidateRankingsCache } from "@/lib/cache/invalidation.service";
 import { loggers } from "@/lib/logger";
 import { publishActiveRankings } from "@/lib/rankings/publish-active";
+import { HELD_PERIOD } from "@/lib/rankings/publish-hold";
 import {
   freshnessModeFromEnv,
   RankingGenerationInProgressError,
@@ -119,6 +122,19 @@ export async function GET(request: Request) {
       return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 });
     }
 
+    // #95: the rule reads the period this run publishes and passes that same period on, so they cannot differ.
+    const period = toPeriod(new Date());
+
+    // #607: a held period is refused until `HELD_PERIOD` is null again. Not a failure, so
+    // no alert; 423 because publish-rankings.yml reads 409 as "in progress" and 200 as published.
+    if (period === HELD_PERIOD) {
+      loggers.api.warn("Cron: Ranking publish is on hold for this period; nothing was written", { period });
+      return NextResponse.json(
+        { success: false, held: true, error: "Ranking publish is on hold for this period", period },
+        { status: 423 }
+      );
+    }
+
     loggers.api.info("Cron: Starting ranking regeneration", {
       triggerDate: new Date().toISOString(),
     });
@@ -127,11 +143,11 @@ export async function GET(request: Request) {
     // #185: per-list boards under the active profile set; never the combined layout.
     // #95 step 7: the route owns the env read; unset passes no mode, so the service default runs.
     const metricsFreshness = freshnessModeFromEnv(process.env["RANKINGS_REQUIRE_FRESH_METRICS"]);
-    // #95: the rule reads the period this run publishes and passes that same period on, so they cannot differ.
-    const period = toPeriod(new Date());
     const usePointInTimeMetrics = period >= POINT_IN_TIME_FROM_PERIOD;
     const result = await publishActiveRankings({
-      ...(usePointInTimeMetrics ? { period, usePointInTimeMetrics } : {}),
+      // #607: always the period the hold checked; the service must not read the clock again.
+      period,
+      ...(usePointInTimeMetrics ? { usePointInTimeMetrics } : {}),
       ...(metricsFreshness ? { metricsFreshness } : {}),
     });
 

@@ -19,6 +19,8 @@ const publish = vi.hoisted(() => ({ impl: async (): Promise<unknown> => ({}) }))
 const nextCache = vi.hoisted(() => ({ revalidatePath: vi.fn(), revalidateTag: vi.fn() }));
 
 vi.mock("next/cache", () => nextCache);
+// #607: this file runs on the real clock, so the January 2027 hold must not reach it.
+vi.mock("../../lib/rankings/publish-hold", () => ({ HELD_PERIOD: null }));
 vi.mock("../../lib/db/connection", () => ({ getDb: () => db.client }));
 vi.mock("../../lib/db/repositories/tools.repository", () => ({
   ToolsRepository: class {

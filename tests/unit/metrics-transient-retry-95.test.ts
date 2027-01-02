@@ -7,7 +7,8 @@
  *   `adapter.init()` with "GitHub token verification failed" and no status code.
  * What: drives the real pypi and github adapters through `runMetricsShard()` with `fetch`
  *   stubbed (the only mock) and an in-memory store. PyPI: 429/5xx/timeout are retried up
- *   to 3 attempts with 500 ms, 1000 ms backoff; `Retry-After` is honoured up to 5 s; a 404
+ *   to 3 attempts with 500 ms, 1000 ms backoff; `Retry-After` is honoured up to 60 s (#612: above
+ *   that, no early retry); a 404
  *   and other 4xx are not retried; a retry that the shard deadline cuts short is
  *   `skipped_timeout`, never recorded. GitHub: a non-2xx `/rate_limit` puts the status and
  *   the rate-limit headers in the log and the ledger `error`; a thrown fetch puts the
@@ -30,7 +31,8 @@ import {
 
 const DAY = Date.UTC(2026, 11, 2, 1, 30, 0);
 const MAX_ATTEMPTS = 3;
-const RETRY_AFTER_CAP_MS = 5_000;
+// #612: raised from 5 s; a longer Retry-After is no longer cut short.
+const RETRY_AFTER_CAP_MS = 60_000;
 const FAKE_TOKEN = "fake-test-token-not-a-secret-95";
 
 /** Aider maps to the known package aider-chat, so each test is one package + one stats call. */
@@ -175,8 +177,17 @@ describe("#95 pypi retries a transient failure with backoff", () => {
     expect((await settle(outcome)).result.counts.recorded).toBe(1);
   });
 
-  it("Retry-After above the cap waits the 5 s cap, not 120 s", async () => {
+  // #612: the cap cut a longer Retry-After short and retried before the server allowed it.
+  it("Retry-After above the 60 s cap is not retried early: one call, the tool is failed with its 429", async () => {
     const urls = stubPyPI((n) => (n === 0 ? status(429, { "retry-after": "120" }) : json(PACKAGE)));
+    const { result } = await settle(run("pypi", [AIDER]).outcome);
+    expect(pypiCalls(urls)).toBe(1);
+    expect(result.counts).toMatchObject({ recorded: 0, failed: 1 });
+    expect(result.error).toContain("HTTP 429=1");
+  });
+
+  it("Retry-After at the 60 s cap is waited out in full, no less", async () => {
+    const urls = stubPyPI((n) => (n === 0 ? status(429, { "retry-after": String(RETRY_AFTER_CAP_MS / 1000) }) : json(PACKAGE)));
     const { outcome } = run("pypi", [AIDER]);
     await vi.advanceTimersByTimeAsync(RETRY_AFTER_CAP_MS - 100);
     expect(pypiCalls(urls)).toBe(1);

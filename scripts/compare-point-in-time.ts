@@ -31,6 +31,7 @@
 
 import { readFileSync, writeFileSync } from "node:fs";
 
+import { type PackageAllowList, parsePackageAllowList } from "../lib/metrics-collectors/package-allowlist";
 import type { DbRow } from "../lib/ranking-compare-db-source";
 import { redact } from "../lib/ranking-snapshot-diff";
 import {
@@ -65,7 +66,9 @@ class CompareError extends Error {}
 export interface CompareFixture {
   tools: DbRow[];
   currentRankings?: Record<string, { period: string; data: unknown }>;
-  history?: Array<{ tool_id: string; period: string; collected_date: string; metrics: Record<string, unknown> }>;
+  history?: Array<{ tool_id: string; tool_slug?: string; period: string; collected_date: string; metrics: Record<string, unknown> }>;
+  /** #610: a `package-allowlist.json`-shaped list for the fixture tools; the checked-in list when absent. */
+  packageAllowList?: unknown;
   ledger?: Array<Record<string, unknown> & { collected_date: string; collector: string }>;
 }
 
@@ -177,14 +180,18 @@ export async function executeCompare(deps: CompareDeps): Promise<{ exitCode: num
     const perTool = deps.argv.includes("--per-tool");
 
     let driver: ReadOnlyTransactionDriver;
+    let packageAllowList: PackageAllowList | undefined;
     if (fixtures) {
-      driver = fixtureDriver(JSON.parse((deps.readFile ?? ((p) => readFileSync(p, "utf8")))(fixtures)) as CompareFixture);
+      const fixture = JSON.parse((deps.readFile ?? ((p) => readFileSync(p, "utf8")))(fixtures)) as CompareFixture;
+      driver = fixtureDriver(fixture);
+      // #610: fixture tools are not real tools; the fixture approves its own packages.
+      if (fixture.packageAllowList !== undefined) packageAllowList = parsePackageAllowList(fixture.packageAllowList);
     } else {
       if (!deps.connectionString) throw new CompareError("the database connection variable is not set");
       driver = (deps.connect ?? neonTransactionDriver)(deps.connectionString);
     }
     // #95: one port for every period and both runs; every read is a verified READ ONLY transaction.
-    const persistence = createReadOnlyComparePersistence(verifiedReadOnlyRunner(driver));
+    const persistence = createReadOnlyComparePersistence(verifiedReadOnlyRunner(driver), { packageAllowList });
     const scoring = await (deps.resolveScoring ?? activeScoring)();
 
     const results: PeriodCompareResult[] = [];

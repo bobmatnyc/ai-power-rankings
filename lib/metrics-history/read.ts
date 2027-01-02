@@ -6,6 +6,7 @@
  * What: two SELECTs on `tool_metrics_history`, both bounded by `period <= $period`
  *   (`YYYY-MM` sorts as text). Rows whose tool was deleted (`tool_id` null) are skipped.
  *   #536: one SELECT of the period's `metrics_collection_runs` rows for the per-shard check.
+ *   #610: the rows carry `tool_slug`, which the fold checks against the package allow-list.
  *   Errors propagate to the caller; nothing here catches.
  * Test: `tests/unit/point-in-time-metrics-95.test.ts` (rendered SQL), `tests/unit/shard-freshness-536.test.ts`
  */
@@ -24,6 +25,8 @@ export async function selectMetricsHistoryRows(db: AnyPgDatabase, period: string
   const rows = await db
     .select({
       toolId: toolMetricsHistory.toolId,
+      // #610: the allow-list is keyed by slug.
+      toolSlug: toolMetricsHistory.toolSlug,
       collectedDate: toolMetricsHistory.collectedDate,
       metrics: toolMetricsHistory.metrics,
     })
@@ -31,6 +34,7 @@ export async function selectMetricsHistoryRows(db: AnyPgDatabase, period: string
     .where(and(lte(toolMetricsHistory.period, period), isNotNull(toolMetricsHistory.toolId)));
   return rows.map((row) => ({
     toolId: row.toolId as string,
+    toolSlug: row.toolSlug,
     collectedDate: row.collectedDate,
     metrics: (row.metrics ?? {}) as Record<string, unknown>,
   }));

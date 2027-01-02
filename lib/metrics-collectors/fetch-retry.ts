@@ -7,12 +7,14 @@
  * What: `fetchWithRetry` makes up to `RETRY_MAX_ATTEMPTS` attempts, each with the usual
  *   per-fetch timeout joined to the caller's signal. It retries a thrown fetch (timeout,
  *   network error), HTTP 429 and 5xx; it returns any other response (2xx, 404, other 4xx)
- *   at once. The wait before a retry is `Retry-After` when the response gives one, else
- *   500 ms then 1000 ms, and never more than `RETRY_AFTER_CAP_MS`. The wait ends when the
- *   caller's signal aborts (the shard deadline); an aborted signal stops the retries and
- *   throws, so a retry never starts after the deadline. When the attempts run out it
- *   returns the last transient response or rethrows the last fetch error.
- * Test: `tests/unit/metrics-transient-retry-95.test.ts`
+ *   at once. The wait ends when the caller's signal aborts (the shard deadline); an aborted
+ *   signal stops the retries and throws, so a retry never starts after the deadline. When the
+ *   attempts run out it returns the last transient response or rethrows the last fetch error.
+ *   #612: the wait before a retry is the backoff (500 ms then 1000 ms; a caller can ask for a
+ *   longer one after a 429) or the `Retry-After` the response gives, whichever is longer, so a
+ *   retry never comes sooner than the server asked. A `Retry-After` above `RETRY_AFTER_CAP_MS`
+ *   is not waited out and not retried early: the response is returned at once.
+ * Test: `tests/unit/metrics-transient-retry-95.test.ts`, `tests/unit/pypi-rate-limit-612.test.ts`
  */
 
 import { abortableSleep, fetchSignal } from "./fetch-signal";
@@ -21,8 +23,17 @@ import { abortableSleep, fetchSignal } from "./fetch-signal";
 export const RETRY_MAX_ATTEMPTS = 3;
 /** #95: backoff before retry n (1-based) is BASE * 2^(n-1): 500 ms, 1000 ms. */
 export const RETRY_BASE_DELAY_MS = 500;
-/** #95: the longest wait before one retry, `Retry-After` included. */
-export const RETRY_AFTER_CAP_MS = 5_000;
+/**
+ * #612: the longest `Retry-After` waited out before one retry. 60 s fits one wait inside the
+ * 270 s shard deadline with the shard's other tools; the deadline still ends any wait.
+ */
+export const RETRY_AFTER_CAP_MS = 60_000;
+
+/** #612: per-caller retry policy. */
+export interface RetryPolicy {
+  /** Backoff base after an HTTP 429, when longer than `RETRY_BASE_DELAY_MS`; retry n waits BASE * 2^(n-1). */
+  rateLimitBaseDelayMs?: number;
+}
 
 /** #95: statuses worth another attempt. A 404 and every other 4xx are answers, not blips. */
 export function isTransientStatus(status: number): boolean {
@@ -50,7 +61,8 @@ export async function fetchWithRetry(
   url: string,
   signal?: AbortSignal,
   init?: Omit<RequestInit, "signal">,
-  retryStatus: (status: number) => boolean = isTransientStatus
+  retryStatus: (status: number) => boolean = isTransientStatus,
+  policy: RetryPolicy = {}
 ): Promise<Response> {
   for (let attempt = 1; ; attempt++) {
     let waitMs: number;
@@ -58,7 +70,15 @@ export async function fetchWithRetry(
     try {
       const response = await fetch(url, { ...init, signal: fetchSignal(signal) });
       if (!retryStatus(response.status) || attempt >= RETRY_MAX_ATTEMPTS) return response;
-      waitMs = retryAfterMs(response.headers.get("retry-after")) ?? RETRY_BASE_DELAY_MS * 2 ** (attempt - 1);
+      const asked = retryAfterMs(response.headers.get("retry-after"));
+      // #612: a server that asks for more than the cap gets no early retry; the caller fails the request.
+      if (asked !== null && asked > RETRY_AFTER_CAP_MS) {
+        console.log(`   Not retrying ${url}: HTTP ${response.status} asks to wait ${asked} ms, over the ${RETRY_AFTER_CAP_MS} ms cap`);
+        return response;
+      }
+      const base = response.status === 429 ? Math.max(RETRY_BASE_DELAY_MS, policy.rateLimitBaseDelayMs ?? 0) : RETRY_BASE_DELAY_MS;
+      // #612: never sooner than the server asked; a Retry-After of 0 or 1 s no longer shortens the backoff.
+      waitMs = Math.max(asked ?? 0, base * 2 ** (attempt - 1));
       reason = `HTTP ${response.status}`;
       // Release the unread body so the connection is reusable.
       await response.body?.cancel().catch(() => {});
@@ -69,7 +89,6 @@ export async function fetchWithRetry(
       // #95: the class only; a github error message could echo the request's token.
       reason = error instanceof Error ? error.name : "a non-Error throw";
     }
-    waitMs = Math.min(waitMs, RETRY_AFTER_CAP_MS);
     console.log(`   Retrying ${url} in ${waitMs} ms (attempt ${attempt + 1}/${RETRY_MAX_ATTEMPTS}) after ${reason}`);
     if (signal?.aborted) throw abortError(signal);
     await abortableSleep(waitMs, signal);

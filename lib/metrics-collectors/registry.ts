@@ -14,12 +14,15 @@
  *   request failed is named in `missing` and the rest of the row is kept.
  *   #95: the GitHub adapter reads its token from `METRICS_GITHUB_TOKEN` and records
  *   a 404 on the repo call as `not_found`.
+ *   #610: the npm and vscode adapters collect only the package `package-allowlist.json`
+ *   approves; a tool with none is `not_found` with no request.
  * Test: `tests/unit/metrics-collect-route-95.test.ts`, `tests/unit/metrics-github-token-shards-95.test.ts`
  */
 
 import { abortableSleep, type CollectorOptions } from "./fetch-signal";
 import { GitHubMetricsCollector, GitHubRepoNotFoundError } from "./github";
 import { NpmMetricsCollector } from "./npm";
+import type { PackageAllowList } from "./package-allowlist";
 import { PyPIMetricsCollector } from "./pypi";
 import { VSCodeMarketplaceCollector } from "./vscode";
 
@@ -84,6 +87,8 @@ export interface CollectorAdapter {
 
 export interface AdapterOptions extends CollectorOptions {
   env: Record<string, string | undefined>;
+  /** #610: the npm and VS Code approvals; the checked-in list when absent. */
+  allowList?: PackageAllowList;
 }
 
 function asRecord(value: unknown): Record<string, unknown> {
@@ -95,11 +100,13 @@ export function createCollectorAdapter(part: CollectorPart, options: AdapterOpti
   const signal = options.signal;
   switch (part) {
     case "npm": {
-      const collector = new NpmMetricsCollector({ signal });
+      const collector = new NpmMetricsCollector({ signal, allowList: options.allowList });
       return {
         init: async () => {},
         collect: async (tool) => {
-          const found = await collector.findPackageForTool(tool.name, tool.slug, tool.data);
+          // #610: no approved package: decided without a request, so no pause either.
+          if (collector.listedPackage(tool.slug) === null) return { kind: "not_found", noRequest: true };
+          const found = await collector.findPackageForTool(tool.name, tool.slug);
           if (!found) return { kind: "not_found" };
           const metrics = asRecord(found);
           // #95: the collector leaves out a figure it could not read; name it to the shard.
@@ -120,11 +127,13 @@ export function createCollectorAdapter(part: CollectorPart, options: AdapterOpti
       };
     }
     case "vscode": {
-      const collector = new VSCodeMarketplaceCollector({ signal });
+      const collector = new VSCodeMarketplaceCollector({ signal, allowList: options.allowList });
       return {
         init: async () => {},
         collect: async (tool) => {
-          const metrics = await collector.findExtensionForTool(tool.name, tool.slug, tool.data);
+          // #610: no approved extension: decided without a request, so no pause either.
+          if (collector.listedExtension(tool.slug) === null) return { kind: "not_found", noRequest: true };
+          const metrics = await collector.findExtensionForTool(tool.name, tool.slug);
           return metrics ? { kind: "found", metrics: asRecord(metrics) } : { kind: "not_found" };
         },
         pause: (s) => abortableSleep(2000, s),

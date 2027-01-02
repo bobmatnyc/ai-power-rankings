@@ -1,19 +1,24 @@
 /**
  * npm registry and downloads API collector, moved from scripts/collect-npm-metrics.ts (#95).
  *
- * Why: the CLI and the collect-metrics cron route share one class, so both use
- *   the same matching heuristics.
+ * Why: the CLI and the collect-metrics cron route share one class, so both collect
+ *   the same package.
  * What: see scripts/collect-npm-metrics.ts for the CLI that drives it.
  *   #95: a failed registry lookup or search throws, so it is never read as "no package".
  *   A failed downloads request leaves that figure out of the metrics, never 0; the other
  *   values are kept. Requests retry a timeout, network error, 429 or 5xx (fetch-retry.ts);
  *   the last-week request does not.
  *   Downloads are fetched only for the package that is returned.
- * Test: `tests/unit/metrics-collectors-95.test.ts`, `tests/unit/metrics-failed-not-zero-95.test.ts`
+ *   #610: the package is the one `package-allowlist.json` approves for the tool; a tool with
+ *   "none" or no entry gets no value. The known-package map, the data fields, the guessed
+ *   names and the search no longer pick a package.
+ * Test: `tests/unit/metrics-collectors-95.test.ts`, `tests/unit/metrics-failed-not-zero-95.test.ts`,
+ *   `tests/unit/package-allowlist-610.test.ts`
  */
 
 import { fetchWithRetry } from "./fetch-retry";
 import { type CollectorOptions, fetchSignal } from "./fetch-signal";
+import { listedPackage, type PackageAllowList, PACKAGE_ALLOWLIST } from "./package-allowlist";
 
 /** #95: the names npm can hold; for any other name a 400, 405 or 422 also means "no such package". */
 const NPM_NAME = /^(?:@[a-z0-9~-][a-z0-9._~-]*\/)?[a-z0-9~-][a-z0-9._~-]*$/i;
@@ -58,21 +63,13 @@ export class NpmMetricsCollector {
   // #95: the caller's signal (the cron run deadline) joins every fetch's timeout.
   private signal: AbortSignal | undefined;
 
-  constructor(options: CollectorOptions = {}) {
-    this.signal = options.signal;
-  }
+  // #610: the approved package per tool; tests pass their own.
+  private allowList: PackageAllowList;
 
-  // Manual mapping for well-known packages
-  private knownPackages: Record<string, string | null> = {
-    "continue-dev": "@continuedev/continue",
-    continue: "@continuedev/continue",
-    aider: "aider-chat",
-    "openai-cli": "openai",
-    "anthropic-cli": "@anthropic-ai/sdk",
-    "github-copilot-cli": "@githubnext/github-copilot-cli",
-    cursor: null, // No npm package
-    windsurf: null, // No npm package
-  };
+  constructor(options: CollectorOptions & { allowList?: PackageAllowList } = {}) {
+    this.signal = options.signal;
+    this.allowList = options.allowList ?? PACKAGE_ALLOWLIST;
+  }
 
   /**
    * Get package information from npm registry.
@@ -145,13 +142,9 @@ export class NpmMetricsCollector {
 
   /**
    * Collect all metrics for an npm package; null when npm has no such package.
-   * #95: with `match`, a package that fails `validatePackageMatch` is null too, before its
-   * downloads are requested. Throws when the registry lookup fails.
+   * Throws when the registry lookup fails (#95).
    */
-  async collectMetrics(
-    packageName: string,
-    match?: { toolName: string; toolSlug: string }
-  ): Promise<NpmMetrics | null> {
+  async collectMetrics(packageName: string): Promise<NpmMetrics | null> {
     console.log(`   Fetching package info...`);
     const packageInfo = await this.getPackageInfo(packageName);
 
@@ -187,7 +180,6 @@ export class NpmMetricsCollector {
       last_publish: packageInfo.lastPublish,
       collected_at: new Date().toISOString(),
     };
-    if (match && !this.validatePackageMatch(match.toolName, match.toolSlug, metrics)) return null;
 
     console.log(`   Fetching download stats...`);
     // #95: a figure that was not read is left out, never stored as 0.
@@ -212,123 +204,29 @@ export class NpmMetricsCollector {
     return data.objects.map((obj: any) => obj.package.name);
   }
 
-  /**
-   * Try to find npm package for a tool. #95: throws when a registry request fails.
-   */
-  async findPackageForTool(
-    toolName: string,
-    toolSlug: string,
-    toolData: any
-  ): Promise<NpmMetrics | null> {
-    // Strategy 0: Check manual mapping first
-    const knownPackage =
-      this.knownPackages[toolSlug.toLowerCase()] ||
-      this.knownPackages[toolName.toLowerCase()];
-
-    if (knownPackage === null) {
-      console.log(`   ℹ️  Tool is known to not have an npm package`);
-      return null;
-    }
-
-    if (knownPackage) {
-      console.log(`   Using known package: ${knownPackage}`);
-      return await this.collectMetrics(knownPackage);
-    }
-
-    // Strategy 1: Check if package name is in tool data
-    const possibleFields = ["npm_package", "package_name", "npm", "package"];
-
-    for (const field of possibleFields) {
-      const packageName = toolData[field] || (toolData.info && toolData.info[field]) || null;
-      if (packageName && typeof packageName === "string") {
-        console.log(`   Found package in data: ${packageName}`);
-        const metrics = await this.collectMetrics(packageName);
-        if (metrics) return metrics;
-      }
-    }
-
-    // Strategy 2: Try common patterns
-    const patterns = [
-      toolSlug.toLowerCase(),
-      `@${toolSlug.toLowerCase()}/${toolSlug.toLowerCase()}`,
-      toolName.toLowerCase().replace(/\s+/g, "-"),
-      toolName.toLowerCase().replace(/\s+/g, ""),
-    ];
-
-    for (const pattern of patterns) {
-      console.log(`   Trying package: ${pattern}`);
-      // Validated as related to the tool before its downloads are fetched (#95).
-      const metrics = await this.collectMetrics(pattern, { toolName, toolSlug });
-      if (metrics) return metrics;
-      await new Promise((resolve) => setTimeout(resolve, 300));
-    }
-
-    // Strategy 3: Search npm
-    console.log(`   Searching npm registry: ${toolName}`);
-    const searchResults = await this.searchPackages(toolName);
-
-    if (searchResults.length > 0) {
-      // Try first few results
-      for (const packageName of searchResults.slice(0, 3)) {
-        const metrics = await this.collectMetrics(packageName, { toolName, toolSlug });
-        if (metrics) {
-          console.log(`   Found via search: ${packageName}`);
-          return metrics;
-        }
-        await new Promise((resolve) => setTimeout(resolve, 300));
-      }
-    }
-
-    return null;
+  /** #610: the approved package for `toolSlug`, or null ("none", or no entry). */
+  listedPackage(toolSlug: string): string | null {
+    return listedPackage(toolSlug, "npm", this.allowList);
   }
 
   /**
-   * Validate that package is likely related to the tool
+   * The metrics of the tool's approved package (#610); null when the allow-list names none
+   * (no request is made) or npm has no such package. No search and no guessed name.
+   * #95: throws when a registry request fails.
    */
-  private validatePackageMatch(
-    toolName: string,
-    toolSlug: string,
-    metrics: NpmMetrics
-  ): boolean {
-    const toolNameLower = toolName.toLowerCase();
-    const toolSlugLower = toolSlug.toLowerCase();
-    const packageNameLower = metrics.package_name.toLowerCase();
-    const descLower = metrics.description.toLowerCase();
-
-    // Check if tool name/slug appears in package name or description
-    const toolWords = toolNameLower.split(/\s+/).filter((w) => w.length > 2);
-
-    const hasNameMatch =
-      packageNameLower.includes(toolSlugLower) ||
-      packageNameLower.includes(toolNameLower) ||
-      toolWords.some((word) => packageNameLower.includes(word));
-
-    const hasDescMatch =
-      descLower.includes(toolNameLower) ||
-      toolWords.some((word) => descLower.includes(word));
-
-    // Check if it's AI/coding related
-    const aiCodingKeywords = [
-      "ai",
-      "code",
-      "coding",
-      "assistant",
-      "copilot",
-      "completion",
-      "intelligence",
-      "autocomplete",
-      "suggest",
-      "chat",
-      "agent",
-      "cli",
-      "sdk",
-    ];
-
-    const hasAICodingKeyword = aiCodingKeywords.some(
-      (keyword) => packageNameLower.includes(keyword) || descLower.includes(keyword)
-    );
-
-    return (hasNameMatch || hasDescMatch) && hasAICodingKeyword;
+  async findPackageForTool(_toolName: string, toolSlug: string): Promise<NpmMetrics | null> {
+    const listed = this.listedPackage(toolSlug);
+    if (listed === null) {
+      console.log(`   ℹ️  No approved npm package for ${toolSlug}`);
+      return null;
+    }
+    console.log(`   Using approved package: ${listed}`);
+    const metrics = await this.collectMetrics(listed);
+    // #610: a registry document for another name (a redirect or rename) is not the approved package.
+    if (metrics && metrics.package_name !== listed) {
+      throw new Error(`npm registry returned ${metrics.package_name} for approved package ${listed}`);
+    }
+    return metrics;
   }
 
   /**

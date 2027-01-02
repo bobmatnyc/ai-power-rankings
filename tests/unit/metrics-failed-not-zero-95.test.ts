@@ -7,11 +7,14 @@
  * What: drives the real npm, vscode, pypi and github adapters through `runMetricsShard()` with
  *   `fetch` stubbed (the only mock), a fake clock and an in-memory store; then folds the stored
  *   rows and publishes through `regenerateRankings()` to show which figure scoring uses.
+ *   #610: collectors use only the package the allow-list approves, so the search and guessed-name
+ *   arms now prove that an unlisted tool sends no request; fixtures name listed packages.
  * Test: `npx vitest run tests/unit/metrics-failed-not-zero-95.test.ts`. No network, no database.
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type CollectorPart, type CollectorTool, createCollectorAdapter } from "../../lib/metrics-collectors/registry";
+import { type PackageAllowList, parsePackageAllowList } from "../../lib/metrics-collectors/package-allowlist";
 import { type HistoryRow, type MetricsHistoryStore, runMetricsShard, type ShardResult } from "../../lib/metrics-history/collect-shard";
 import { assessLedgerShards, assessMetricsFreshness, foldHistoryRows, type MetricsHistoryRow } from "../../lib/metrics-history/point-in-time";
 import { type RankingEntry, type RankingSourceTool, regenerateRankings } from "../../lib/services/ranking-generation.service";
@@ -52,12 +55,12 @@ const FAILURES: Array<[string, Reply]> = [
 const tool = (slug: string, name = slug, data: unknown = {}): CollectorTool => ({ id: `id-${slug}`, slug, name, data });
 
 /** Runs one shard on the fake clock until it settles. */
-async function run(part: CollectorPart, tools: CollectorTool[], env: Record<string, string> = {}) {
+async function run(part: CollectorPart, tools: CollectorTool[], env: Record<string, string> = {}, allowList?: PackageAllowList) {
   const store = new MemoryStore(tools);
   let done = false;
   const outcome = runMetricsShard(
     { part, shard: 0, of: 1 },
-    { store, createAdapter: (signal) => createCollectorAdapter(part, { signal, env }) }
+    { store, createAdapter: (signal) => createCollectorAdapter(part, { signal, env, allowList }) }
   ).finally(() => {
     done = true;
   });
@@ -104,6 +107,10 @@ function npmRoute(name: string, over: { month?: Reply; week?: Reply; doc?: Reply
 }
 
 const npmLeaves = (store: MemoryStore) => store.rows[0]?.metrics["npm"] ?? {};
+
+/** #610: an allow-list approving npm package `slug` for each slug. */
+const npmAllowList = (slugs: string[]): PackageAllowList =>
+  parsePackageAllowList({ tools: Object.fromEntries(slugs.map((slug) => [slug, { npm: { package: slug }, vscode: { package: "none" } }])) });
 
 beforeEach(() => {
   vi.useFakeTimers({ now: DAY });
@@ -181,10 +188,13 @@ describe("#95 npm: a failed lookup is never not_found", () => {
     expect(store.rows).toHaveLength(0);
   });
 
-  it.each(FAILURES)("search %s: the tool is failed, not not_found", async (_name, search) => {
-    stub(npmRoute("none", { search }));
-    const { result } = await run("npm", [tool("greptile")]);
-    expect(result.counts).toMatchObject({ recorded: 0, not_found: 0, failed: 1 });
+  // #610: the search no longer picks a package; a tool without an approved one sends no request.
+  it.each(FAILURES)("search %s is never reached: an unlisted tool is not_found with no request", async (_name, search) => {
+    const urls = stub(npmRoute("none", { search }));
+    const { result, store } = await run("npm", [tool("unlisted-tool")]);
+    expect(result.counts).toMatchObject({ recorded: 0, not_found: 1, failed: 0 });
+    expect(urls).toHaveLength(0);
+    expect(store.rows).toHaveLength(0);
   });
 
   it("every lookup 404 and an empty search is a real not_found, shard ok", async () => {
@@ -199,18 +209,20 @@ describe("#95 npm: a failed lookup is never not_found", () => {
     expect(result.counts).toMatchObject({ not_found: 1, failed: 0 });
   });
 
-  it("a 405 for a guessed name npm cannot hold does not fail the tool; a later match is recorded", async () => {
-    stub((url) =>
+  // #610: guessed names and search hits are gone; only the approved package is recorded.
+  it("a guessed name or a search hit is never recorded for a tool without an approved package", async () => {
+    const urls = stub((url) =>
       isSearch(url) ? json({ objects: [{ package: { name: "proto-ai" } }] }) : url.includes("(") ? json({}, 405) : npmRoute("proto-ai")(url)
     );
     const { result, store } = await run("npm", [tool("mcp-x", "Proto (MCP)")]);
-    expect(result).toMatchObject({ status: "ok", counts: { recorded: 1, failed: 0 } });
-    expect(npmLeaves(store)["package_name"]?.value).toBe("proto-ai");
+    expect(result).toMatchObject({ status: "ok", counts: { recorded: 0, not_found: 1, failed: 0 } });
+    expect(urls).toHaveLength(0);
+    expect(store.rows).toHaveLength(0);
   });
 
   it("one failed tool leaves the other tools of the shard recorded: partial, not failed", async () => {
     stub((url) => (url.includes("broken") ? json({}, 503) : npmRoute("greptile")(url)));
-    const { result, store } = await run("npm", [tool("broken"), tool("greptile")]);
+    const { result, store } = await run("npm", [tool("broken"), tool("greptile")], {}, npmAllowList(["broken", "greptile"]));
     expect(result).toMatchObject({ status: "partial", counts: { attempted: 2, recorded: 1, failed: 1 } });
     expect(store.rows.map((r) => r.toolSlug)).toEqual(["greptile"]);
   });
@@ -233,8 +245,9 @@ describe("#95 npm: bounded retry inside the shard deadline", () => {
   });
 
   it("asks for downloads only for the package it returns, and reads the registry document once", async () => {
-    const urls = stub((url) => (url.endsWith("/greptile") && !isMonth(url) && !isWeek(url) ? npmDoc("greptile", "a fish") : npmRoute("none")(url)));
-    await run("npm", [tool("greptile", "Zq")]);
+    // #610: a tool with no approved package asks for nothing, downloads included.
+    const urls = stub((url) => (url.endsWith("/zq") && !isMonth(url) && !isWeek(url) ? npmDoc("zq", "a fish") : npmRoute("none")(url)));
+    await run("npm", [tool("zq", "Zq")]);
     expect(urls.filter((u) => isMonth(u) || isWeek(u))).toHaveLength(0);
     const matched = stub(npmRoute("greptile"));
     await run("npm", [tool("greptile")]);
@@ -259,7 +272,8 @@ describe("#95 npm: bounded retry inside the shard deadline", () => {
       return name.startsWith("agent-") ? npmDoc(name) : json({}, 404);
     });
     const tools = Array.from({ length: 56 }, (_, i) => tool(i < 40 ? `agent-${i}` : `none-${i}`));
-    const { result, store } = await run("npm", tools);
+    // #610: each tool's approved package is its slug; the 16 `none-` packages do not exist.
+    const { result, store } = await run("npm", tools, {}, npmAllowList(tools.map((t) => t.slug)));
     expect(result.counts.skipped_timeout).toBe(0);
     expect(limited / calls).toBeCloseTo(0.27, 1);
     expect(result.counts).toMatchObject({ attempted: 56, recorded: 40, not_found: 16, failed: 0 });
@@ -270,7 +284,8 @@ describe("#95 npm: bounded retry inside the shard deadline", () => {
 
   it("56 tools with every downloads call 429 and Retry-After 60 still end at the 270 s deadline, with no 0 stored", async () => {
     stub((url) => (isMonth(url) || isWeek(url) ? json({}, 429, { "retry-after": "60" }) : npmDoc(url.split("/").pop()!)));
-    const { result, store } = await run("npm", Array.from({ length: 56 }, (_, i) => tool(`agent-${i}`)));
+    const slugs = Array.from({ length: 56 }, (_, i) => `agent-${i}`);
+    const { result, store } = await run("npm", slugs.map((slug) => tool(slug)), {}, npmAllowList(slugs));
     expect(result.finishedAt.getTime() - result.startedAt.getTime()).toBeLessThanOrEqual(271_000);
     expect(result.status).toBe("partial");
     expect(result.counts.skipped_timeout).toBeGreaterThan(0);
@@ -296,10 +311,13 @@ describe("#95 vscode: a failed query is never not_found or 0 installs", () => {
     expect(store.rows).toHaveLength(0);
   });
 
-  it.each(FAILURES)("search %s: the tool is failed", async (_name, reply) => {
-    stub(() => reply());
-    const { result } = await run("vscode", [tool("unmapped")]);
-    expect(result.counts).toMatchObject({ recorded: 0, not_found: 0, failed: 1 });
+  // #610: the search no longer picks an extension; a tool without an approved one sends no request.
+  it.each(FAILURES)("search %s is never reached: an unlisted tool is not_found with no request", async (_name, reply) => {
+    const urls = stub(() => reply());
+    const { result, store } = await run("vscode", [tool("unmapped")]);
+    expect(result.counts).toMatchObject({ recorded: 0, not_found: 1, failed: 0 });
+    expect(urls).toHaveLength(0);
+    expect(store.rows).toHaveLength(0);
   });
 
   it("a 503 then 200 is recorded, with the query body sent again", async () => {
@@ -370,8 +388,10 @@ describe("#95 pypi and github: an incomplete body is a failure, never 0 or not_f
 describe("#95 the publish scores a failed npm figure from the older good value", () => {
   const PERIOD = "2027-01";
   const leaf = (value: unknown) => ({ value, source: "npm-registry", as_of: "2026-12-06T04:20:00Z" });
+  // #610: rows carry the slug and the approved package name, as the collector writes them.
   const OLDER: MetricsHistoryRow = {
     toolId: "id-greptile",
+    toolSlug: "greptile",
     collectedDate: "2026-12-06",
     metrics: { npm: { package_name: leaf("greptile"), downloads_last_month: leaf(9_000_000), downloads_last_week: leaf(7) } },
   };
@@ -383,7 +403,7 @@ describe("#95 the publish scores a failed npm figure from the older good value",
       slug: "greptile",
       category: "code-review",
       status: "active",
-      data: { metrics: liveNpm === undefined ? {} : { npm: { downloads_last_month: liveNpm } } },
+      data: { metrics: liveNpm === undefined ? {} : { npm: { package_name: "greptile", downloads_last_month: liveNpm } } },
     };
     let saved: RankingEntry[] = [];
     await regenerateRankings({
@@ -408,7 +428,7 @@ describe("#95 the publish scores a failed npm figure from the older good value",
     stub(npmRoute("greptile", { month: () => json({}, 429) }));
     const { store } = await run("npm", [tool("greptile")]);
     const row = store.rows[0]!;
-    const newest: MetricsHistoryRow = { toolId: row.toolId, collectedDate: row.collectedDate, metrics: row.metrics };
+    const newest: MetricsHistoryRow = { toolId: row.toolId, toolSlug: row.toolSlug, collectedDate: row.collectedDate, metrics: row.metrics };
 
     const folded = foldHistoryRows([OLDER, newest]).get("id-greptile")!;
     expect(folded.metrics["npm"]).toMatchObject({
@@ -421,28 +441,36 @@ describe("#95 the publish scores a failed npm figure from the older good value",
 
     const failed = await score([OLDER, newest]);
     const good = await score([OLDER]);
-    const zero = await score([{ ...OLDER, metrics: { npm: { downloads_last_month: leaf(0) } } }]);
+    const zero = await score([{ ...OLDER, metrics: { npm: { package_name: leaf("greptile"), downloads_last_month: leaf(0) } } }]);
     expect(failed.factor_scores["developerAdoption"]).toBe(good.factor_scores["developerAdoption"]);
     expect(failed.factor_scores["developerAdoption"]).toBeGreaterThan(zero.factor_scores["developerAdoption"]!);
   });
 
   it("a real 0 in the newest row is kept: the older value does not replace it", () => {
-    const newest = { ...OLDER, collectedDate: "2027-01-01", metrics: { npm: { downloads_last_month: leaf(0) } } };
+    const newest = { ...OLDER, collectedDate: "2027-01-01", metrics: { npm: { package_name: leaf("greptile"), downloads_last_month: leaf(0) } } };
     expect(foldHistoryRows([OLDER, newest]).get("id-greptile")!.metrics["npm"]!["downloads_last_month"]).toEqual(leaf(0));
   });
 
   it("the nearest older usable value is taken; a flagged one is passed over", () => {
-    const flagged = { ...OLDER, collectedDate: "2026-12-30", metrics: { npm: { downloads_last_month: { ...leaf("n/a"), flags: ["non_numeric"] } } } };
+    const flagged = {
+      ...OLDER,
+      collectedDate: "2026-12-30",
+      metrics: { npm: { package_name: leaf("greptile"), downloads_last_month: { ...leaf("n/a"), flags: ["non_numeric"] } } },
+    };
     const newest = { ...OLDER, collectedDate: "2027-01-01", metrics: { npm: { package_name: leaf("greptile") } } };
     expect(foldHistoryRows([flagged, newest, OLDER]).get("id-greptile")!.metrics["npm"]!["downloads_last_month"]).toEqual(leaf(9_000_000));
   });
 
   describe("npm zeros stored before 2027-01-01 (a failed request was stored as 0 then)", () => {
-    const zeroRow = (collectedDate: string): MetricsHistoryRow => ({ ...OLDER, collectedDate, metrics: { npm: { downloads_last_month: leaf(0) } } });
+    const zeroRow = (collectedDate: string): MetricsHistoryRow => ({
+      ...OLDER,
+      collectedDate,
+      metrics: { npm: { package_name: leaf("greptile"), downloads_last_month: leaf(0) } },
+    });
     const monthOf = (...rows: MetricsHistoryRow[]) => foldHistoryRows(rows).get("id-greptile")!.metrics["npm"]!["downloads_last_month"];
 
     it("a figure that failed on 01-01 passes over the 12-30 zero to the 12-06 value, and scores from it", async () => {
-      const newest = { ...OLDER, collectedDate: "2027-01-01", metrics: { npm: { current_version: leaf("1.0.0") } } };
+      const newest = { ...OLDER, collectedDate: "2027-01-01", metrics: { npm: { package_name: leaf("greptile"), current_version: leaf("1.0.0") } } };
       const rows = [OLDER, zeroRow("2026-12-30"), newest];
       expect(monthOf(...rows)).toEqual(leaf(9_000_000));
       expect((await score(rows)).factor_scores["developerAdoption"]).toBe((await score([OLDER])).factor_scores["developerAdoption"]);
@@ -462,7 +490,7 @@ describe("#95 the publish scores a failed npm figure from the older good value",
     it("a 0 collected from 2027-01-01 on is a real answer and is kept; the stored rows are not changed", () => {
       const old = zeroRow("2026-12-30");
       expect(monthOf(OLDER, old, zeroRow("2027-01-01"))).toEqual(leaf(0));
-      expect(old.metrics).toEqual({ npm: { downloads_last_month: leaf(0) } });
+      expect(old.metrics).toEqual({ npm: { package_name: leaf("greptile"), downloads_last_month: leaf(0) } });
     });
 
     it("an old 0 of another collector is kept: pypi already failed the tool on a failed request", () => {

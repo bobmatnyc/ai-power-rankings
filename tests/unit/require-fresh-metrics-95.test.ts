@@ -173,7 +173,7 @@ describe("GET /api/cron/regenerate-rankings with RANKINGS_REQUIRE_FRESH_METRICS 
     const body = await response.json();
 
     expect(response.status).toBe(200);
-    expect(publish.calls).toEqual([{}]);
+    expect(publish.calls).toEqual([{ period: "2026-11" }]);
     expect(body.metrics_freshness).toMatchObject({ mode: "flag", status: "not_applicable" });
   });
 
@@ -184,7 +184,7 @@ describe("GET /api/cron/regenerate-rankings with RANKINGS_REQUIRE_FRESH_METRICS 
     const body = await response.json();
 
     expect(response.status).toBe(200);
-    expect(publish.calls).toEqual([{ metricsFreshness: "require" }]);
+    expect(publish.calls).toEqual([{ period: "2026-11", metricsFreshness: "require" }]);
     expect(body.metrics_freshness).toMatchObject({ mode: "require", status: "not_applicable" });
     expect(webhookCalls()).toEqual([]);
   });
