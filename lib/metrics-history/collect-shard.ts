@@ -18,7 +18,11 @@
  *   #95: a found tool with a figure whose request failed (`missing`) is recorded without that
  *   figure and counted `flagged`, and `error` counts the figures. The shard ends `partial`
  *   unless every failed figure is in `UNSCORED_FIGURES`.
- * Test: `tests/unit/metrics-collect-shard-95.test.ts`, `tests/unit/metrics-failed-not-zero-95.test.ts`
+ *   #612: each failed tool is kept in `failures` (slug, HTTP status when the error names one, a
+ *   reason with token-shaped text removed) for the route's log and response; the ledger `error`
+ *   gets only the count per status, no tool name. `shardAnswersOk` is the route's 200 rule.
+ * Test: `tests/unit/metrics-collect-shard-95.test.ts`, `tests/unit/metrics-failed-not-zero-95.test.ts`,
+ *   `tests/unit/pypi-rate-limit-612.test.ts`
  */
 
 import {
@@ -62,6 +66,14 @@ export interface ShardCounts {
 
 export type ShardStatus = "ok" | "partial" | "failed";
 
+/** #612: one tool whose collect threw. Names the tool, so it goes to the log, never the ledger. */
+export interface ToolFailure {
+  slug: string;
+  /** The HTTP status the error message names, or null (timeout, network error, bad body). */
+  httpStatus: number | null;
+  reason: string;
+}
+
 export interface ShardResult {
   part: CollectorPart;
   shard: number;
@@ -71,6 +83,13 @@ export interface ShardResult {
   status: ShardStatus;
   counts: ShardCounts;
   error: string | null;
+  /** #612: every failed tool, in shard order. */
+  failures: ToolFailure[];
+  /**
+   * #612: the shard is `partial` only because some tools failed: every tool was reached, no
+   * scored figure is missing and the adapter ran in full.
+   */
+  toolFailuresOnly: boolean;
   startedAt: Date;
   finishedAt: Date;
 }
@@ -142,6 +161,28 @@ function message(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+/** #612: token-shaped text (GitHub tokens, a bearer value, a URL credential) never reaches a log. */
+const SECRET_SHAPES = /gh[pousr]_[A-Za-z0-9]{16,}|github_pat_[A-Za-z0-9_]{16,}|Bearer\s+\S+|\/\/[^/\s:@]+:[^/\s@]+@/g;
+
+/** #612: a failed tool for the log: its slug, the HTTP status its error names, and a short reason. */
+export function toolFailure(slug: string, error: unknown): ToolFailure {
+  const text = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
+  const reason = text.replace(SECRET_SHAPES, "[redacted]").slice(0, 200);
+  const status = /\b([45]\d\d)\b/.exec(reason);
+  return { slug, httpStatus: status ? Number(status[1]) : null, reason };
+}
+
+/**
+ * #612: whether the cron route answers 200. An `ok` shard does; a `partial` shard does when its
+ * only shortfall is failed tools and they do not outnumber the recorded ones, so one rate-limited
+ * tool does not fail the run, while a collector that fails most of its matches still answers 500.
+ * The ledger status is unchanged, so the freshness check still names the shard.
+ */
+export function shardAnswersOk(result: ShardResult): boolean {
+  if (result.status === "ok") return true;
+  return result.status === "partial" && result.toolFailuresOnly && result.counts.failed <= result.counts.recorded;
+}
+
 /** Runs one shard and writes its ledger row. Never throws. */
 export async function runMetricsShard(request: ShardRequest, deps: ShardDeps): Promise<ShardOutcome> {
   const now = deps.now ?? Date.now;
@@ -157,6 +198,9 @@ export async function runMetricsShard(request: ShardRequest, deps: ShardDeps): P
   let status: ShardStatus = "ok";
   let error: string | null = null;
   let done = 0;
+  const failures: ToolFailure[] = [];
+  // #612: any shortfall other than failed tools; a partial shard with none is toolFailuresOnly.
+  let otherShortfall = false;
   // #95: per figure, how many recorded rows lack it because its request failed.
   const missing = new Map<string, number>();
 
@@ -179,6 +223,8 @@ export async function runMetricsShard(request: ShardRequest, deps: ShardDeps): P
         outcome = await adapter.collect(tool);
       } catch (collectError) {
         outcome = { kind: "failed" as const, error: message(collectError) };
+        // #612: keep the tool and why; the count alone left the 2027-01-01 pypi 500s without a cause.
+        failures.push(toolFailure(tool.slug, collectError));
       }
 
       if (outcome.kind === "skipped_budget") {
@@ -212,6 +258,7 @@ export async function runMetricsShard(request: ShardRequest, deps: ShardDeps): P
         counts.not_found++;
       } else {
         counts.failed++;
+        if (!failures.some((f) => f.slug === tool.slug)) failures.push(toolFailure(tool.slug, new Error(outcome.error)));
       }
       done++;
 
@@ -220,20 +267,36 @@ export async function runMetricsShard(request: ShardRequest, deps: ShardDeps): P
     }
 
     if (counts.failed > 0 || counts.skipped_timeout > 0) status = "partial";
+    if (counts.skipped_timeout > 0) otherShortfall = true;
     // #95: a failed figure is visible in the ledger and response: keys and counts, no tool name.
     if (missing.size > 0) {
       // #95: a failed weekly figure alone does not make the shard partial.
-      if ([...missing.keys()].some((key) => !UNSCORED_FIGURES.has(`${request.part}.${key}`))) status = "partial";
+      if ([...missing.keys()].some((key) => !UNSCORED_FIGURES.has(`${request.part}.${key}`))) {
+        status = "partial";
+        otherShortfall = true;
+      }
       error = `failed requests, figure not stored: ${[...missing].map(([key, n]) => `${request.part}.${key}=${n}`).join(", ")}`;
+    }
+    if (failures.length > 0) {
+      // #612: counts per HTTP status only; the ledger is read in a public log, so no tool name.
+      const byStatus = new Map<string, number>();
+      for (const f of failures) {
+        const key = f.httpStatus === null ? "no status" : `HTTP ${f.httpStatus}`;
+        byStatus.set(key, (byStatus.get(key) ?? 0) + 1);
+      }
+      const line = `failed tools: ${failures.length} (${[...byStatus].map(([key, n]) => `${key}=${n}`).join(", ")})`;
+      error = error === null ? line : `${error}; ${line}`;
     }
     // #95: a degraded run (github without its token) keeps its rows but is never `ok`.
     const degraded = adapter.degraded?.() ?? null;
     if (degraded !== null) {
       status = "partial";
+      otherShortfall = true;
       error = error === null ? degraded : `${error}; ${degraded}`;
     }
   } catch (fatal) {
     status = "failed";
+    otherShortfall = true;
     error = message(fatal);
     counts.failed += counts.attempted - (counts.recorded + counts.not_found + counts.failed + counts.skipped_timeout);
   } finally {
@@ -247,6 +310,8 @@ export async function runMetricsShard(request: ShardRequest, deps: ShardDeps): P
     status,
     counts,
     error,
+    failures,
+    toolFailuresOnly: status === "partial" && !otherShortfall && counts.failed > 0,
     startedAt: new Date(startMs),
     finishedAt: new Date(now()),
   };

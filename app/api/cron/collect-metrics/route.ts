@@ -9,8 +9,12 @@
  * - Requires CRON_SECRET authentication via Bearer token (same as sibling crons)
  * - Answers 200 only when the shard is `ok` and its ledger row was written;
  *   a partial or failed shard, or any database throw, answers 500 and alerts
+ * - #612: a `partial` shard whose only shortfall is failed tools, no more of them than
+ *   recorded ones, answers 200 (`shardAnswersOk`). The body keeps `status: "partial"`, the
+ *   counts and `failed_tools` (slug, HTTP status, reason), and the log names each failed
+ *   tool, so the failure stays visible; the ledger row stays `partial`.
  *
- * Test: `tests/unit/metrics-collect-route-95.test.ts`
+ * Test: `tests/unit/metrics-collect-route-95.test.ts`, `tests/unit/pypi-rate-limit-612.test.ts`
  */
 
 import { NextResponse } from "next/server";
@@ -22,7 +26,7 @@ import {
   createCollectorAdapter,
   SHARD_COUNTS,
 } from "@/lib/metrics-collectors/registry";
-import { runMetricsShard } from "@/lib/metrics-history/collect-shard";
+import { runMetricsShard, shardAnswersOk } from "@/lib/metrics-history/collect-shard";
 import { createDbMetricsHistoryStore } from "@/lib/metrics-history/store";
 
 const ROUTE = "/api/cron/collect-metrics";
@@ -153,13 +157,16 @@ export async function GET(request: Request) {
 
     const duration = Date.now() - startTime;
     const body = {
-      success: result.status === "ok" && ledgerError === null,
+      // #612: one failed tool no longer fails the run; see shardAnswersOk.
+      success: shardAnswersOk(result) && ledgerError === null,
       part: result.part,
       shard: result.shard,
       of: result.of,
       collected_date: result.collectedDate,
       status: result.status,
       counts: result.counts,
+      // #612: which tools failed and why; the ledger row carries counts only.
+      failed_tools: result.failures,
       ledger_recorded: ledgerError === null,
       error: result.error ?? ledgerError,
       durationMs: duration,
@@ -173,6 +180,15 @@ export async function GET(request: Request) {
       ledgerRecorded: ledgerError === null,
       durationMs: duration,
     });
+    if (result.failures.length > 0) {
+      // #612: name each failed tool, its HTTP status and the count; reasons carry no token.
+      loggers.api.warn("Cron: Metrics-history shard tools failed", {
+        part: result.part,
+        shard: result.shard,
+        failedCount: result.failures.length,
+        failedTools: result.failures,
+      });
+    }
 
     if (!body.success) {
       await sendCronAlert(ROUTE, body.error ?? `shard ${result.status}`, {

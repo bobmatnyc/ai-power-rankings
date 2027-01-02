@@ -87,6 +87,9 @@ beforeEach(() => {
       status: "ok",
       counts: { attempted: 1, recorded: 1, flagged: 0, not_found: 0, failed: 0, skipped_timeout: 0 },
       error: null,
+      // #612: the ShardResult fields the route now reads.
+      failures: [],
+      toolFailuresOnly: false,
     },
     ledgerError: null,
   });
