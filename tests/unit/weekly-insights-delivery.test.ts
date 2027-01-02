@@ -111,5 +111,5 @@ it("only sends an authorized proof to the fixed owner, with subscriber mail disa
   expect(mocks.users.getUserList).not.toHaveBeenCalled();
   expect(mocks.send).toHaveBeenCalledTimes(1);
   expect(mocks.send).toHaveBeenCalledWith(expect.objectContaining({ to: "bob@matsuoka.com", subject: expect.stringContaining("[TEST]") }),
-    { idempotencyKey: "aipr-insights-proof-2026-W51" });
+    { idempotencyKey: `aipr-insights-proof-${issue.week}` });
 });

@@ -41,10 +41,11 @@ it("includes both ends of the 25-hour New York day and counts opt-ins separately
   expect((await call()).status).toBe(200);
   expect(list).toHaveBeenLastCalledWith({ limit: 100, offset: 2, orderBy: "-created_at" });
   expect(send).toHaveBeenCalledTimes(1);
+  const day = "2026-11-01";
   expect(send).toHaveBeenCalledWith(expect.objectContaining({
     to: "bob@matsuoka.com", subject: "AiPR · 2 new signups on 2026-11-01",
     text: expect.stringContaining("1 of 2 opted in"),
-  }), { idempotencyKey: "aipr-daily-signups-2026-11-01" });
+  }), { idempotencyKey: `aipr-daily-signups-${day}` });
   expect(send.mock.calls[0]?.[0].text).not.toContain("private-user");
 });
 
