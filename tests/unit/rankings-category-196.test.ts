@@ -269,21 +269,21 @@ describe("#196 SEO of a category view (D51)", () => {
   });
 });
 
-describe("#196 the 308 hold stays in place", () => {
-  it("PENDING_TARGETS still holds the harness board", () => {
-    expect(PENDING_TARGETS.map(String)).toContain(String(/^\/en\/rankings\/coding-harnesses$/));
+describe("#196 the 308 hold is released", () => {
+  it("PENDING_TARGETS no longer holds the harness board", () => {
+    expect(PENDING_TARGETS.map(String)).not.toContain(String(/^\/en\/rankings\/coding-harnesses$/));
   });
 
-  it("every table row targeting the harness board is held: no 308 resolves to it", () => {
+  it("every table row targeting the harness board 308s to it, query string included", () => {
     for (const row of harnessRows) {
-      expect(isPendingTarget(row.destination), row.source).toBe(true);
-      expect(resolveTableRedirect(row.source), row.source).toBeNull();
+      expect(isPendingTarget(row.destination), row.source).toBe(false);
+      expect(resolveTableRedirect(row.source.split("?")[0] ?? row.source), row.source).toBe(row.destination);
     }
   });
 
-  it("a held source is still served, not redirected", async () => {
+  it("a former held source is redirected, not served", async () => {
     const res = await run(`${ORIGIN}/de/best-ai-app-builders`);
-    expect(res.status).not.toBe(308);
-    expect(res.headers.get("location")).toBeNull();
+    expect(res.status).toBe(308);
+    expect(res.headers.get("location")).toBe(`${ORIGIN}/en/rankings/coding-harnesses?category=app-builder`);
   });
 });

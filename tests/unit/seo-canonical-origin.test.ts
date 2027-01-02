@@ -517,10 +517,14 @@ describe("SEO origin on a Vercel deployment (#153)", () => {
     const englishOnlyPaths = [
       "/news",
       "/contact/default",
-      ...ENGLISH_ONLY_PAGES.filter((p) => !p.startsWith("whats-new")).map((p) => `/${p}`),
+      ...ENGLISH_ONLY_PAGES.filter((p) => !p.startsWith("whats-new") && !p.startsWith("best-")).map((p) => `/${p}`),
     ];
     for (const path of englishOnlyPaths) {
       expect(listedLocales(path), `sitemap ${path}`).toEqual(["en"]);
+    }
+    // #196: the nine best-of pages are released 308 sources, so none is listed.
+    for (const p of ENGLISH_ONLY_PAGES.filter((page) => page.startsWith("best-"))) {
+      expect(listedLocales(`/${p}`), `sitemap /${p}`).toEqual([]);
     }
     // #54: a monthly report permalink is English-only, listed under /en once.
     expect(listedLocales("/whats-new/2026-07"), "sitemap report permalink").toEqual(["en"]);

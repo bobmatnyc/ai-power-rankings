@@ -111,7 +111,7 @@ export default async function BestAICodingToolsPage({ params }: PageProps) {
         <h2 className="text-3xl font-bold text-center mb-8">Top AI Coding Tool Categories</h2>
 
         <div className="grid md:grid-cols-2 lg:grid-cols-4 gap-6">
-          <Link href={`/${lang}/best-ide-assistants`} className="block">
+          <Link href={`/${lang}/rankings/coding-harnesses?category=ide-assistant`} className="block">
             <Card className="h-full hover:shadow-lg transition-all duration-200 group">
               <CardHeader>
                 <CardTitle className="flex items-center justify-between">
@@ -130,7 +130,7 @@ export default async function BestAICodingToolsPage({ params }: PageProps) {
             </Card>
           </Link>
 
-          <Link href={`/${lang}/best-autonomous-agents`} className="block">
+          <Link href={`/${lang}/rankings/coding-harnesses?category=autonomous-agent`} className="block">
             <Card className="h-full hover:shadow-lg transition-all duration-200 group">
               <CardHeader>
                 <CardTitle className="flex items-center justify-between">
@@ -147,7 +147,7 @@ export default async function BestAICodingToolsPage({ params }: PageProps) {
             </Card>
           </Link>
 
-          <Link href={`/${lang}/best-ai-code-editors`} className="block">
+          <Link href={`/${lang}/rankings/coding-harnesses?category=code-editor`} className="block">
             <Card className="h-full hover:shadow-lg transition-all duration-200 group">
               <CardHeader>
                 <CardTitle className="flex items-center justify-between">
@@ -164,7 +164,7 @@ export default async function BestAICodingToolsPage({ params }: PageProps) {
             </Card>
           </Link>
 
-          <Link href={`/${lang}/best-ai-app-builders`} className="block">
+          <Link href={`/${lang}/rankings/coding-harnesses?category=app-builder`} className="block">
             <Card className="h-full hover:shadow-lg transition-all duration-200 group">
               <CardHeader>
                 <CardTitle className="flex items-center justify-between">
@@ -181,7 +181,7 @@ export default async function BestAICodingToolsPage({ params }: PageProps) {
             </Card>
           </Link>
 
-          <Link href={`/${lang}/best-code-review-tools`} className="block">
+          <Link href={`/${lang}/rankings/coding-harnesses?category=code-review`} className="block">
             <Card className="h-full hover:shadow-lg transition-all duration-200 group">
               <CardHeader>
                 <CardTitle className="flex items-center justify-between">
@@ -200,7 +200,7 @@ export default async function BestAICodingToolsPage({ params }: PageProps) {
             </Card>
           </Link>
 
-          <Link href={`/${lang}/best-devops-assistants`} className="block">
+          <Link href={`/${lang}/rankings/coding-harnesses?category=devops-assistant`} className="block">
             <Card className="h-full hover:shadow-lg transition-all duration-200 group">
               <CardHeader>
                 <CardTitle className="flex items-center justify-between">
@@ -219,7 +219,7 @@ export default async function BestAICodingToolsPage({ params }: PageProps) {
             </Card>
           </Link>
 
-          <Link href={`/${lang}/best-testing-tools`} className="block">
+          <Link href={`/${lang}/rankings/coding-harnesses?category=testing-tool`} className="block">
             <Card className="h-full hover:shadow-lg transition-all duration-200 group">
               <CardHeader>
                 <CardTitle className="flex items-center justify-between">
@@ -238,7 +238,7 @@ export default async function BestAICodingToolsPage({ params }: PageProps) {
             </Card>
           </Link>
 
-          <Link href={`/${lang}/best-open-source-frameworks`} className="block">
+          <Link href={`/${lang}/rankings/coding-harnesses?category=open-source-framework`} className="block">
             <Card className="h-full hover:shadow-lg transition-all duration-200 group">
               <CardHeader>
                 <CardTitle className="flex items-center justify-between">

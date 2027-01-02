@@ -5,9 +5,9 @@ import { describe, expect, it, vi } from "vitest";
  * #191: no internal link on the footer or the best-of hub points at a 308 source.
  *
  * Why: a link to a moved URL costs every visitor and crawler a redirect hop.
- *   The footer's 9 category links and the hub's 8 links point at best-of pages
- *   whose rows are held until the harness ranking (#196) ships; once those rows
- *   ship this test fails until the links move to the final targets.
+ *   The footer's 9 category links and the hub's 8 links point at the harness
+ *   ranking in the page locale (#196 released the best-of rows), not at the
+ *   best-of sources, so this test fails if a link returns to a 308 source.
  * What: renders the footer and the `best-ai-coding-tools` hub for every locale
  *   and checks each `href` against `resolveTableRedirect`.
  * Test: `npx vitest run tests/unit/url-table-links-191.test.tsx`.
@@ -37,8 +37,8 @@ describe("internal links never point at a #191 308 source", () => {
       renderToStaticMarkup(await BestAICodingToolsPage({ params: Promise.resolve({ lang: locale }) }))
     );
     expect(footer).toContain(`/${locale}/contact/default`);
-    expect(footer.filter((href) => href.includes("/best-"))).toHaveLength(9);
-    expect(hub.filter((href) => href.includes("/best-"))).toHaveLength(8);
+    expect(footer.filter((href) => href.includes("/rankings/coding-harnesses"))).toHaveLength(9);
+    expect(hub.filter((href) => href.includes("/rankings/coding-harnesses"))).toHaveLength(8);
     for (const href of [...footer, ...hub]) {
       expect(resolveTableRedirect(href), href).toBeNull();
     }

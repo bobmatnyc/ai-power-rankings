@@ -32,7 +32,7 @@ export const URL_TABLE_ROWS: readonly UrlTableRow[] = rows as UrlTableRow[];
  * held. Remove an entry in the change that ships its page.
  */
 export const PENDING_TARGETS: readonly RegExp[] = [
-  /^\/en\/rankings\/coding-harnesses$/, // #196: the harness ranking page and its category filter
+  // #196: hold released, the harness board and its category filter are live; the 97 coding-harnesses rows now 308
   // #197: the model family pages shipped with D91 (migrations 0018, 0019); their 70 rows now 308. See #191
   // #191: hold released, /en/insights has been live since 11-11 (#198); the 20 /whats-new rows now 308
   // D6e: the per-major pages of the D58 re-point render since the set_status apply; their 60 alias rows now 308. See #329
