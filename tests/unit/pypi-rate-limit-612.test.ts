@@ -24,6 +24,8 @@ vi.mock("../../lib/metrics-collectors/registry", async (importOriginal) => ({
 
 import { GET } from "../../app/api/cron/collect-metrics/route";
 import { loggers } from "../../lib/logger";
+import { SHARD_COUNTS } from "../../lib/metrics-collectors/registry";
+import { renderMetricsHistoryReport } from "../../lib/metrics-history/check-report";
 import type { CollectorTool } from "../../lib/metrics-collectors/registry";
 import { type HistoryRow, type MetricsHistoryStore, runMetricsShard, type ShardOutcome, type ShardResult } from "../../lib/metrics-history/collect-shard";
 
@@ -119,7 +121,9 @@ describe("#612 a pypistats 429 is retried no sooner than asked", () => {
   });
 });
 
-describe("#612 the route answers 200 for a shard whose only shortfall is one failed tool", () => {
+// #612 round 1: ALERT_WEBHOOK_URL stays unset (owner ruling), so the cron run history and the
+// ledger check are the notice of a failed tool; a partial shard must read as failed in both.
+describe("#612 one failed tool keeps the other rows and still reads as a failed run", () => {
   // These three slugs hash to github shard 5 of 6, as in metrics-collect-route-95.
   const TOOL_ROWS = [
     ["id-alpha", "alpha", "Alpha", {}],
@@ -129,6 +133,7 @@ describe("#612 the route answers 200 for a shard whose only shortfall is one fai
   const SECRET = "fixture";
   const original = process.env["CRON_SECRET"];
   let logged: string[] = [];
+  let ledgerStatus: unknown;
 
   const adapter = (failing: string[], message = "pypistats error: 429 Too Many Requests") => ({
     init: async () => {},
@@ -151,8 +156,13 @@ describe("#612 the route answers 200 for a shard whose only shortfall is one fai
   beforeEach(() => {
     logged = [];
     process.env["CRON_SECRET"] = SECRET;
+    ledgerStatus = undefined;
     mocks.getDb.mockReset().mockImplementation(() =>
-      drizzle(async (text: string) => ({ rows: /^select .* from "tools"/i.test(text) ? TOOL_ROWS : [] }))
+      drizzle(async (text: string, params: unknown[]) => {
+        // The ledger upsert binds status among its parameters; record which one it wrote.
+        if (/^insert into "metrics_collection_runs"/i.test(text)) ledgerStatus = params.find((p) => ["ok", "partial", "failed"].includes(String(p)));
+        return { rows: /^select .* from "tools"/i.test(text) ? TOOL_ROWS : [] };
+      })
     );
     // The route's log is `loggers.api`; record each call as it would be serialised.
     for (const method of ["info", "warn", "error"] as const) {
@@ -168,11 +178,39 @@ describe("#612 the route answers 200 for a shard whose only shortfall is one fai
     else process.env["CRON_SECRET"] = original;
   });
 
-  it("one 429 tool among recorded ones: 200, status partial, the tool and status in body and log", async () => {
+  it("one 429 tool among recorded ones: rows kept, 500 and a partial ledger row, the tool and status in body and log", async () => {
     mocks.createAdapter.mockImplementation(() => adapter(["beta"]));
     const { status, body } = await call();
-    expect(status).toBe(200);
-    expect(body).toMatchObject({ status: "partial", counts: { recorded: 2, failed: 1 } });
+    // The cron run history reads the HTTP status; a 2xx here would hide the failed tool.
+    expect(status).toBe(500);
+    expect(body).toMatchObject({ success: false, status: "partial", counts: { recorded: 2, failed: 1 } });
+    // check-metrics-history.yml fails (exit 3) on any shard whose ledger status is not ok.
+    expect(ledgerStatus).toBe("partial");
+    const ledger = Object.entries(SHARD_COUNTS).flatMap(([collector, of]) =>
+      Array.from({ length: of }, (_, shard) => ({
+        collector,
+        shard,
+        shard_count: of,
+        status: collector === "github" && shard === 5 ? String(ledgerStatus) : "ok",
+        attempted: 3,
+        recorded: 3,
+        flagged: 0,
+        not_found: 0,
+        failed: 0,
+        skipped_timeout: 0,
+      }))
+    );
+    const check = renderMetricsHistoryReport({
+      date: "2027-02-01",
+      rowsPerDate: [{ collected_date: "2027-02-01", rows: 3 }],
+      ledger,
+      coverage: { tools: 3, rows: 3 },
+      previousDate: null,
+      flat: [],
+      partCoverage: [],
+    });
+    expect(check.exitCode).toBe(3);
+    expect(check.report).toContain("github 5/6: partial");
     expect(body.failed_tools).toEqual([expect.objectContaining({ slug: "beta", httpStatus: 429 })]);
     const line = logged.find((l) => l.includes("failed") && l.includes("beta"));
     expect(line).toBeDefined();
