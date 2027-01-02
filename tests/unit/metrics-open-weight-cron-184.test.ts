@@ -89,6 +89,7 @@ beforeEach(() => {
       error: null,
       // #612: the ShardResult fields the route now reads.
       failures: [],
+      toolFailuresOnly: false,
     },
     ledgerError: null,
   });

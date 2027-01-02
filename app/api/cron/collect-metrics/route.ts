@@ -9,10 +9,11 @@
  * - Requires CRON_SECRET authentication via Bearer token (same as sibling crons)
  * - Answers 200 only when the shard is `ok` and its ledger row was written;
  *   a partial or failed shard, or any database throw, answers 500 and alerts
- * - #612: a failed tool does not lose the shard: every other tool's row is written. The
- *   shard is still `partial`, so the call answers 500 (the cron run history shows it failed),
- *   the ledger row is `partial` (check-metrics-history.yml fails on it), and the body's
- *   `failed_tools` and the log name each failed tool with its HTTP status.
+ * - #612: a `partial` shard whose only shortfall is failed tools, no more of them than
+ *   recorded ones, answers 200 (`shardAnswersOk`). The body keeps `status: "partial"`, the
+ *   counts and `failed_tools` (slug, HTTP status, reason), and the log names each failed
+ *   tool, so the failure stays visible; the ledger row stays `partial`, so the daily
+ *   check-metrics-history.yml exits 3 on it and collect-metrics-dispatch.yml reports it FAILED.
  *
  * Test: `tests/unit/metrics-collect-route-95.test.ts`, `tests/unit/pypi-rate-limit-612.test.ts`
  */
@@ -26,7 +27,7 @@ import {
   createCollectorAdapter,
   SHARD_COUNTS,
 } from "@/lib/metrics-collectors/registry";
-import { runMetricsShard } from "@/lib/metrics-history/collect-shard";
+import { runMetricsShard, shardAnswersOk } from "@/lib/metrics-history/collect-shard";
 import { createDbMetricsHistoryStore } from "@/lib/metrics-history/store";
 
 const ROUTE = "/api/cron/collect-metrics";
@@ -157,8 +158,8 @@ export async function GET(request: Request) {
 
     const duration = Date.now() - startTime;
     const body = {
-      // #612: any failed tool is a failed run for the cron run history; the rows are still written.
-      success: result.status === "ok" && ledgerError === null,
+      // #612: one failed tool no longer fails the run; see shardAnswersOk.
+      success: shardAnswersOk(result) && ledgerError === null,
       part: result.part,
       shard: result.shard,
       of: result.of,

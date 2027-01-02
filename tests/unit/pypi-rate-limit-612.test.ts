@@ -121,9 +121,9 @@ describe("#612 a pypistats 429 is retried no sooner than asked", () => {
   });
 });
 
-// #612 round 1: ALERT_WEBHOOK_URL stays unset (owner ruling), so the cron run history and the
-// ledger check are the notice of a failed tool; a partial shard must read as failed in both.
-describe("#612 one failed tool keeps the other rows and still reads as a failed run", () => {
+// #612: criterion 5 keeps a tool-only partial shard at HTTP 200; ALERT_WEBHOOK_URL stays unset
+// (owner ruling), so the partial ledger row and the daily check are the notice of the failed tool.
+describe("#612 one failed tool: 200, the tool named and counted, a partial ledger row the daily check fails", () => {
   // These three slugs hash to github shard 5 of 6, as in metrics-collect-route-95.
   const TOOL_ROWS = [
     ["id-alpha", "alpha", "Alpha", {}],
@@ -178,14 +178,17 @@ describe("#612 one failed tool keeps the other rows and still reads as a failed 
     else process.env["CRON_SECRET"] = original;
   });
 
-  it("one 429 tool among recorded ones: rows kept, 500 and a partial ledger row, the tool and status in body and log", async () => {
+  it("one 429 tool among recorded ones: 200, tool and count in body and log, partial ledger row, check exits 3", async () => {
     mocks.createAdapter.mockImplementation(() => adapter(["beta"]));
     const { status, body } = await call();
-    // The cron run history reads the HTTP status; a 2xx here would hide the failed tool.
-    expect(status).toBe(500);
-    expect(body).toMatchObject({ success: false, status: "partial", counts: { recorded: 2, failed: 1 } });
-    // check-metrics-history.yml fails (exit 3) on any shard whose ledger status is not ok.
+    // (a) one failed tool does not turn the shard into a 500.
+    expect(status).toBe(200);
+    // (b) the body names the failed tool with its status and gives the count.
+    expect(body).toMatchObject({ success: true, status: "partial", counts: { recorded: 2, failed: 1 } });
+    expect(body.failed_tools).toHaveLength(1);
+    // (c) the ledger row stays partial.
     expect(ledgerStatus).toBe("partial");
+    // (d) check-metrics-history.yml exits 3 on any shard whose ledger status is not ok.
     const ledger = Object.entries(SHARD_COUNTS).flatMap(([collector, of]) =>
       Array.from({ length: of }, (_, shard) => ({
         collector,
@@ -211,6 +214,7 @@ describe("#612 one failed tool keeps the other rows and still reads as a failed 
     });
     expect(check.exitCode).toBe(3);
     expect(check.report).toContain("github 5/6: partial");
+    // (b) and the log names the tool with its status and the count.
     expect(body.failed_tools).toEqual([expect.objectContaining({ slug: "beta", httpStatus: 429 })]);
     const line = logged.find((l) => l.includes("failed") && l.includes("beta"));
     expect(line).toBeDefined();

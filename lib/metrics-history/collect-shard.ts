@@ -20,8 +20,7 @@
  *   unless every failed figure is in `UNSCORED_FIGURES`.
  *   #612: each failed tool is kept in `failures` (slug, HTTP status when the error names one, a
  *   reason with token-shaped text removed) for the route's log and response; the ledger `error`
- *   gets only the count per status, no tool name. Any failed tool keeps the shard `partial`, so
- *   the route answers 500 and the ledger check fails, while the recorded tools keep their rows.
+ *   gets only the count per status, no tool name. `shardAnswersOk` is the route's 200 rule.
  * Test: `tests/unit/metrics-collect-shard-95.test.ts`, `tests/unit/metrics-failed-not-zero-95.test.ts`,
  *   `tests/unit/pypi-rate-limit-612.test.ts`
  */
@@ -86,6 +85,11 @@ export interface ShardResult {
   error: string | null;
   /** #612: every failed tool, in shard order. */
   failures: ToolFailure[];
+  /**
+   * #612: the shard is `partial` only because some tools failed: every tool was reached, no
+   * scored figure is missing and the adapter ran in full.
+   */
+  toolFailuresOnly: boolean;
   startedAt: Date;
   finishedAt: Date;
 }
@@ -168,6 +172,16 @@ export function toolFailure(slug: string, error: unknown): ToolFailure {
   return { slug, httpStatus: status ? Number(status[1]) : null, reason };
 }
 
+/**
+ * #612: whether the cron route answers 200. An `ok` shard does; a `partial` shard does when its
+ * only shortfall is failed tools and they do not outnumber the recorded ones, so one rate-limited
+ * tool does not fail the run, while a collector that fails most of its matches still answers 500.
+ * The ledger status is unchanged, so the freshness check still names the shard.
+ */
+export function shardAnswersOk(result: ShardResult): boolean {
+  if (result.status === "ok") return true;
+  return result.status === "partial" && result.toolFailuresOnly && result.counts.failed <= result.counts.recorded;
+}
 
 /** Runs one shard and writes its ledger row. Never throws. */
 export async function runMetricsShard(request: ShardRequest, deps: ShardDeps): Promise<ShardOutcome> {
@@ -185,6 +199,8 @@ export async function runMetricsShard(request: ShardRequest, deps: ShardDeps): P
   let error: string | null = null;
   let done = 0;
   const failures: ToolFailure[] = [];
+  // #612: any shortfall other than failed tools; a partial shard with none is toolFailuresOnly.
+  let otherShortfall = false;
   // #95: per figure, how many recorded rows lack it because its request failed.
   const missing = new Map<string, number>();
 
@@ -251,10 +267,14 @@ export async function runMetricsShard(request: ShardRequest, deps: ShardDeps): P
     }
 
     if (counts.failed > 0 || counts.skipped_timeout > 0) status = "partial";
+    if (counts.skipped_timeout > 0) otherShortfall = true;
     // #95: a failed figure is visible in the ledger and response: keys and counts, no tool name.
     if (missing.size > 0) {
       // #95: a failed weekly figure alone does not make the shard partial.
-      if ([...missing.keys()].some((key) => !UNSCORED_FIGURES.has(`${request.part}.${key}`))) status = "partial";
+      if ([...missing.keys()].some((key) => !UNSCORED_FIGURES.has(`${request.part}.${key}`))) {
+        status = "partial";
+        otherShortfall = true;
+      }
       error = `failed requests, figure not stored: ${[...missing].map(([key, n]) => `${request.part}.${key}=${n}`).join(", ")}`;
     }
     if (failures.length > 0) {
@@ -271,10 +291,12 @@ export async function runMetricsShard(request: ShardRequest, deps: ShardDeps): P
     const degraded = adapter.degraded?.() ?? null;
     if (degraded !== null) {
       status = "partial";
+      otherShortfall = true;
       error = error === null ? degraded : `${error}; ${degraded}`;
     }
   } catch (fatal) {
     status = "failed";
+    otherShortfall = true;
     error = message(fatal);
     counts.failed += counts.attempted - (counts.recorded + counts.not_found + counts.failed + counts.skipped_timeout);
   } finally {
@@ -289,6 +311,7 @@ export async function runMetricsShard(request: ShardRequest, deps: ShardDeps): P
     counts,
     error,
     failures,
+    toolFailuresOnly: status === "partial" && !otherShortfall && counts.failed > 0,
     startedAt: new Date(startMs),
     finishedAt: new Date(now()),
   };
